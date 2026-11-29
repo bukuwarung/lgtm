@@ -1611,6 +1611,11 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
         if (!document.getElementById(id) && hiddenThreads) setShowSettled();
         return jumpTo(id);
       }
+      // A commit of this PR (GitHub's /pull/N/commits/SHA or the repo's /commit/SHA, GitLab's /-/commit/SHA or the MR's ?commit_id=SHA) opens on its
+      // own, as from the commits pill.
+      const sha = url.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:pull\/\d+\/commits|commit)\/([0-9a-f]{7,40})(?:[?#].*)?$/) ?? url.match(/^https:\/\/([\w.-]+(?:\/[\w.-]+)+?)\/-\/(?:commit\/|merge_requests\/\d+\/diffs\?commit_id=)([0-9a-f]{7,40})(?:[&#].*)?$/);
+      const one = sha && data && [repo, data.headRepo].includes(sha[1]) && commits.find((c) => c.sha.startsWith(sha[2]));
+      if (one) return (e.preventDefault(), showCommit(one.sha));
       const blob = url.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/blob\/([^/]+)\/([^#?]+)[^#]*(?:#L(\d+)(?:-L\d+)?)?$/) ?? url.match(/^https:\/\/([\w.-]+(?:\/[\w.-]+)+?)\/-\/blob\/([^/]+)\/([^#?]+)[^#]*(?:#L(\d+)(?:-\d+)?)?$/);
       const path = blob && decodeURIComponent(blob[3]);
       if (!blob || !data || ![repo, data.headRepo].includes(blob[1]) || !data.files.some((f) => f.filename === path)) return;
@@ -1619,7 +1624,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
     };
     addEventListener('lgtm:link', on);
     return () => removeEventListener('lgtm:link', on);
-  }, [repo, n, data, hiddenThreads]);
+  }, [repo, n, data, hiddenThreads, commits]);
   const shownThreads = commitView ? [] : (since && sinceData ? allThreads.filter((t) => t.diffSide === 'RIGHT' || t.line == null) : allThreads).filter((t) => !hiddenThreads || !settled(t));
   const byPath = useMemo(() => Map.groupBy(shownThreads, (t) => t.path), [shownThreads]);
   useEffect(() => {

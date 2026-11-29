@@ -1763,9 +1763,29 @@ const allEmojis = () =>
 export const getEmojis = (repo?: string) =>
   (repo ? isLab(repo) : !!viewAs()) ? allEmojis().then((m) => Object.fromEntries(Object.entries(m).filter(([, url]) => url.includes('/unicode/')))) : allEmojis();
 
-// What a linked PR or issue is, for hovering its link (main.tsx), as GitHub's hovercards show it: its state, repo and
-// number, title, who opened it when, and its labels. '' when it can't be seen.
-export async function hovercard(repo: string, n: number): Promise<string> {
+// What a link in what people wrote points at, for hovering it (main.tsx), as GitHub's hovercards and GitLab's popovers
+// show it: a PR, MR or issue (state, repo and number, title, who opened it when, labels), a person (name, bio, company
+// or job, location, status) or a team (description, members). [the session cache's key, what to ask], or null.
+export function cardFor(a: HTMLAnchorElement): [string, () => Promise<string>] | null {
+  const h = a.href;
+  const pr = h.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:pull|issues)\/(\d+)(?:[/?#].*)?$/);
+  if (pr) return [`${pr[1]}#${pr[2]}`, () => hovercard(pr[1], +pr[2])];
+  const mr = h.match(/^https:\/\/([\w.-]+(?:\/[\w.-]+)+?)\/-\/(merge_requests|issues)\/(\d+)(?:[/?#].*)?$/);
+  if (mr) return [`${mr[1]}/${mr[2]}/${mr[3]}`, () => lab.hovercard(mr[1], mr[2] === 'merge_requests', +mr[3])];
+  const user = a.matches('.user-mention') && h.match(/^https:\/\/github\.com\/([\w-]+)\/?$/);
+  if (user) return [`@${user[1]}`, () => personCard(user[1])];
+  const team = a.matches('.team-mention') && h.match(/^https:\/\/github\.com\/orgs\/([\w-]+)\/teams\/([\w.-]+)\/?$/);
+  if (team) return [`@${team[1]}/${team[2]}`, () => teamCard(team[1], team[2])];
+  const labUser = a.matches('[data-reference-type="user"][data-user]') && h.match(/^https:\/\/([\w.-]+)\/([\w.-]+)\/?$/);
+  if (labUser) return [`${labUser[1]}@${labUser[2]}`, () => lab.personCard(labUser[1], labUser[2])];
+  return null;
+}
+export const cardText = (head: string, title: string, by: string | undefined, at: string, labels: string[]) =>
+  [head, title, `by ${by ?? 'ghost'}, ${ago(at)}`, labels.join(', ')].filter(Boolean).join('\n');
+export const personText = (name: string | null, login: string, ...more: (string | null | undefined)[]) =>
+  [name && name !== login ? `${name} (${login})` : login, ...more].filter((x) => x?.trim()).join('\n');
+
+async function hovercard(repo: string, n: number): Promise<string> {
   const [o, r] = repo.split('/');
   const f = 'title state author{login} createdAt labels(first:6){nodes{name}}';
   const d = await graphql(`query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issueOrPullRequest(number:$n){__typename ...on PullRequest{${f} isDraft} ...on Issue{${f} stateReason}}}}`, { o, r, n }, true);
@@ -1774,17 +1794,27 @@ export async function hovercard(repo: string, n: number): Promise<string> {
   const state = x.__typename === 'PullRequest'
     ? `${x.state === 'OPEN' ? (x.isDraft ? 'Draft' : 'Open') : x.state === 'MERGED' ? 'Merged' : 'Closed'} pull request`
     : x.state === 'OPEN' ? 'Open issue' : `Issue closed as ${x.stateReason === 'NOT_PLANNED' ? 'not planned' : x.stateReason === 'DUPLICATE' ? 'duplicate' : 'completed'}`;
-  const labels = (x.labels?.nodes ?? []).map((l: { name: string }) => l.name);
-  return [`${state} · ${repo} #${n}`, x.title, `by ${x.author?.login ?? 'ghost'}, ${ago(x.createdAt)}`, labels.length ? labels.join(', ') : ''].filter(Boolean).join('\n');
+  return cardText(`${state} · ${repo} #${n}`, x.title, x.author?.login, x.createdAt, (x.labels?.nodes ?? []).map((l: { name: string }) => l.name));
+}
+async function personCard(login: string): Promise<string> {
+  const u = (await graphql(`query($l:String!){user(login:$l){name login bio company location status{emojiHTML message}}}`, { l: login }, true))?.user;
+  if (!u) return '';
+  const emoji = u.status?.emojiHTML?.match(/>([^<>]+)<\/g-emoji>/)?.[1];
+  return personText(u.name, u.login, u.bio, [u.company, u.location].filter(Boolean).join(' · '), u.status?.message && `${emoji ?? ''} ${u.status.message}`.trim());
+}
+async function teamCard(org: string, slug: string): Promise<string> {
+  const t = (await graphql(`query($o:String!,$s:String!){organization(login:$o){team(slug:$s){name description members{totalCount}}}}`, { o: org, s: slug }, true))?.organization?.team;
+  if (!t) return '';
+  const m = t.members.totalCount;
+  return [`${org}/${t.name} team`, t.description, `${m} member${m === 1 ? '' : 's'}`].filter(Boolean).join('\n');
 }
 
 // Saved replies kept on the site (GitHub: Settings → Saved replies; GitLab: comment templates), offered after lgtm's
 // own in comment boxes. Read only: GitHub has no API to change them. GitHub's need gh's read:user scope; without
 // it, none. Kept an hour, so one added there shows here soon.
-export const siteReplies = (repo: string): Promise<{ title: string; body: string }[]> =>
-  isLab(repo)
-    ? lab.savedReplies(repo)
-    : kept('ghReplies', () => graphqlFull('query{viewer{savedReplies(first:100){nodes{title body}}}}', {}).then((r) => r.data?.viewer?.savedReplies?.nodes ?? []), DAY / 24);
+export const githubReplies = (): Promise<{ title: string; body: string }[]> =>
+  kept('ghReplies', () => graphqlFull('query{viewer{savedReplies(first:100){nodes{title body}}}}', {}).then((r) => r.data?.viewer?.savedReplies?.nodes ?? []), DAY / 24);
+export const siteReplies = (repo: string) => (isLab(repo) ? lab.savedReplies(repo) : githubReplies());
 
 // Markdown rendered by GitHub itself (emoji, @mentions, #refs, mermaid…), exactly as the comment will look there.
 export async function renderGfm(text: string, repo: string): Promise<string> {

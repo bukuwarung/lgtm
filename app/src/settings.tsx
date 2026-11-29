@@ -1,8 +1,8 @@
 import { PROMPTS, fillPrompt, type PromptKind } from './prompts.ts';
 import { Select } from './select.tsx';
-import { labMe } from './gitlab.ts';
+import { labMe, syncSavedReplies } from './gitlab.ts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { budgets, commitEmails, tokenScopes, getBudgets, getEmojis, getPeople, getRaw, getReviewQueue, getTeamMembers, getTeams, getGitHubViewer, listDir, spentThisHour } from './github.ts';
+import { budgets, commitEmails, tokenScopes, getBudgets, getEmojis, getPeople, getRaw, getReviewQueue, getTeamMembers, getTeams, getGitHubViewer, githubReplies, listDir, spentThisHour } from './github.ts';
 import { AgentMark, CheckMark, Octicon, Tg, Who, Lines, Retry } from './tags.tsx';
 import { AGENTS, AGENT_IDS, EFFORT_NAME, effortsOf, modelsOf, agentEffort, agentModel, agentOn, detectAgents, setAgentEffort, setAgentModel, setAgentOn, useAgents, type AgentId } from './agents.ts';
 import { personKey, viewAs, ask, useJiraStatuses, notify as sendNotification, ghAccount, getGhAccounts, getSlackEmoji, type GhAccount, askNotifications, agentSkill, type SkillStatus, useSavedReplies, type SavedReply, availableUpdate, copyDiagnostics, forgetKept, diagnostics, selfUpdate, UPGRADE, fetchIntegrations, restoreBackup, saveBackup, findSlackPeople, isDesktop, peopleSeen, launchAtLogin, setLaunchAtLogin, getSlackPeople, saveSlackPeople, useBots, useStoredFlag, useStoredValue, agentMod, MOD_INSTALL, CODEX_MOD_INSTALL, copyText, SLACK_CHANNEL, checkSlackChannel, type ChannelCheck, type Integrations, type SlackMatch, type SlackPeople, glabAccounts, type GlabAccount, term, teamLabel, loginEnding } from './platform.ts';
@@ -1449,8 +1449,21 @@ function TimeToReview() {
 
 // Saved replies: a short name (typed after "/" in a comment box) and the text it puts in.
 function SavedReplies() {
-  const [list, save] = useSavedReplies();
+  const [list, setList] = useSavedReplies();
+  const [sync] = useStoredFlag('syncLabReplies', false);
+  const [labs, setLabs] = useState<GlabAccount[]>([]);
+  const [fromGitHub, setFromGitHub] = useState<SavedReply[]>([]);
+  const [said, setSaid] = useState('');
+  const timer = useRef(0);
+  const resync = (wait = 0) => (clearTimeout(timer.current), (timer.current = window.setTimeout(() => void syncSavedReplies().then(setSaid), wait)));
+  useEffect(() => {
+    glabAccounts().then(setLabs, () => {});
+    if (!viewAs()) githubReplies().then(setFromGitHub, () => {}); // GitHub's (read:user), to import
+  }, []);
+  useEffect(() => void (sync && resync()), [sync]);
+  const save = (next: SavedReply[]) => (setList(next), sync && resync(800));
   const change = (i: number, r: Partial<SavedReply>) => save(list.map((x, k) => (k === i ? { ...x, ...r } : x)));
+  const fresh = fromGitHub.filter((g) => !list.some((r) => r.title === g.title));
   return (
     <div class="set-group">
       <h4>Saved replies</h4>
@@ -1473,6 +1486,11 @@ function SavedReplies() {
         </tbody>
       </table>
       <button onClick={() => save([...list, { title: 'new', body: '' }])}>Add a reply</button>
+      {fresh.length > 0 && <button title={fresh.map((r) => r.title).join(', ')} onClick={() => save([...list, ...fresh])}>Import {fresh.length} from GitHub</button>}
+      {labs.length > 0 && (
+        <Flag k="syncLabReplies" initial={false} label={`Keep in sync with your GitLab comment templates (${labs.map((a) => a.host).join(', ')})`} hint="Added, changed and removed replies go both ways. GitHub's saved replies can only be imported: GitHub has no way to change them from another app." />
+      )}
+      {said && <p class="warn">Couldn't sync: {said}</p>}
     </div>
   );
 }

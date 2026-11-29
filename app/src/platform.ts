@@ -601,6 +601,19 @@ const REPLIES: SavedReply[] = [
   { title: 'nit', body: 'nit: ' },
   { title: 'lgtm', body: 'Looks good to me 👍' },
 ];
+export function readSavedReplies(): SavedReply[] {
+  try {
+    return JSON.parse(localStorage.getItem(own('savedReplies')) ?? '');
+  } catch {
+    return REPLIES;
+  }
+}
+export function writeSavedReplies(list: SavedReply[]) {
+  try {
+    localStorage.setItem(own('savedReplies'), JSON.stringify(list));
+  } catch {}
+  dispatchEvent(new CustomEvent('lgtm:pref', { detail: 'savedReplies' }));
+}
 export function useSavedReplies() {
   const [raw, setRaw] = useStoredValue('savedReplies', JSON.stringify(REPLIES));
   let list: SavedReply[] = REPLIES;

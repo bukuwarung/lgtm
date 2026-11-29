@@ -5,8 +5,8 @@
 // A GitLab repo is "host/group/…/project" (gitlab.com/gitlab-org/cli): GitHub owners have no dots, so a dot in the
 // first part says GitLab. An MR is that repo and its iid. GitLab's global IDs travel as "gl:host|gid://…", an MR's as
 // "gl:host|path!iid", so the calls that only get an ID (resolve a thread, mark ready, merge…) know where to go.
-import { collapseReviews, setOffline, revertOf, STALE_PUSH } from './github.ts';
-import { kept, fetchGlabToken, glabAccounts, knowFace, own, readBots, recordError, agentsAsBots, type GlabAccount } from './platform.ts';
+import { cardText, collapseReviews, personText, setOffline, revertOf, STALE_PUSH } from './github.ts';
+import { kept, fetchGlabToken, glabAccounts, knowFace, own, readBots, readSavedReplies, recordError, agentsAsBots, writeSavedReplies, type GlabAccount } from './platform.ts';
 import type { MergedPR, Person, Check, Comment, ConversationItem, Draft, MergeMethod, MergeState, PR, PRFile, PushPoint, QueueItem, ReviewEvent, ReviewState, StackLayer, Thread, LayerStatus, TicketPR, LinkedIssue, StaleBranch, MyReview, Social, Pushed } from './github.ts';
 
 export const isLab = (repo: string) => repo.slice(0, repo.indexOf('/')).includes('.');
@@ -145,12 +145,73 @@ const mutate = async (host: string, query: string, variables: Record<string, unk
   return d;
 };
 
+// An MR or issue, or a person, for hovering a link to it (github.ts cardFor), as GitLab's popovers show them.
+export async function hovercard(repo: string, mr: boolean, n: number): Promise<string> {
+  const host = repo.slice(0, repo.indexOf('/')), path = repo.slice(host.length + 1);
+  const f = 'title state author{username} createdAt labels{nodes{title}}';
+  const d = await gql(host, `query($p:ID!,$n:String!){project(fullPath:$p){${mr ? `mergeRequest(iid:$n){${f} draft}` : `issue(iid:$n){${f}}`}}}`, { p: path, n: String(n) });
+  const x = mr ? d?.project?.mergeRequest : d?.project?.issue;
+  if (!x) return '';
+  const state = mr ? `${x.state === 'opened' ? (x.draft ? 'Draft' : 'Open') : x.state === 'merged' ? 'Merged' : 'Closed'} merge request` : `${x.state === 'opened' ? 'Open' : 'Closed'} issue`;
+  return cardText(`${state} · ${path} ${mr ? '!' : '#'}${n}`, x.title, x.author?.username, x.createdAt, (x.labels?.nodes ?? []).map((l: { title: string }) => l.title));
+}
+export async function personCard(host: string, username: string): Promise<string> {
+  const u = (await gql(host, `query($u:String!){user(username:$u){name username bio jobTitle organization location status{message}}}`, { u: username }))?.user;
+  if (!u) return '';
+  return personText(u.name, u.username, u.bio, [u.jobTitle, u.organization, u.location].filter(Boolean).join(' · '), u.status?.message);
+}
+
 // My comment templates on this GitLab (github.ts siteReplies).
 export const savedReplies = (repo: string) => {
   const host = repo.slice(0, repo.indexOf('/'));
   return kept(`labReplies:${host}`, () => gql(host, '{currentUser{savedReplies(first:100){nodes{name content}}}}').then((d) =>
     ((d?.currentUser?.savedReplies?.nodes ?? []) as { name: string; content: string }[]).map((x) => ({ title: x.name, body: x.content }))), 3_600_000);
 };
+
+// lgtm's saved replies kept the same as each signed-in GitLab's comment templates (Settings → Saved replies), by name:
+// what changed on one side since the last sync (added, changed, removed) goes to the other, and one changed on both
+// keeps lgtm's; the first sync joins the two lists. '' when done, else what failed. GitHub's can't be written (it has
+// no API for them): Settings imports those instead.
+let syncing: Promise<string> | null = null;
+export const syncSavedReplies = () => (syncing ??= syncAll().finally(() => (syncing = null)));
+async function syncAll(): Promise<string> {
+  if (localStorage.getItem(own('syncLabReplies')) !== '1') return '';
+  for (const { host } of await glabAccounts())
+    try {
+      await syncHost(host);
+    } catch (e) {
+      return `${host}: ${(e as Error).message}`;
+    }
+  return '';
+}
+async function syncHost(host: string) {
+  const baseKey = own(`repliesBase:${host}`);
+  let base: Record<string, string> | null = null;
+  try {
+    base = JSON.parse(localStorage.getItem(baseKey) ?? 'null');
+  } catch {}
+  type Theirs = { id: string; name: string; content: string };
+  const nodes: Theirs[] = (await gql(host, '{currentUser{savedReplies(first:100){nodes{id name content}}}}'))?.currentUser?.savedReplies?.nodes ?? [];
+  const theirs = new Map(nodes.map((t) => [t.name, t]));
+  const mine = readSavedReplies();
+  const out = new Map(mine.map((r) => [r.title, r.body]));
+  for (const name of new Set([...out.keys(), ...theirs.keys()])) {
+    const m = out.get(name), t = theirs.get(name), b = base?.[name];
+    if (m === t?.content) continue;
+    if (m === undefined) {
+      if (b !== undefined && b === t!.content) await mutate(host, 'mutation($i:UsersSavedReplyID!){savedReplyDestroy(input:{id:$i}){errors}}', { i: t!.id }); // removed in lgtm
+      else out.set(name, t!.content); // new there
+    } else if (!t) {
+      if (b !== undefined && b === m) out.delete(name); // removed there
+      else await mutate(host, 'mutation($n:String!,$c:String!){savedReplyCreate(input:{name:$n,content:$c}){errors}}', { n: name, c: m });
+    } else if (b !== undefined && b === m) out.set(name, t.content); // changed there
+    else await mutate(host, 'mutation($i:UsersSavedReplyID!,$n:String!,$c:String!){savedReplyUpdate(input:{id:$i,name:$n,content:$c}){errors}}', { i: t.id, n: name, c: m });
+  }
+  const list = [...out].map(([title, body]) => ({ title, body }));
+  if (JSON.stringify(list) !== JSON.stringify(mine)) writeSavedReplies(list);
+  localStorage.setItem(baseKey, JSON.stringify(Object.fromEntries(out)));
+  localStorage.removeItem(own(`kept:labReplies:${host}`)); // the comment box asks GitLab's afresh (siteReplies)
+}
 
 // Whether a GitLab answers again (the offline bar).
 export const pingLab = (host: string) => lab(host, '/version').then(() => true, () => false);
