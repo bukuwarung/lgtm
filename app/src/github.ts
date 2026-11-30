@@ -834,13 +834,15 @@ export async function getPerson(login: string, orgs: string[], days = 30): Promi
   const where = orgs.map((o) => 'org:' + o).join(' ');
   const [d, reviews] = await Promise.all([
     graphql(
-      `query($login:String!,$mine:String!,$asked:String!){u:user(login:$login){login name avatarUrl(size:96) bio}
+      `query($login:String!,$mine:String!,$bots:String!,$asked:String!){u:user(login:$login){login name avatarUrl(size:96) bio}
         mine:search(query:$mine,type:ISSUE,first:30){nodes{...F}}
+        bots:search(query:$bots,type:ISSUE,first:30){nodes{...F}}
         asked:search(query:$asked,type:ISSUE,first:30){nodes{...F}}}
       ${PR_F}`,
       {
         login,
         mine: `is:open is:pr archived:false author:${login} ${where}`,
+        bots: `is:open is:pr archived:false assignee:${login} -author:${login} ${where}`, // a bot's PR assigned to them is theirs (its row shows them)
         asked: `is:open is:pr -is:draft archived:false user-review-requested:${login} ${where}`,
       },
     ),
@@ -851,7 +853,7 @@ export async function getPerson(login: string, orgs: string[], days = 30): Promi
     name: d.u?.name ?? null,
     avatar: d.u?.avatarUrl ?? `https://github.com/${encodeURIComponent(login)}.png?size=96`,
     bio: d.u?.bio ?? null,
-    mine: (d.mine.nodes as any[]).map(toItem),
+    mine: [...(d.mine.nodes as any[]).map(toItem), ...(d.bots.nodes as any[]).map(toItem).filter((i) => i.face === login && i.author !== login)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     asked: (d.asked.nodes as any[]).map(toItem).sort((a, b) => a.waitingSince.localeCompare(b.waitingSince)),
     reviews,
   };

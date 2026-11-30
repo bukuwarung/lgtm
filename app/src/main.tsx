@@ -1547,7 +1547,7 @@ const repoByAuthor = (items: QueueItem[]): Kind => ({
 const personKind = (login: string): Kind => ({
   name: 'Person',
   groups: [['p-opened', 'Opened'], ['p-asked', 'Waiting on their review']],
-  groupOf: (i) => (i.author === login ? 'p-opened' : 'p-asked'),
+  groupOf: (i) => (i.face === login ? 'p-opened' : 'p-asked'), // a bot's PR assigned to them is theirs, as its row shows
   colorOf: byVerdict,
 });
 const avatar = (login: string) => faceOf(login);
