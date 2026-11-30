@@ -8,7 +8,7 @@ import { AGENTS, AGENT_IDS, EFFORT_NAME, effortsOf, modelsOf, agentEffort, agent
 import { personKey, viewAs, ask, useJiraStatuses, notify as sendNotification, ghAccount, getGhAccounts, getSlackEmoji, type GhAccount, askNotifications, agentSkill, type SkillStatus, useSavedReplies, type SavedReply, availableUpdate, copyDiagnostics, forgetKept, diagnostics, selfUpdate, UPGRADE, fetchIntegrations, restoreBackup, saveBackup, findSlackPeople, isDesktop, peopleSeen, launchAtLogin, setLaunchAtLogin, getSlackPeople, saveSlackPeople, useBots, useStoredFlag, useStoredValue, agentMod, MOD_INSTALL, CODEX_MOD_INSTALL, copyText, SLACK_CHANNEL, checkSlackChannel, type ChannelCheck, type Integrations, type SlackMatch, type SlackPeople, glabAccounts, type GlabAccount, term, teamLabel, loginEnding } from './platform.ts';
 import { StatusSelect } from './merge.tsx';
 import { estimateLabel, STEPS, stepOrder, stepIcon, type StepKey } from './files.ts';
-import { ACTIONS, FIXED, keyLabel, readBindings, RESERVED, useBindings, type Action } from './keys.ts';
+import { ACTIONS, FIXED, keyLabel, keyOf, readBindings, RESERVED, useBindings, type Action } from './keys.ts';
 import { DemoPair, LivePreview, liveArea } from './demos.tsx';
 import { SlackPreview } from './emojibox.tsx';
 import { highlightCode } from './highlight.ts';
@@ -1507,9 +1507,10 @@ function Shortcuts() {
       e.preventDefault();
       e.stopPropagation();
       if (e.key === 'Escape') return setEditing(null);
-      if (e.metaKey || e.ctrlKey || e.altKey) return setMsg('Single keys only (Shift is fine): ⌘ shortcuts are fixed.');
-      if (RESERVED.has(e.key)) return setMsg(`${e.key} is taken by the page. Pick another key.`);
-      const key = e.key === 'Backspace' ? '' : e.key;
+      if (e.metaKey || e.ctrlKey) return setMsg('A key on its own or with ⌥ (Shift is fine): ⌘ and ⌃ shortcuts are fixed.');
+      if (RESERVED.has(e.key) && e.key !== 'Alt') return setMsg(`${e.key} is taken by the page. Pick another key.`);
+      if (e.key === 'Alt') return; // ⌥ alone: wait for its key
+      const key = e.key === 'Backspace' && !e.altKey ? '' : keyOf(e);
       const taken = ACTIONS.find(([a]) => a !== editing && key && b[a] === key);
       setKey(editing, key);
       setMsg(taken ? `“${taken[1]}” had ${keyLabel(key)}; it has no key now.` : '');
@@ -1521,7 +1522,7 @@ function Shortcuts() {
   return (
     <div class="set-group">
       <h4>Keyboard shortcuts</h4>
-      <p class="note">Click a key to change it.</p>
+      <p class="note">Click a key to change it: press a key with ⌥, as the defaults are, or a key on its own (quicker, but a letter touched by accident then runs it).</p>
       <table class="set-keys">
         <tbody>
           {ACTIONS.map(([a, d]) => (

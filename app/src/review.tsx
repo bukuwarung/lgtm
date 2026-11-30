@@ -26,7 +26,7 @@ import { Editor, setCodeNames } from './editor.tsx';
 import { StaleActions, MergeBox, MergedActions, mergeOnceApproved } from './merge.tsx';
 import { StackNav } from './stacknav.tsx';
 import { AgentMark, BotMark, CheckMark, DECISION, Empty, errorAction, Octicon, Tg, Who, Time, Lines, num, CopyCode, Retry, ThreadCode, CodeSnippet } from './tags.tsx';
-import { ACTIONS, FIXED, hint, keyLabel, readBindings, useBindings, type Action } from './keys.ts';
+import { ACTIONS, FIXED, hint, keyLabel, keyOf, readBindings, useBindings, type Action } from './keys.ts';
 import { unblockPrompt, claudeContinueLink, claudeNewLink, askPrompt, ciPrompt, fixPrompt, reindent, prAskPrompt, reviewDonePrompt, commentPrompt, prPrompt } from './prompts.ts';
 import { vectorToSvg } from './vector.ts';
 import { mdStyleProps, useMdStyle } from './mdthemes.ts';
@@ -2434,10 +2434,9 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       e.preventDefault();
       return dispatchEvent(new Event('lgtm:finish'));
     }
-    if (e.metaKey || e.ctrlKey || e.altKey || (e.target as Element).closest('input, textarea, select, [contenteditable]')) return;
-    if (e.key === ' ' && (e.target as Element).closest('button, a, summary, label')) return; // Space presses a focused control
-    // Shift with a letter is its capital (some keyboards report the letter as typed, with Shift held).
-    const k = e.key === '/' && e.shiftKey ? '?' : e.shiftKey && /^[a-z]$/.test(e.key) ? e.key.toUpperCase() : e.key;
+    if (e.metaKey || e.ctrlKey || (e.target as Element).closest('input, textarea, select, [contenteditable]')) return;
+    if (e.key === ' ' && !e.altKey && (e.target as Element).closest('button, a, summary, label')) return; // Space presses a focused control
+    const k = keyOf(e);
     if (k === 'Escape') return setHelp(false);
     const a = ACTIONS.find(([a]) => bindings[a] === k)?.[0];
     if (a) {
@@ -2525,6 +2524,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       editComment: () => void (editUnderMouse() || dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: 'Point at a comment of yours to edit it', ms: 2500 } }))),
       commentMenu: () => void (menuUnderMouse() || dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: 'Point at a comment to hide, unhide or dismiss it', ms: 2500 } }))),
       assign: () => details('assign'),
+      askReview: () => details('askReview'),
       label: () => details('label'),
       fixConflicts: () => (data?.pr && status?.mergeStateStatus === 'DIRTY' ? dispatchEvent(new Event('lgtm:fix-conflicts')) : setNotice({ ok: true, text: 'It has no conflicts.' })),
       milestone: () => details('milestone'),

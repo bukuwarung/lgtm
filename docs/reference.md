@@ -2,27 +2,30 @@
 
 ## Keyboard shortcuts
 
-Change the single-key ones in ⚙ Settings → Keyboard shortcuts.
+On a PR's page each action is ⌥ and a key, so a letter touched by accident does nothing; the key is GitHub's where GitHub has the action. Set any of them to another key, or to a key on its own, in ⚙ Settings → Keyboard shortcuts.
 
 | Key | Action |
 |---|---|
-| `j` / `k` | Next / previous file |
-| `n` / `p` | Next / previous review thread |
-| `d` / `⇧D` | Next / previous change, across files |
-| `Space` | Comment on the line under the mouse |
-| `c` | Comment on the current file |
-| `v` | Mark the current file viewed |
-| `w` | Ignore whitespace on/off |
-| `[` / `]` | Previous / next PR in the stack |
-| `s` | Open / close the stack's overview |
-| `m` | Open / close the merge box (your PRs) |
-| `.` | Open the file in view on github.dev |
-| `i` | Show / hide the index |
+| `⌥J` / `⌥K` | Next / previous file |
+| `⌥N` / `⌥P` | Next / previous review thread |
+| `⌥D` / `⌥⇧D` | Next / previous change, across files |
+| `⌥Space` | Comment on the line under the mouse |
+| `⌥C` | Comment on the current file |
+| `⌥V` | Mark the current file viewed |
+| `⌥W` | Ignore whitespace on/off |
+| `⌥[` / `⌥]` | Previous / next PR in the stack |
+| `⌥S` | Open / close the stack's overview |
+| `⌥⇧M` | Open / close the merge box (your PRs) |
+| `⌥A` / `⌥L` / `⌥M` | Assign someone / add a label / set the milestone (as on GitHub) |
+| `⌥Q` / `⌥X` | Ask someone to review / link an issue (as on GitHub) |
+| `⌥R` | Quote the selected text in a reply (as on GitHub) |
+| `⌥.` | Open the file in view on github.dev (as on GitHub) |
+| `⌥I` | Show / hide the index |
 | `⌘↵` | Finish review |
 | `⌘K` | Go to a PR (the ones you opened lately first), file, thread or check |
 | `⌘F` | Find in every file |
 | `⌘+` / `⌘−` / `⌘0` | Bigger / smaller / default text |
-| `?` | All shortcuts |
+| `⌥?` | All shortcuts |
 
 In any menu (the bell, the clock, your account, a pill's, ✳ Claude): `↓` / `↑`, `Home` / `End` move through it, `Esc` closes it and goes back to its button. Tooltips name each button's key, as you've set it.
 

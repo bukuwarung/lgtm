@@ -321,9 +321,25 @@ test('newer compares versions numerically', async () => {
 test('rebinding a key moves it off the action that had it', async () => {
   const { bind, readBindings } = await import('../src/keys.ts');
   const b = readBindings('{}');
-  assert.deepEqual(bind(b, 'nextFile', 'n'), { nextFile: 'n', nextThread: '' });
-  assert.deepEqual(bind(b, 'nextFile', 'j'), {});
+  assert.deepEqual(bind(b, 'nextFile', '⌥n'), { nextFile: '⌥n', nextThread: '' });
+  assert.deepEqual(bind(b, 'nextFile', '⌥j'), {});
+  assert.deepEqual(bind(b, 'nextFile', 'j'), { nextFile: 'j' }); // a key on its own, as you choose
   assert.equal(readBindings('{"help":"h"}').help, 'h');
+});
+
+test('shortcut keys: ⌥ and a key by default, GitHub\'s letters, read from the key\'s place with ⌥ held', async () => {
+  const { keyOf, keyLabel, menuAccel, readBindings } = await import('../src/keys.ts');
+  const b = readBindings('{}');
+  assert.equal(b.nextFile, '⌥j');
+  assert.deepEqual([b.assign, b.label, b.milestone, b.askReview, b.linkIssue, b.quoteReply, b.githubDev], ['⌥a', '⌥l', '⌥m', '⌥q', '⌥x', '⌥r', '⌥.']);
+  assert.equal(new Set(Object.values(b)).size, Object.values(b).length); // no two actions share a key
+  const ev = (o: Partial<KeyboardEvent>) => o as KeyboardEvent;
+  assert.equal(keyOf(ev({ key: '∆', code: 'KeyJ', altKey: true, shiftKey: false })), '⌥j'); // macOS's ⌥J types ∆
+  assert.equal(keyOf(ev({ key: 'Ô', code: 'KeyJ', altKey: true, shiftKey: true })), '⌥J');
+  assert.equal(keyOf(ev({ key: '⁄', code: 'Digit1', altKey: true, shiftKey: true })), '⌥!');
+  assert.equal(keyOf(ev({ key: 'J', code: 'KeyJ', altKey: false, shiftKey: true })), 'J');
+  assert.deepEqual([keyLabel('⌥j'), keyLabel('⌥J'), keyLabel('⌥ '), keyLabel('j')], ['⌥J', '⌥⇧J', '⌥Space', 'j']);
+  assert.deepEqual([menuAccel('⌥j'), menuAccel('⌥J'), menuAccel('⌥!'), menuAccel('j')], ['Alt+J', 'Alt+Shift+J', 'Alt+Shift+1', 'J']);
 });
 
 test('untested: code changed without a matching test change', () => {

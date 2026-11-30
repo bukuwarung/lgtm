@@ -934,10 +934,11 @@ export function ShortcutIndex({ commits = [], atCommit, fromCommit, readCommits,
   for (const t of pr.requested_teams ?? []) reviewers.set(`team ${t.slug}`, { meta: 'waiting', icon: 'waiting', tone: 'WAITING' });
   // Their Slack statuses: one waited on who's away (sick, vacation, leave) says so, and on my PR can be swapped.
   const presence = usePresence([...reviewers.keys()].filter((w) => !w.startsWith('team ')), repo);
-  // People: who it waits on now, in a line on top; its header's icons assign someone (G) and ask for a review.
+  // People: who it waits on now, in a line on top; its header's icons assign someone and ask for a review (their keys).
   const [peopleAdd, setPeopleAdd] = useState<'assign' | 'ask' | null>(null);
   useEffect(() => setPeopleAdd(null), [repo, pr.number]);
   useDetailsKey('assign', () => canLabel && (setPeopleAdd('assign'), toPick('ix-reviewers')));
+  useDetailsKey('askReview', () => ask && (setPeopleAdd('ask'), toPick('ix-reviewers')));
   const named = (l: string[]) => ((x) => (x.length > 1 ? `${x.slice(0, -1).join(', ')} and ${x.at(-1)}` : x[0]))(l.map((w) => (w.startsWith('team ') ? w.slice(5) : shortLogin(w))));
   const by = (tone: string) => [...reviewers].filter(([, r]) => r.tone === tone).map(([w]) => w);
   const waitingOn =
@@ -967,7 +968,7 @@ export function ShortcutIndex({ commits = [], atCommit, fromCommit, readCommits,
         extra={(canLabel || ask) && (
           <span class="ix-head-acts">
             {canLabel && <HeadBtn icon="person-add" label={`Assign someone${hint(keys.assign)}`} on={peopleAdd === 'assign'} run={(sec) => (openSec(sec), setPeopleAdd((a) => (a === 'assign' ? null : 'assign')))} />}
-            {ask && <HeadBtn icon="code-review" label="Ask someone to review" on={peopleAdd === 'ask'} run={(sec) => (openSec(sec), setPeopleAdd((a) => (a === 'ask' ? null : 'ask')))} />}
+            {ask && <HeadBtn icon="code-review" label={`Ask someone to review${hint(keys.askReview)}`} on={peopleAdd === 'ask'} run={(sec) => (openSec(sec), setPeopleAdd((a) => (a === 'ask' ? null : 'ask')))} />}
           </span>
         )}
       >

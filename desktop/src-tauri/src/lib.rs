@@ -177,7 +177,7 @@ fn menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> 
                     &key("updateBranch", "Update Branch")?, &key("rerun", "Re-run Checks")?, &key("rerunDebug", "Re-run Checks with Debug Logging")?, &key("changeBase", "Change Base…")?, &key("revertCommit", "Revert Commit…")?, &key("cherryPick", "Cherry-pick…")?,
                     &key("fixedAll", "Reply \"Fixed in\" and Resolve")?,
                     &sep()?,
-                    &key("assign", "Assign…")?, &key("milestone", "Milestone…")?, &key("subscribe", "Subscribe or Unsubscribe")?,
+                    &key("askReview", "Ask for a Review…")?, &key("assign", "Assign…")?, &key("milestone", "Milestone…")?, &key("subscribe", "Subscribe or Unsubscribe")?,
                     &key("lock", "Lock or Unlock Conversation")?,
                     &sep()?,
                     &key("agents", "Coding Agents…")?, &key("agentSession", "Agent Review Session")?, &key("askQa", "Ask QA…")?,
@@ -218,7 +218,7 @@ fn menu_symbols() {
         ("React with Thumbs Up", "hand.thumbsup"), ("Edit Your Comment…", "pencil"), ("Merge…", "arrow.triangle.merge"),
         ("Close, Reopen or Draft…", "xmark.circle"), ("Ready for Review", "paperplane"), ("Update Branch", "arrow.triangle.pull"), ("Re-run Checks", "arrow.counterclockwise"), ("Re-run Checks with Debug Logging", "ant"),
         ("Change Base…", "arrow.triangle.branch"), ("Revert Commit…", "arrow.uturn.backward"), ("Cherry-pick…", "arrow.right.doc.on.clipboard"), ("Reply \"Fixed in\" and Resolve", "checkmark.bubble"),
-        ("Assign…", "person.badge.plus"), ("Milestone…", "flag"), ("Subscribe or Unsubscribe", "bell"), ("Lock or Unlock Conversation", "lock"),
+        ("Ask for a Review…", "person.crop.circle.badge.questionmark"), ("Assign…", "person.badge.plus"), ("Milestone…", "flag"), ("Subscribe or Unsubscribe", "bell"), ("Lock or Unlock Conversation", "lock"),
         ("Coding Agents…", "cpu"), ("Agent Review Session", "terminal"), ("Ask QA…", "ladybug"),
         ("Keyboard Shortcuts", "keyboard"), ("LGTM on GitHub", "link"), ("Copy Diagnostics", "stethoscope"),
     ];

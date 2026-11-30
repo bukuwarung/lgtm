@@ -1,7 +1,10 @@
 import { useStoredValue, words } from './platform.ts';
 
-// The review page's single-key shortcuts, rebindable in Settings. A binding is the key's `KeyboardEvent.key`
-// ("j", "J" for Shift+J, " " for Space). ⌘ shortcuts stay fixed: in the app they're the menu bar's.
+// The review page's shortcuts, rebindable in Settings. A binding is a key as keyOf reads it: "j", "J" for Shift+J, " "
+// for Space, with ⌥ in front when Option is held ("⌥j"). Each default is ⌥ and a key, so a letter touched by accident
+// does nothing (Settings can make any of them a single key again); the key is GitHub's where GitHub has the action
+// (A assign, L label, M milestone, Q ask for a review, X link an issue, R quote, . github.dev). ⌘ shortcuts stay fixed:
+// in the app they're the menu bar's.
 export const ACTIONS = [
   ['nextFile', 'Next file', 'j'],
   ['prevFile', 'Previous file', 'k'],
@@ -19,12 +22,12 @@ export const ACTIONS = [
   ['index', 'Show / hide the index', 'i'],
   ['split', 'Side by side, or one column', '\\'],
   ['width', 'At a reading width, or the full window', '='],
-  ['merge', words('Open / close the merge box (your PRs)'), 'm'],
+  ['merge', words('Open / close the merge box (your PRs)'), 'M'],
   ['stack', "Open / close the stack's overview", 's'],
   ['rerun', words("Re-run the PR's checks: the failed ones, else all (GitHub Actions)"), '!'],
   ['rerunDebug', words("Re-run the PR's checks with debug logging (GitHub Actions)"), '~'],
   ['githubDev', 'Open the file in view on github.dev, on the PR\'s branch', '.'],
-  ['agents', 'Open / close the Agents menu (coding agents)', 'a'],
+  ['agents', 'Open / close the Agents menu (coding agents)', 'G'],
   ['docCode', 'Jump between the specs (Markdown) and the code', 'g'],
   ['usages', 'Where the function or class under the mouse is used', 'u'],
   ['threads', 'Hide / show the review threads in the diff (ones waiting on you stay)', 't'],
@@ -34,22 +37,23 @@ export const ACTIONS = [
   ['newCommits', 'The commits pushed since your last review, together', 'C'],
   ['revertCommit', words('Revert the commit on show on its own (your PR; asks first)'), 'Z'],
   ['cherryPick', words('Cherry-pick the commit on show, or the merged PR, into another branch (GitLab)'), 'W'],
-  ['quoteReply', 'Quote the text selected in a comment in a reply', 'Q'],
+  ['quoteReply', 'Quote the text selected in a comment in a reply', 'r'],
   ['fixedAll', words('Reply "Fixed in" and resolve every thread later commits changed (your PR)'), 'F'],
-  ['agentSession', words("Open the PR's agent review session (Settings → Coding agents → Keep agent review sessions)"), 'W'],
+  ['agentSession', words("Open the PR's agent review session (Settings → Coding agents → Keep agent review sessions)"), 'L'],
   ['react', 'React 👍 to the comment under the mouse (again: take it back)', '+'],
   ['editComment', 'Edit your comment under the mouse', 'E'],
   ['commentMenu', 'The comment under the mouse: edit, delete, hide or dismiss it', 'H'],
-  ['assign', words('Assign someone to the PR (the index)'), 'G'],
+  ['askReview', words('Ask someone to review the PR (the index)'), 'q'],
+  ['assign', words('Assign someone to the PR (the index)'), 'a'],
   ['label', words('Add a label to the PR (the index)'), 'l'],
-  ['milestone', words("Set the PR's milestone (the index)"), 'M'],
+  ['milestone', words("Set the PR's milestone (the index)"), 'm'],
   ['editPR', words("Edit the PR's title and description"), 'e'],
   ['projects', words('Add the PR to a GitHub Project, or set its Status there (the index)'), 'P'],
-  ['linkIssue', words('Link an issue or a Jira ticket to the PR (the index)'), 'L'],
+  ['linkIssue', words('Link an issue or a Jira ticket to the PR (the index)'), 'x'],
   ['newIssue', 'A new issue or Jira ticket from the comment under the mouse', 'h'],
   ['copyCheckout', words("Copy the PR's checkout command (gh pr checkout)"), 'Y'],
   ['openDiff', words('Open the PR as a .diff'), 'T'],
-  ['openPatch', words('Open the PR as a .patch'), 'x'],
+  ['openPatch', words('Open the PR as a .patch'), ';'],
   ['fixConflicts', words("Ask a coding agent to resolve the PR's conflicts (its session, if it has one)"), 'z'],
   ['rebaseUpdate', words('Update the branch with rebase (GitHub)'), 'I'],
   ['subscribe', words("Subscribe to or unsubscribe from the PR's notifications"), 'S'],
@@ -59,11 +63,11 @@ export const ACTIONS = [
   ['approve', words('Open Finish review with Approve picked'), 'A'],
   ['browse', words('Browse: switch to a team, repository or person'), 'B'],
   ['prActions', words('PR actions: close, reopen, convert to draft'), 'X'],
-  ['askQa', words('Ask QA on Slack (your PR, from the ⋯ menu)'), 'q'],
+  ['askQa', words('Ask QA on Slack (your PR, from the ⋯ menu)'), ','],
   ['ready', words('Ready for review (a draft you may change)'), 'R'],
   ['changeBase', words('Change the base branch'), 'b'],
   ['updateBranch', words("Update the branch with its base (when it's behind)"), 'U'],
-  ['agentDraft', words("Next agent draft you haven't looked at (on it: ↵ keep, e edit, ⌫ drop)"), 'r'],
+  ['agentDraft', words("Next agent draft you haven't looked at (on it: ↵ keep, e edit, ⌫ drop)"), 'Q'],
   ['nextPR', words('Next PR in the list'), 'J'],
   ['prevPR', words('Previous PR in the list'), 'K'],
   ['skip', words('Skip to the next PR (review mode)'), 'N'],
@@ -82,7 +86,23 @@ export const FIXED: [string, string][] = [
 // Keys a shortcut can't take: they already mean something on the page.
 export const RESERVED = new Set(['Escape', 'Tab', 'Enter', 'Shift', 'Alt', 'Control', 'Meta', 'CapsLock']);
 
-const DEFAULTS = Object.fromEntries(ACTIONS.map(([a, , k]) => [a, k])) as Bindings;
+export const OPT = '⌥';
+const DEFAULTS = Object.fromEntries(ACTIONS.map(([a, , k]) => [a, OPT + k])) as Bindings;
+
+// A keydown as a binding. With ⌥ the key comes from e.code as the US layout writes it (macOS turns ⌥J into ∆), Shift
+// making the capital or the shifted symbol; without, e.key (Shift with a letter its capital, as some keyboards report
+// the letter as typed).
+const US: Record<string, string> = {
+  Backquote: '`~', Digit1: '1!', Digit2: '2@', Digit3: '3#', Digit4: '4$', Digit5: '5%', Digit6: '6^', Digit7: '7&', Digit8: '8*', Digit9: '9(', Digit0: '0)',
+  Minus: '-_', Equal: '=+', BracketLeft: '[{', BracketRight: ']}', Backslash: '\\|', Semicolon: ';:', Quote: '\'"', Comma: ',<', Period: '.>', Slash: '/?', Space: '  ',
+};
+export function keyOf(e: KeyboardEvent): string {
+  if (e.altKey) {
+    const letter = e.code.match(/^Key([A-Z])$/)?.[1];
+    return OPT + (letter ? (e.shiftKey ? letter : letter.toLowerCase()) : US[e.code]?.[e.shiftKey ? 1 : 0] ?? e.key);
+  }
+  return e.key === '/' && e.shiftKey ? '?' : e.shiftKey && /^[a-z]$/.test(e.key) ? e.key.toUpperCase() : e.key;
+}
 
 // Saved overrides on top of the defaults ("" = no key).
 export function readBindings(raw: string): Bindings {
@@ -107,9 +127,12 @@ export function useBindings() {
 }
 
 const NAMES: Record<string, string> = { ' ': 'Space', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Backspace: '⌫', Delete: '⌦' };
-export const keyLabel = (k: string) => (k ? NAMES[k] ?? k : '—');
+// ⌥ as macOS writes it: the letter's capital, ⇧ when Shift is part of it ("⌥A", "⌥⇧A", "⌥Space").
+export const keyLabel = (k: string): string =>
+  !k ? '—' : k.startsWith(OPT) ? OPT + ((c) => (/^[A-Z]$/.test(c) ? '⇧' + c : /^[a-z]$/.test(c) ? c.toUpperCase() : NAMES[c] ?? c))(k.slice(OPT.length)) : NAMES[k] ?? k;
 // The menu bar's form of a key ("Shift+V", "BracketLeft"), for the app's Go, Review and View menus; null: one it can't show.
-const ACCEL: Record<string, string> = { ' ': 'Space', '[': 'BracketLeft', ']': 'BracketRight', '.': 'Period', ',': 'Comma', '/': 'Slash', '?': 'Shift+Slash', '<': 'Shift+Comma', '>': 'Shift+Period', '+': 'Shift+Equal', '=': 'Equal', '-': 'Minus' };
-export const menuAccel = (k: string) => (!k ? null : ACCEL[k] ?? (/^[a-z0-9]$/.test(k) ? k.toUpperCase() : /^[A-Z]$/.test(k) ? `Shift+${k}` : null));
+const ACCEL: Record<string, string> = { ' ': 'Space', '[': 'BracketLeft', ']': 'BracketRight', '.': 'Period', ',': 'Comma', ';': 'Semicolon', '/': 'Slash', '?': 'Shift+Slash', '<': 'Shift+Comma', '>': 'Shift+Period', '+': 'Shift+Equal', '=': 'Equal', '-': 'Minus', '\\': 'Backslash', '!': 'Shift+1', '~': 'Shift+Backquote' };
+const accel = (k: string) => ACCEL[k] ?? (/^[a-z0-9]$/.test(k) ? k.toUpperCase() : /^[A-Z]$/.test(k) ? `Shift+${k}` : null);
+export const menuAccel = (k: string) => (!k ? null : k.startsWith(OPT) ? ((a) => a && `Alt+${a}`)(accel(k.slice(OPT.length))) : accel(k));
 // "Ignore whitespace (w)" in tooltips, or nothing when the action has no key.
 export const hint = (k: string) => (k ? ` (${keyLabel(k)})` : '');

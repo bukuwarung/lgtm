@@ -33,7 +33,7 @@ import { CODE_DEFAULT, TEXT_DEFAULT, saveTheme, setTrial, useCodeLook, useTrial 
 import { fillSlack, prValues, slackTemplate } from './slackmsg.ts';
 import { Resizer } from './resizer.tsx';
 import { GistPage } from './gist.tsx';
-import { ACTIONS, hint, keyLabel, menuAccel, readBindings, useBindings, type Action } from './keys.ts';
+import { ACTIONS, hint, keyLabel, keyOf, menuAccel, readBindings, useBindings, type Action } from './keys.ts';
 import { movePending, canMerge } from './merge.tsx';
 
 // A video's address GitHub signed for five minutes, signed again in the PR's repo when it runs out (platform.ts).
@@ -879,8 +879,7 @@ function App() {
     else if (id === 'shortcuts') shortcuts();
     // A review action from the menu bar: its key, pressed for you (the page's own handling, whatever has focus).
     else if (id.startsWith('key:')) {
-      const k = readBindings(localStorage.getItem('shortcuts') ?? '{}')[id.slice(4) as Action];
-      if (k) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, shiftKey: k !== k.toLowerCase(), bubbles: true, cancelable: true }));
+      dispatchEvent(new CustomEvent('lgtm:act', { detail: id.slice(4) as Action })); // the page runs it by name (review.tsx)
     }
     else if (id === 'back') history.back();
     else if (id === 'forward') history.forward();
@@ -1347,7 +1346,7 @@ function DisplayMenu({ shortcuts }: { shortcuts: () => void }) {
   const [split] = useStoredFlag('splitDiff', false);
   const [centered] = useStoredFlag('centerDiff', true);
   const bindings = readBindings(localStorage.getItem('shortcuts') ?? '{}');
-  const press = (a: Action) => ((k) => k && document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, shiftKey: k !== k.toLowerCase(), bubbles: true, cancelable: true })))(bindings[a]);
+  const press = (a: Action) => dispatchEvent(new CustomEvent('lgtm:act', { detail: a })); // the page runs it by name (review.tsx)
   const i = Math.max(0, THEMES.findIndex(([t]) => t === theme));
   return (
     <span class="agents-menu display-menu">
@@ -1917,8 +1916,8 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
   useEffect(() => {
     const browse = () => ((browseOpenPending = true), setTab('team'), dispatchEvent(new Event('lgtm:browse-open'))); // mounted already: the event; else on mount
     const key = (e: KeyboardEvent) => {
-      if (location.hash.includes('/pull/') || e.metaKey || e.ctrlKey || e.altKey || (e.target as Element).closest?.('input, textarea, select, [contenteditable]')) return;
-      const k = e.shiftKey && /^[a-z]$/.test(e.key) ? e.key.toUpperCase() : e.key;
+      if (location.hash.includes('/pull/') || e.metaKey || e.ctrlKey || (e.target as Element).closest?.('input, textarea, select, [contenteditable]')) return;
+      const k = keyOf(e);
       if (k === readBindings(localStorage.getItem('shortcuts') ?? '{}').browse) (e.preventDefault(), browse());
     };
     // Browse This Repository (a PR's menu): that repo, picked.

@@ -207,7 +207,7 @@ try {
   });
   await step('waiting for my review, it opens without the index (the switch on); i shows it', async () => {
     await until('no index', `document.querySelector('.review:not(.skel)')?.classList.contains('no-index')`, 3000);
-    await evaluate(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', bubbles: true, cancelable: true }))`);
+    await evaluate(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ˆ', code: 'KeyI', altKey: true, bubbles: true, cancelable: true }))`);
     await until('the index', `!document.querySelector('.review:not(.skel)').classList.contains('no-index')`, 2000);
     await evaluate(`localStorage.removeItem('hideIndexToReview')`);
   });
@@ -626,7 +626,7 @@ try {
     }
     // Each picker the index's add buttons open (an assignee from People's header; a label, a milestone from Details'):
     // open, it stays inside the index.
-    await evaluate(`document.querySelector('.side.collapsed') && document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', bubbles: true }))`);
+    await evaluate(`document.querySelector('.side.collapsed') && document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ˆ', code: 'KeyI', altKey: true, bubbles: true }))`);
     await until('the index\'s add buttons', `document.querySelectorAll('#ix-reviewers .ix-head-btn, #ix-details .ix-head-btn').length >= 3`, 5000);
     for (const which of ['label', 'assign', 'milestone']) {
       await evaluate(`[...document.querySelectorAll('#ix-reviewers .ix-head-btn, #ix-details .ix-head-btn')].find((b) => /${which}/i.test(b.title)).click()`);
@@ -836,7 +836,7 @@ try {
     await evaluate(frame);
     const open = Date.now() - t0;
     const keys = [], scrolls = [];
-    for (let k = 0; k < 10; k++) keys.push(await evaluate(`(async () => { const t = performance.now(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true })); await ${frame}; return performance.now() - t; })()`));
+    for (let k = 0; k < 10; k++) keys.push(await evaluate(`(async () => { const t = performance.now(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '∆', code: 'KeyJ', altKey: true, bubbles: true })); await ${frame}; return performance.now() - t; })()`));
     for (let k = 0; k < 15; k++) scrolls.push(await evaluate(`(async () => { const t = performance.now(); scrollBy(0, innerHeight * 3); await ${frame}; return performance.now() - t; })()`));
     const worst = (xs) => Math.round(Math.max(...xs));
     console.log(`    (opened in ${open}ms; j at worst ${worst(keys)}ms; a scroll at worst ${worst(scrolls)}ms)`);
