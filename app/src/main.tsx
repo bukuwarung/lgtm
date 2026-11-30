@@ -2412,7 +2412,18 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
                 {kind.people ? <img class="g-face person-link" src={avatar(g)} alt="" title={`@${g}: their page`} onClick={toPerson(g)} /> : <span class="gdot" />} {label} <span class="count">{inGroup.length}</span>
                 {kind.people && isAway(presence[viewAs() ? `${g}@${viewAs()}` : g]) ? <span class="g-away" title={`${awayWhere(presence[viewAs() ? `${g}@${viewAs()}` : g])}: ${statusText(presence[viewAs() ? `${g}@${viewAs()}` : g])}`}><AwayMark s={presence[viewAs() ? `${g}@${viewAs()}` : g]} /> away</span> : null}
                 {kind === MINE && g === 'm-ready' && inGroup.length > 1 && <MergeAll items={inGroup} />}
-                {kind.note?.(g) && <span class="g-note" title={`Open ${T.PRs} asking this person, by name, for a review; how long their oldest ${T.PR} has waited for one`}>{kind.note(g)}</span>}
+                {/* A person's line under their name: how many of theirs are stuck (a click shows just those), then what
+                    the tab notes (reviews asked of them, their longest wait). */}
+                {kind.people && ((a, c, note) => (a || c || note) && (
+                  <span class="g-sub">
+                    {a > 0 && <button class="link" title={`${a} approved and not merged: show only those (⇧⌘A)`} onClick={(e) => (e.preventDefault(), setStuckOn('approved'))}>{a} approved</button>}
+                    {a > 0 && c > 0 && ' · '}
+                    {c > 0 && <button class="link" title={`${c} with changes requested and no commits since: show only those (⇧⌘C)`} onClick={(e) => (e.preventDefault(), setStuckOn('changes'))}>{c} changes requested</button>}
+                    {(a > 0 || c > 0) && note && ' · '}
+                    {note && <span title={`Open ${T.PRs} asking this person, by name, for a review; how long their oldest ${T.PR} has waited for one`}>{note.split(' · ').map((x, k) => <>{k ? ' · ' : ''}<span class="g-phrase">{x}</span></>)}</span>}
+                  </span>
+                ))(stuckOn ? 0 : inGroup.filter((i) => !i.isDraft && i.reviewDecision === 'APPROVED').length, stuckOn ? 0 : inGroup.filter((i) => !i.isDraft && i.reviewDecision === 'CHANGES_REQUESTED' && !!i.changesAt && !(i.lastCommitAt > i.changesAt)).length, kind.note?.(g) ?? '')}
+                {!kind.people && kind.note?.(g) && <span class="g-note">{kind.note(g)}</span>}
               </summary>
               {!!kind.asked?.(g) && (
                 <div class="member-tabs" role="tablist">
@@ -2490,14 +2501,12 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
                   </Select>
                 )}
                 {!!shownGroup && (
-                  <>
-                    <button class={`chip-toggle${stuckOn === 'approved' ? ' on' : ''}`} aria-pressed={stuckOn === 'approved'} title={`Only what's approved and not merged, the longest-approved first: ${T.PRs} waiting on their author or assignee (⇧⌘A)`} onClick={() => flipStuck('approved')}>
-                      <Octicon name="check" /> Approved, not merged
-                    </button>
-                    <button class={`chip-toggle c-changes${stuckOn === 'changes' ? ' on' : ''}`} aria-pressed={stuckOn === 'changes'} title={`Only what has changes requested and no commits since, the longest-waiting first: ${T.PRs} waiting on their author (⇧⌘C)`} onClick={() => flipStuck('changes')}>
-                      <Octicon name="file-diff" /> Changes requested, not updated
-                    </button>
-                  </>
+                  <Select value={stuckOn ?? 'all'} onChange={(e) => setStuckOn(e.currentTarget.value === 'all' ? null : (e.currentTarget.value as Stuck))} aria-label={`Which ${T.PRs} to show`}
+                    title={`Approved, not merged (⇧⌘A) and Changes requested, not updated (⇧⌘C): what waits on its author or assignee, the longest-waiting first`}>
+                    <option value="all">All open</option>
+                    <option value="approved">Approved, not merged</option>
+                    <option value="changes">Changes requested, not updated</option>
+                  </Select>
                 )}
                 {!shownGroup.startsWith('repo:') && !shownGroup.startsWith('user:') && (
                   <Select value={teamSort} onChange={(e) => setTeamSort(e.currentTarget.value)} aria-label="Order members by">

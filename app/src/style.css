@@ -817,8 +817,14 @@ html.ix-right .bar > .bar-index svg { transform: scaleX(-1); }
 .hljs-kt-arg { color: var(--hl-arg); }
 .hljs-kt-it { color: var(--hl-it); font-weight: 600; }
 .pill.p-strong { color: #fff; background: var(--accent); border-color: var(--accent); font-weight: 600; }
-.team-head { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.team-head .group-switch { flex: 1 1 160px; }
+.team-head { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+.team-head .group-switch { grid-column: 1 / -1; } /* the team or repo on its own line; what to show and how, side by side below */
+.team-head > button.select { width: 100%; min-width: 0; }
+.team-head > button.select:only-of-type { grid-column: 1 / -1; }
+/* A person's group in Browse: its notes on a line of their own under the name, lined up with it. */
+.pr-group > summary .g-sub { display: block; margin: 1px 0 0 calc(22px + 1.4em); font-weight: 400; font-size: calc(11px * var(--ts)); color: var(--muted); line-height: 1.4; }
+.g-sub .link { font-size: inherit; padding: 0; vertical-align: baseline; }
+.g-sub :is(.link, .g-phrase) { white-space: nowrap; } /* each phrase whole, the line breaking between them */
 .group-switch { position: relative; flex: 1; min-width: 0; }
 .group-btn { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; text-align: left; }
 .group-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -2103,8 +2109,3 @@ dialog.ask.new-pr .new-pr-into input { flex: 1; width: auto; font-family: var(--
 .jira-mark { width: 1em; height: 1em; flex: none; vertical-align: -0.125em; fill: light-dark(#0052cc, #4c9aff); }
 /* A list row is a stacking context (its view-transition-name), so its open menu sits above the rows after it only if the row does */
 .pr-item:has(.quick-menu, .pill-pop) { position: relative; z-index: 5; }
-/* Browse's "Approved, not merged" (main.tsx): a toggle beside the switcher, on in the approved colour. */
-.chip-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--muted); font-size: calc(12px * var(--ts)); white-space: nowrap; }
-.chip-toggle.on { color: var(--fg); background: var(--soft); border-color: var(--g-approved); }
-.chip-toggle.on svg { color: var(--g-approved); }
-.chip-toggle.c-changes.on { border-color: var(--g-changes); } .chip-toggle.c-changes.on svg { color: var(--g-changes); }
