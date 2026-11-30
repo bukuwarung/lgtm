@@ -338,55 +338,60 @@ function DetailsSec({ repo, pr, canEdit }: { repo: string; pr: PR; canEdit: bool
           onClose={() => setStatusOf(null)}
         />
       ))(onProjects.find((p) => p.id === statusOf))}
-      {labels.length > 0 && (
+      {/* Labels, milestone, time, Projects, tickets and issues: one row of chips, wrapping as it needs. */}
+      {count > 0 && (
         <div class="ix-labels">
-          {labels.map((l) => (
-            <span class="label-chip" style={chip(l)} title={l.description || l.name}>
-              {l.name}
-              {canEdit && <button class="label-x" aria-label={`Remove ${l.name}`} title={`Remove ${l.name}`} onClick={() => flipLabel(l, false)}>×</button>}
+        {labels.length > 0 && (
+          <>
+            {labels.map((l) => (
+              <span class="label-chip" style={chip(l)} title={l.description || l.name}>
+                {l.name}
+                {canEdit && <button class="label-x" aria-label={`Remove ${l.name}`} title={`Remove ${l.name}`} onClick={() => flipLabel(l, false)}>×</button>}
+              </span>
+            ))}
+          </>
+        )}
+        {meta?.milestone && (
+          <>
+            <span class="label-chip" title={meta.milestone.due ? `Due ${new Date(meta.milestone.due).toLocaleDateString()}` : meta.milestone.title}>
+              <Octicon name="milestone" /> {meta.milestone.title}
+              {canEdit && <button class="label-x" aria-label="Remove the milestone" title="Remove the milestone" onClick={() => setMs(null)}>×</button>}
             </span>
-          ))}
-        </div>
-      )}
-      {meta?.milestone && (
-        <div class="ix-labels">
-          <span class="label-chip" title={meta.milestone.due ? `Due ${new Date(meta.milestone.due).toLocaleDateString()}` : meta.milestone.title}>
-            <Octicon name="milestone" /> {meta.milestone.title}
-            {canEdit && <button class="label-x" aria-label="Remove the milestone" title="Remove the milestone" onClick={() => setMs(null)}>×</button>}
-          </span>
-        </div>
-      )}
-      {meta?.time && (
-        <div class="ix-labels">
-          <span class="label-chip" title={`GitLab time tracking: ${meta.time.spent ?? 'no time'} spent${meta.time.estimate ? ` of an estimated ${meta.time.estimate}` : ', no estimate'}. /spend 30m or /estimate 2h in a comment changes it`}>
-            <Octicon name="clock" /> {meta.time.spent ?? '0m'}{meta.time.estimate && <small> / {meta.time.estimate}</small>}
-          </span>
-        </div>
-      )}
-      {onProjects.length > 0 && (
-        <div class="ix-labels">
-          {onProjects.map((p) => (
-            <span class="label-chip" title={p.status ? `${p.title}: ${p.item!.status ?? 'no status'}${canEdit ? '. Click to change it' : ''}` : p.title}>
-              <button class="chip-btn" disabled={!canEdit || !p.status} onClick={() => setStatusOf(p.id)}><Octicon name="tasklist" /> {p.title}{p.item!.status && <small> · {p.item!.status}</small>}</button>
-              {canEdit && <button class="label-x" aria-label={`Take it off ${p.title}`} title={`Take it off ${p.title}`} onClick={() => void project(removeFromProject(p.id, p.item!.id))}>×</button>}
+          </>
+        )}
+        {meta?.time && (
+          <>
+            <span class="label-chip" title={`GitLab time tracking: ${meta.time.spent ?? 'no time'} spent${meta.time.estimate ? ` of an estimated ${meta.time.estimate}` : ', no estimate'}. /spend 30m or /estimate 2h in a comment changes it`}>
+              <Octicon name="clock" /> {meta.time.spent ?? '0m'}{meta.time.estimate && <small> / {meta.time.estimate}</small>}
             </span>
-          ))}
-        </div>
-      )}
-      {tickets.length + issues.length > 0 && (
-        <div class="ix-labels">
-          {tickets.map((k) => (
-            <span class="label-chip">
-              <button class="chip-btn" title={`${k}: its card above the conversation`} onClick={() => jumpTo(`ticket-${k}`)}><JiraMark /> {k}</button>
-              {canEdit && pr.title.includes(k) && <button class="label-x" aria-label={`Unlink ${k}`} title={`Unlink ${k}: out of the title`} onClick={() => void edit({ title: withoutKey(pr.title, k), body: pr.body ?? '' }, `Unlinked ${k}.`)}>×</button>}
-            </span>
-          ))}
-          {issues.map((i) => (
-            <span class="label-chip">
-              <button class="chip-btn" title={`${i.title} (${i.open ? 'open' : 'closed'}): its card above the conversation`} onClick={() => jumpTo(`issue-${i.repo}#${i.number}`)}><Octicon name={i.open ? 'issue-opened' : 'issue-closed'} /> {refOf(i)}</button>
-              {canEdit && closesIn(pr.body ?? '', refOf(i)) && <button class="label-x" aria-label={`Unlink ${refOf(i)}`} title={`Unlink ${refOf(i)}: its "Closes" out of the description`} onClick={() => void edit({ title: pr.title, body: withoutCloses(pr.body ?? '', refOf(i)) }, `Unlinked ${refOf(i)}.`)}>×</button>}
-            </span>
-          ))}
+          </>
+        )}
+        {onProjects.length > 0 && (
+          <>
+            {onProjects.map((p) => (
+              <span class="label-chip" title={p.status ? `${p.title}: ${p.item!.status ?? 'no status'}${canEdit ? '. Click to change it' : ''}` : p.title}>
+                <button class="chip-btn" disabled={!canEdit || !p.status} onClick={() => setStatusOf(p.id)}><Octicon name="tasklist" /> {p.title}{p.item!.status && <small> · {p.item!.status}</small>}</button>
+                {canEdit && <button class="label-x" aria-label={`Take it off ${p.title}`} title={`Take it off ${p.title}`} onClick={() => void project(removeFromProject(p.id, p.item!.id))}>×</button>}
+              </span>
+            ))}
+          </>
+        )}
+        {tickets.length + issues.length > 0 && (
+          <>
+            {tickets.map((k) => (
+              <span class="label-chip">
+                <button class="chip-btn" title={`${k}: its card above the conversation`} onClick={() => jumpTo(`ticket-${k}`)}><JiraMark /> {k}</button>
+                {canEdit && pr.title.includes(k) && <button class="label-x" aria-label={`Unlink ${k}`} title={`Unlink ${k}: out of the title`} onClick={() => void edit({ title: withoutKey(pr.title, k), body: pr.body ?? '' }, `Unlinked ${k}.`)}>×</button>}
+              </span>
+            ))}
+            {issues.map((i) => (
+              <span class="label-chip">
+                <button class="chip-btn" title={`${i.title} (${i.open ? 'open' : 'closed'}): its card above the conversation`} onClick={() => jumpTo(`issue-${i.repo}#${i.number}`)}><Octicon name={i.open ? 'issue-opened' : 'issue-closed'} /> {refOf(i)}</button>
+                {canEdit && closesIn(pr.body ?? '', refOf(i)) && <button class="label-x" aria-label={`Unlink ${refOf(i)}`} title={`Unlink ${refOf(i)}: its "Closes" out of the description`} onClick={() => void edit({ title: pr.title, body: withoutCloses(pr.body ?? '', refOf(i)) }, `Unlinked ${refOf(i)}.`)}>×</button>}
+              </span>
+            ))}
+          </>
+        )}
         </div>
       )}
       {err && <p class="warn ix-pad">{err}</p>}
