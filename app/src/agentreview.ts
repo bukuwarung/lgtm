@@ -8,11 +8,11 @@
 // (agents.ts runAgent). Its findings are checked against the diff: a line it names that the diff doesn't have goes on the
 // file instead. One run per PR and head commit, two at a time; the list shows the PRs being reviewed above "Needs your
 // review" (main.tsx), and each run is remembered per account (platform.ts own).
-import { postAgentFindings, getCompare, getRaw, getReviewGuides, guideDir, repoPath, loadPR, type Draft, type PRFile, type QueueItem } from './github.ts';
-import { claudeFolder, notifyAgentDone, own, term } from './platform.ts';
+import { prWebUrl, postAgentFindings, getCompare, getRaw, getReviewGuides, guideDir, repoPath, loadPR, type Draft, type PRFile, type QueueItem } from './github.ts';
+import { backToSession, claudeFolder, linkedSession, linkNewClaude, notifyAgentDone, openAppLink, own, term } from './platform.ts';
 import { type AgentSession, AGENTS, agentIdOf, autoAgent, detectAgents, runAgent, type AgentId } from './agents.ts';
 import { parsePatch } from './diff.ts';
-import { fillPrompt, prFields, promptTemplate, reindent } from './prompts.ts';
+import { claudeNewLink, fillPrompt, prFields, promptTemplate, reindent, unblockPrompt } from './prompts.ts';
 
 export type AgentRun = {
   version: string; // the PR's head commit when it ran: a new push runs it again
@@ -298,4 +298,37 @@ export function suggestedFix(patch: string, start: number, end: number, fix: str
 
 function commentable(f: PRFile, side: 'LEFT' | 'RIGHT', line: number) {
   return parsePatch(f.patch ?? '').some((h) => h.lines.some((l) => (side === 'LEFT' ? l.kind === '-' && l.old === line : l.kind !== '-' && l.new === line)));
+}
+
+// A PR whose base won't merge into it (Update branch: "merge conflict between base and head"), for a coding agent to
+// resolve on its branch: the session that already has this PR when there is one (that agent's), else a new one of your
+// default agent (Settings → Reviewing), Claude Code's in the repo's folder and linked to the PR. What it said back.
+export type ConflictPR = { repo: string; number: number; title: string; base: string; head: string };
+export async function fixConflictsByAgent(p: ConflictPR): Promise<string> {
+  const url = prWebUrl(p.repo, p.number);
+  const prompt = unblockPrompt({ html_url: url, title: p.title, number: p.number }, [`conflicts with ${p.base}: bring ${p.base} into ${p.head} and resolve them, keeping what both sides meant`]);
+  const l = linkedSession(p.repo, p.number);
+  if (l) return backToSession(l.id, prompt, l.agent);
+  const a = autoAgent();
+  if (!a) throw new Error('No coding agent is on (Settings → Coding agents)');
+  if (a === 'codex') return void (await openAppLink(`codex://threads/new?prompt=${encodeURIComponent(prompt)}`)), 'Asked in a new Codex conversation';
+  await openAppLink(claudeNewLink(prompt, claudeFolder(p.repo)));
+  linkNewClaude(p.repo, p.number, url);
+  return 'Asked in a new Claude Code session';
+}
+// Who fixConflictsByAgent would ask, for its button: "Resolve in its Claude Code session", "Resolve with Codex"; null:
+// no agent on.
+export function conflictFixLabel(repo: string, n: number): string | null {
+  const l = linkedSession(repo, n);
+  if (l) return `Resolve in its ${l.agent === 'codex' ? 'Codex conversation' : 'Claude Code session'}`;
+  const a = autoAgent();
+  return a ? `Resolve with ${AGENTS[a].name}` : null;
+}
+// Update branch refused for conflicts: a toast saying so, with that button. True when it was that refusal.
+export function offerConflictFix(p: ConflictPR, message: string): boolean {
+  const label = /merge conflict/i.test(message) && conflictFixLabel(p.repo, p.number);
+  if (!label) return false;
+  const say = (text: string) => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text, ms: 6000 } }));
+  dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `${p.head} conflicts with ${p.base}: Update branch can't bring it in.`, action: [label, () => void fixConflictsByAgent(p).then(say, (e: Error) => say(`Couldn't ask: ${e.message}`))], ms: 60_000 } }));
+  return true;
 }

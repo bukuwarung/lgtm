@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
+import { offerConflictFix } from './agentreview.ts';
 import { Select } from './select.tsx';
 import { jumpTo, showReviewers } from './shortcuts.tsx';
 import { Octicon, Who, Retry, Updating } from './tags.tsx';
@@ -62,7 +63,7 @@ export const canMerge = (s: Pick<MergeState, 'isDraft' | 'mergeStateStatus'>) =>
 export type OpenThread = { id: string; path: string; awaiting: boolean; bot: boolean };
 // qa: the PR's QA request (Ask QA) — its link, and its replies once read — when it has one.
 // hidden: no button in the bar until it's opened (m, or the ⋯ menu's Merge…): someone else's PR.
-export function MergeBox({ hidden, repo, n, revert, asked = [], url, checks, onChange, tickets = [], openThreads = [], qa }: { hidden?: boolean; repo: string; n: number; revert?: boolean; asked?: string[]; url: string; checks: Check[] | null; onChange: () => void; tickets?: string[]; openThreads?: OpenThread[]; qa?: { url: string; thread: QaThread | null } }) {
+export function MergeBox({ title = '', hidden, repo, n, revert, asked = [], url, checks, onChange, tickets = [], openThreads = [], qa }: { title?: string; hidden?: boolean; repo: string; n: number; revert?: boolean; asked?: string[]; url: string; checks: Check[] | null; onChange: () => void; tickets?: string[]; openThreads?: OpenThread[]; qa?: { url: string; thread: QaThread | null } }) {
   const [s, setS] = useState<MergeState | null>(null);
   const [err, setErr] = useState('');
   const fail = (text: string) => (setErr(text), reportError(text)); // in the box, and in the bar at the top
@@ -172,6 +173,7 @@ export function MergeBox({ hidden, repo, n, revert, asked = [], url, checks, onC
       setErr(e.message);
       if (isStalePush(e.message)) setConfirm(null); // its button could only fail again until a reload
       reportError(`${label === 'merge' ? "Couldn't merge" : "Couldn't do that"}: ${e.message}`);
+      if (label === 'update' && s) offerConflictFix({ repo, number: n, title, base: s.baseRefName, head: s.headRefName }, e.message); // conflicts: an agent offered
     }
     setBusy('');
     load();

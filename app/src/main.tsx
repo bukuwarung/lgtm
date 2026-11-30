@@ -7,7 +7,7 @@ import { Setup } from './signin.tsx';
 import '@fontsource-variable/jetbrains-mono';
 import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { type AgentRun, agentBusy, agentLimit, agentReviewOn, agentRunOf, retryAgent, reviewWithAgents } from './agentreview.ts';
+import { type AgentRun, agentBusy, agentLimit, agentReviewOn, agentRunOf, offerConflictFix, retryAgent, reviewWithAgents } from './agentreview.ts';
 import { labMe, labStuckTimes, syncSavedReplies } from './gitlab.ts';
 import { labelRank, priorityRank, freshMedia, isOffline, offlineWhere, pingGitHub, closedPRs, forgetAllThreadStatus, getMentionStatus, getStaleBranches, deleteBranch, type StaleBranch, readyToMerge, stuck, neverRan, requiredChecks, getNeverRan, getThreads, getConversation, jobLog, setPractice, disableAutoMerge, getChecks, slackRecipients, getMergeState, markReady, mergePR, requestReview, getEstimates, rerunFailedJobs, runOf, updateBranch, renderGfm, getReviewQueue, getOwnedDrafts, getTeamPRs, getAskedPRs, getTeams, getThreadStatus, getViewer, getGitHubViewer, site, isLab, loadPR, queueNews, withAnswered, type Answered, type ReviewEvent, loadToken, type LoadedPR, type QueueItem, prWebUrl, parsePrUrl, gistId, numRef, revertsOfMine, slackAskedPRs, searchRepos, getMyTeams, myActiveRepos, browseOrgs, orgMembers, takeReview, getPushedBranches, pushedNow, prTemplate, createPR, cardFor, type Pushed } from './github.ts';
 import { Editor } from './editor.tsx';
@@ -1612,7 +1612,8 @@ function QuickPill({ icon, tone, idle, action, busy, done, title, run }: { icon:
 }
 // "behind base": GitHub's Update branch (a merge commit). "CI failing": every failed GitHub Actions job runs again.
 const UpdateBase = ({ i }: { i: QueueItem }) => (
-  <QuickPill icon="behind" tone="p-warn" idle="behind base" action="Update branch" busy="updating…" done="branch updated" title="Behind its base branch: Update branch merges the base in" run={() => updateBranch({ id: i.id })} />
+  <QuickPill icon="behind" tone="p-warn" idle="behind base" action="Update branch" busy="updating…" done="branch updated" title="Behind its base branch: Update branch merges the base in"
+    run={() => updateBranch({ id: i.id }).catch((e: Error) => (offerConflictFix({ repo: i.repo, number: i.number, title: i.title, base: i.base, head: i.head }, e.message), Promise.reject(e)))} />
 );
 // My PR's QA request (Ask QA): signed off, an issue raised, or how many replies are new since I last looked.
 function QaPill({ i }: { i: QueueItem }) {

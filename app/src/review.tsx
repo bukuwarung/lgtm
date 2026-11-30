@@ -37,7 +37,7 @@ import { isArchivedSpec, deletedTests, inTests, moduleLabel, moduleName, modules
 import { setPageName, closeOnBackdrop, checkSlackChannel, composing, dropNotices, markDoneOnSlack, notifyAgentDone, noteReadSaved, getSlackPeople, slackFindsByEmail, rememberPR, agentMod, MOD_INSTALL, qaSeen, qaThreads, seeQa, type QaThread, fetchIntegrations, postSlack, SLACK_CHANNEL, slackPresence, type SlackPresence, reportError, ask, askText, slackRequest, type SlackRequest, ticketsToReview, againInThread, askFor, slackReply, slackSentTo, closeTold, closedOnSlack, ticketsToQa, copyText, own, useStoredValue, mapOnSlack, rememberPeople, ago, backToSession, archiveLinked, claudeSessionState, linkNewClaude, seenClaudePR, unlinkSession, type SessionState, linkedSession, prCache, claudeFolder, agentSkill, openExternal, isDesktop, fetchJira, useFoldBots, slackEscape, getClaudeSessions, type ClaudeSession, notifySlack, openAppLink, slackStatus, storage, useBots, useStoredFlag, type JiraIssue, type SlackThread, type SlackSent, slackDelete, useDismiss, repoLabel, shortLogin, offerUndo, useMedia, faceOf, personKey, pageTerm, shownName, shownAt, WHY_CLOSE, lookedDrafts, markLooked, createJira } from './platform.ts';
 import { adfToMarkdown, jiraKeys, knowJiraKeys, withKey } from './jira.ts';
 import { changedRange, changedStrings, isLocaleDir, isStringsXml, parseString, stringHtml, stringsOf, translationNotes } from './strings.ts';
-import { agentRunOf, reviewNow } from './agentreview.ts';
+import { agentRunOf, offerConflictFix, reviewNow } from './agentreview.ts';
 import { openAgentSession, AGENTS, askAgent, autoAgent, detectAgents, setAskAgent, runAgent, useAgents, type AgentId } from './agents.ts';
 import { checkThreads, savedCheck, type ThreadCheck, type Verdict } from './threadcheck.ts';
 import { toPerson } from './person.tsx';
@@ -1135,6 +1135,8 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       dispatchEvent(new Event('lgtm:refresh')); // this page, and what you may do now
     } catch (e) {
       setNotice({ ok: false, text: `Couldn't ${yes.toLowerCase()}: ${(e as Error).message}` });
+      // Conflicts in the way: a coding agent offered to resolve them (agentreview.ts).
+      if (a === 'update' || a === 'rebaseUpdate') offerConflictFix({ repo, number: n, title: data.pr.title, base: data.pr.base.ref, head: data.pr.head.ref }, (e as Error).message);
     }
     setActing(null);
   };
@@ -2711,7 +2713,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
           {askQa && <AskQA inMenu pr={pr} repo={repo} n={n} onPosted={() => slackStatus(`${repo}#${n}`).then((s) => setSlackThreads(s.threads), () => {})} />}
           {/* Its Merge button: mine (opened or assigned to me), or a bot's I may merge (Dependabot, Renovate: no one
               else will). Anyone else's I may merge: from the ⋯ menu (Merge…) or m, the button showing while it's open. */}
-          {(mine || !!rights?.merge) && pr.state === 'open' && !pr.draft && <MergeBox hidden={!mine && !(pr.user.type === 'Bot' || bots.has(pr.user.login))} repo={repo} n={n} revert={!!undoes} asked={(pr.requested_reviewers ?? []).map((u) => u.login)} url={pr.html_url} checks={checks} onChange={() => onSubmitted()} tickets={jiraKeys(pr.title, pr.head.ref)} openThreads={openThreads} qa={((t) => t && { url: t.url, thread: qa })(slackThreads.find((t) => t.login === '#qa'))} />}
+          {(mine || !!rights?.merge) && pr.state === 'open' && !pr.draft && <MergeBox title={pr.title} hidden={!mine && !(pr.user.type === 'Bot' || bots.has(pr.user.login))} repo={repo} n={n} revert={!!undoes} asked={(pr.requested_reviewers ?? []).map((u) => u.login)} url={pr.html_url} checks={checks} onChange={() => onSubmitted()} tickets={jiraKeys(pr.title, pr.head.ref)} openThreads={openThreads} qa={((t) => t && { url: t.url, thread: qa })(slackThreads.find((t) => t.login === '#qa'))} />}
           {basePick && (
             <BranchDialog repo={repo} title={<><b>Change base</b> from <code>{pr.base.ref}</code> to:</>} skip={[pr.base.ref, pr.head.ref]} busyWord="Changing…" onClose={() => setBasePick(false)}
               act={(b) => changeBase(repo, n, b).then(() => (dispatchEvent(new Event('lgtm:refresh')), `Its base is ${b} now.`))} />
