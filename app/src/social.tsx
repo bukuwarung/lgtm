@@ -14,8 +14,33 @@ const changed = () => dispatchEvent(new Event('lgtm:social'));
 const toast = (text: string) => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text, ms: 4000 } }));
 const put = (id: string, s: Social) => ((store = new Map(store).set(id, s)), changed());
 
+// Comments edited or deleted here, shown so at once (GitHub takes a second or more), then the talk reloads: by node ID,
+// the new text, or null when deleted; put back if GitHub says no. An edit's text shows plain until the reload brings
+// GitHub's rendering of it (its text then the same), so nothing needs clearing.
+let posted = new Map<string, string | null>();
+export async function changePosted(id: string, body: string | null, run: () => Promise<unknown>) {
+  posted = new Map(posted).set(id, body);
+  changed();
+  try {
+    await run();
+  } catch (e) {
+    posted = new Map(posted);
+    posted.delete(id);
+    changed();
+    throw e;
+  }
+  dispatchEvent(new Event('lgtm:reload-talk'));
+}
+const same = (a: string, b: string) => a.replace(/\r\n/g, '\n').trim() === b.replace(/\r\n/g, '\n').trim();
+// What to show for a posted comment (with its text as loaded): undefined as loaded, null gone, else that text, plain.
+export const postedNow = (id: string | null | undefined, body: string | null | undefined) => {
+  const v = id ? posted.get(id) : undefined;
+  return v === undefined || (v !== null && body != null && same(v, body)) ? undefined : v;
+};
+
 // The page's PR, comments and reviews, by node ID (local ones, still sending, have none); GitLab's from the MR.
 export function loadSocial(repo: string, n: number, prNode: string, ids: (string | undefined)[]) {
+  posted = new Map();
   const list = [...new Set(ids.filter((x): x is string => !!x && /^[\w=+/-]{8,}$/.test(x)))];
   if (list.length || isLab(repo)) void getPageSocial(repo, n, prNode, list).then((m) => ((store = new Map([...store, ...m])), changed()), () => {});
 }

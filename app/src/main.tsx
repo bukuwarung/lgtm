@@ -738,9 +738,18 @@ function App() {
       setRm(null);
     };
     const skip = () => r && moveOn(r, 'skipped'); // the skip key (keys.ts), from the PR page
+    // Finish review opened (review.tsx): the PR it moves on to, loaded ahead (as resting on a list row does).
+    const ahead = () => {
+      const next = r && needs(queue.current, [...rm.seen, `${r.repo}#${r.n}`])[0];
+      const key = next && `${next.repo}#${next.number}`;
+      if (!next || !key || loadingAhead.has(key)) return;
+      loadingAhead.add(key);
+      prCache.get<LoadedPR>(key).then(async (c) => void (c?.v.pr.updated_at !== next.updatedAt && prCache.set(key, await loadPR(next.repo, next.number)))).catch(() => {}).finally(() => loadingAhead.delete(key));
+    };
     addEventListener('keydown', esc);
     addEventListener('lgtm:skip', skip);
-    return () => (removeEventListener('keydown', esc), removeEventListener('lgtm:skip', skip));
+    addEventListener('lgtm:finishing', ahead);
+    return () => (removeEventListener('keydown', esc), removeEventListener('lgtm:skip', skip), removeEventListener('lgtm:finishing', ahead));
   }, [rm, route]);
 
   // Signed in as the account of last time at once (its saved list and drafts show without waiting for GitHub); GitHub's
@@ -1751,6 +1760,7 @@ function Waiting({ i, nudge, presence }: { i: QueueItem; nudge: boolean; presenc
 }
 
 const answered: Answered = new Map(); // reviews sent from here, until the list catches up
+const loadingAhead = new Set<string>(); // review mode's next PR, being loaded ahead
 
 // While the list loads: its shape, shimmering (style.css .sk), the tabs too unless `rows` is a list's part.
 const SK_TITLES = [86, 64, 92, 72, 58, 80];

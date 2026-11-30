@@ -20,7 +20,7 @@ import {
 import { highlightBlocks, highlightCode, highlightHunks, languageFor, majorityLanguage, splitLines } from './highlight.ts';
 import { loadLanguages } from './languages.ts';
 import { isMarkdown, md, onDocClick, renderChunks, tidyDoc, toggleTask } from './markdown.ts';
-import { CommentMenu, Edited, ReactPick, Reactions, editUnderMouse, loadSocial, menuUnderMouse, commentUnderMouse, reactUnderMouse, useSocial } from './social.tsx';
+import { changePosted, CommentMenu, Edited, ReactPick, Reactions, editUnderMouse, loadSocial, postedNow, menuUnderMouse, commentUnderMouse, reactUnderMouse, useSocial } from './social.tsx';
 import { renderMermaid } from './mermaid.ts';
 import { Editor, setCodeNames } from './editor.tsx';
 import { StaleActions, MergeBox, MergedActions, mergeOnceApproved } from './merge.tsx';
@@ -804,6 +804,12 @@ export async function swapReviewer(repo: string, n: number, away: string, skip: 
 // toReview: the list has it as waiting for my review (undefined until the list is in).
 export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onReviewed, flash, focus, practice }: { repo: string; n: number; toReview?: boolean; onOpened: () => void; onSubmitted: (event?: ReviewEvent, undo?: boolean) => void; onReviewed: (notice: Notice | null, event?: ReviewEvent) => void | Promise<unknown>; flash?: Notice | null; focus?: boolean; practice?: boolean }) {
   const [data, setData] = useState<{ pr: PR; headRepo: string; files: File[]; rules: ReturnType<typeof parseGeneratedRules> } | null>(null);
+  // The title and description as just edited (EditDescription), shown before GitHub has them; or put back.
+  useEffect(() => {
+    const patch = (e: Event) => setData((d) => d && { ...d, pr: { ...d.pr, ...(e as CustomEvent<Partial<PR>>).detail } });
+    addEventListener('lgtm:pr-patch', patch);
+    return () => removeEventListener('lgtm:pr-patch', patch);
+  }, []);
   useEffect(() => void (data?.pr.title && setPageName(`${pageTerm().PR === 'MR' ? '!' : '#'}${n} ${data.pr.title}`)), [data?.pr.title, n]); // the window's title
   const [stack, setStack] = useState<StackLayer[]>([]);
   // "Changes since my last review": the commit I last reviewed, and that comparison once loaded.
@@ -2016,12 +2022,13 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   const resolveAddressed = async () => {
     const list = threads.filter((t) => !t.isResolved && t.viewerCanResolve && check?.state === 'done' && check.verdicts[t.id]?.addressed);
     if (!list.length || !(await ask(`Resolve the ${list.length} thread${list.length > 1 ? 's' : ''} ${AGENTS[check!.by].short} found addressed?`, 'Resolve'))) return;
-    const done: Thread[] = [];
-    try {
-      for (const t of list) await resolveThread(t.id, true), done.push(t);
-    } catch (e: any) {
-      dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Resolved ${done.length} of ${list.length}: ${e.message}` } }));
-    }
+    // Shown resolved at once, sent together, then the threads reload as GitHub has them (any it refused open again).
+    const ids = new Set(list.map((t) => t.id));
+    setThreads((ts) => ts.map((t) => (ids.has(t.id) ? { ...t, isResolved: true } : t)));
+    const results = await Promise.allSettled(list.map((t) => resolveThread(t.id, true)));
+    const done = list.filter((_, i) => results[i].status === 'fulfilled');
+    const no = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+    if (no) dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Resolved ${done.length} of ${list.length}: ${no.reason?.message ?? no.reason}` } }));
     setThreads(await getThreads(repo, n));
     if (done.length) offerUndo(`${done.length} thread${done.length > 1 ? 's' : ''} resolved`, () => Promise.all(done.map((t) => resolveThread(t.id, false))).then(async () => setThreads(await getThreads(repo, n))));
   };
@@ -2111,9 +2118,19 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       if (resolve) offerUndo('Thread resolved', () => resolveThread(t.id, false).then(async () => setThreads(await getThreads(repo, n)), (e) => setError(`Couldn't unresolve it: ${e.message}`)));
     },
     // As GitHub's "Add single comment": a one-comment review on the commit on show; then its thread appears.
-    postNow: async (d) => {
-      await submitReview(pr.node_id, pr.head.sha, 'COMMENT', '', [{ ...d, id: '' }]);
-      setThreads(await getThreads(repo, n));
+    // A comment out at once shows at once (marked sending) on its line, as a reply does; taken out if it doesn't go.
+    postNow: (d) => {
+      const esc = d.body.replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]!);
+      const id = `sending-${Date.now()}`;
+      const temp: Thread = {
+        id, path: d.path, line: d.line ?? null, startLine: d.startLine ?? null, diffSide: d.side, subjectType: d.line ? 'LINE' : 'FILE', isResolved: false, isOutdated: false, viewerCanResolve: false, viewerCanUnresolve: false,
+        comments: { nodes: [{ databaseId: -Date.now(), url: '', body: d.body, bodyText: d.body, bodyHTML: `<p style="white-space: pre-wrap">${esc}</p>`, createdAt: new Date().toISOString(), author: me ? { login: me } : null, state: 'SENDING' }] },
+      };
+      setThreads((ts) => [...ts, temp]);
+      return submitReview(pr.node_id, pr.head.sha, 'COMMENT', '', [{ ...d, id: '' }]).then(
+        async () => setThreads(await getThreads(repo, n)),
+        (e) => (setThreads((ts) => ts.filter((t) => t.id !== id)), Promise.reject(e)),
+      );
     },
     batch,
     toggleBatch: me && (pr.user.login === me || rights?.push) ? (x) => setBatch((b) => (b.some((y) => y.id === x.id) ? b.filter((y) => y.id !== x.id) : [...b, x])) : undefined,
@@ -3345,6 +3362,8 @@ function SubmitPanel({ session, unviewed = 0, viewAll, discard, inline = false, 
     addEventListener('lgtm:finish', show);
     return () => removeEventListener('lgtm:finish', show);
   }, []);
+  // Finish review open: review mode loads the PR it moves on to (main.tsx), so that opens at once.
+  useEffect(() => void (open && dispatchEvent(new Event('lgtm:finishing'))), [open]);
   // Each time the panel opens, start from the verdict that fits the comments as they are now.
   // An unsent summary (and its verdict) is kept until it's sent: leaving, reloading or a failed send don't lose it.
   const kept = useRef<{ body: string; event: ReviewEvent } | null>(null);
@@ -5620,8 +5639,8 @@ function FixedAll({ fixes, ctx }: { fixes: { t: Thread; fixes: Fix[] }[]; ctx: C
     if (busy || !(await ask(`Reply "Fixed in …" to ${fixes.length} threads and resolve them?`, 'Reply and resolve'))) return;
     setBusy(true), setErr('');
     let failed = 0;
-    for (const { t, fixes: f } of fixes)
-      await ctx.reply(t, `Fixed in ${f.map((x) => x.oid).join(', ')}`).then(() => (t.viewerCanResolve ? ctx.resolve(t, true) : undefined)).catch(() => failed++);
+    // All at once: each reply shows as it's sent (ctx.reply), and its thread resolves once GitHub has the reply.
+    await Promise.all(fixes.map(({ t, fixes: f }) => ctx.reply(t, `Fixed in ${f.map((x) => x.oid).join(', ')}`).then(() => (t.viewerCanResolve ? ctx.resolve(t, true) : undefined)).catch(() => void failed++)));
     setBusy(false);
     if (failed) setErr(`${failed} didn't go through: try those from the thread.`);
   };
@@ -5749,7 +5768,8 @@ function ThreadView({ t, ctx }: { t: Thread; ctx: Ctx }) {
   const verdict = ctx.checked[t.id];
   const social = useSocial();
   const [editingC, setEditingC] = useState<number | null>(null);
-  const delC = (id: string) => void deletePosted(id, 'thread').then(() => dispatchEvent(new Event('lgtm:reload-talk')), (e: Error) => setErr(`Couldn't delete it: ${e.message}`));
+  const [retryC, setRetryC] = useState<string | null>(null); // an edit GitHub refused, its text to try again with
+  const delC = (id: string) => void changePosted(id, null, () => deletePosted(id, 'thread')).catch((e: Error) => setErr(`Couldn't delete it: ${e.message}`));
 
   // An unsent reply is kept (on this machine) until it's sent: another PR, a reload or a crash don't lose it.
   const replyKey = `reply:${ctx.repo}#${ctx.pr.number}:${t.id}`; // by PR: the PR list marks the ones waiting
@@ -5833,7 +5853,7 @@ function ThreadView({ t, ctx }: { t: Thread; ctx: Ctx }) {
         </p>
       )}
       <ThenNow s={ctx.sinceComment.get(t.id)} />
-      {t.comments.nodes.map((c) => (
+      {t.comments.nodes.filter((c) => postedNow(c.id, c.body) !== null).map((c) => (
         <div class="comment" key={c.databaseId} id={'rc-' + c.databaseId} data-url={c.url} data-src={c.body ?? undefined} data-social={c.id}>
           <Avatar login={c.author?.login ?? 'ghost'} src={c.author?.avatarUrl} /> <b class="person-link" onClick={toPerson(c.author?.login ?? 'ghost', ctx.repo)} title={`@${c.author?.login ?? 'ghost'}`}>{shownName(c.author?.login ?? 'ghost', ctx.repo)}</b> <a href={c.url} target="_blank" rel="noopener"><Time at={c.createdAt} /></a> <Edited id={c.id} /><CopyLink url={c.url} />
           {c.state === 'PENDING' && <span class="badge"> · pending</span>}
@@ -5843,7 +5863,10 @@ function ThreadView({ t, ctx }: { t: Thread; ctx: Ctx }) {
           {c.state === 'PENDING' && c.id ? (
             <PendingComment c={c} ctx={ctx} path={t.path} t={t} />
           ) : editingC === c.databaseId && c.id ? (
-            <EditPosted body={c.body ?? ''} repo={ctx.repo} mentions={ctx.mentions} save={(b) => editPosted(c.id!, 'thread', b)} onDone={() => setEditingC(null)} />
+            <EditPosted body={retryC ?? c.body ?? ''} saved={c.body ?? ''} repo={ctx.repo} mentions={ctx.mentions} save={(b) => changePosted(c.id!, b, () => editPosted(c.id!, 'thread', b))} onDone={() => (setEditingC(null), setRetryC(null))}
+              onFail={(b, why) => (setRetryC(b), setEditingC(c.databaseId), setErr(`Couldn't save your edit: ${why}`))} />
+          ) : postedNow(c.id, c.body) != null ? (
+            <div class="md"><p style="white-space: pre-wrap">{postedNow(c.id, c.body)}</p></div>
           ) : social(c.id)?.hidden ? (
             <details class="hidden-comment">
               <summary><small class="hidden-why">Hidden as {social(c.id)!.hidden}</small></summary>
@@ -6192,8 +6215,9 @@ function DraftForm({ ctx }: { ctx: Ctx }) {
     if (at) dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `On line ${at.line} in all changes` } }));
     if (editId) ctx.updateDraft(editId, { ...rest, body });
     else if (post) {
-      setPosting('posting');
-      return void ctx.postNow({ ...rest, body }).then(() => ctx.setTarget(null), (e) => setPosting(`Couldn't post it: ${e.message}`));
+      // The box closes at once (the comment shows, sending); if it doesn't go, the box comes back with it.
+      ctx.setTarget(null);
+      return void ctx.postNow({ ...rest, body }).catch((e) => (ctx.setTarget({ ...target, body }), dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Couldn't post it: ${e.message}`, ms: 5000 } }))));
     } else ctx.addDraft({ ...rest, body });
     ctx.setTarget(null);
   }
@@ -6760,44 +6784,45 @@ function CopyLink({ url }: { url: string }) {
 
 // My PR's title and description, edited here with the comment editor (preview, emoji, mentions); saved to GitHub.
 // A comment of mine already sent, edited in place: saved on the site, then the conversation and threads load again.
-function EditPosted({ body, repo, mentions, save, onDone }: { body: string; repo: string; mentions: string[]; save: (b: string) => Promise<unknown>; onDone: () => void }) {
+// Saving closes it at once (the comment shows the new text: social.tsx changePosted); if GitHub says no, onFail gets the
+// text back, to open it again with.
+// saved: the comment's text on GitHub (body is what the box starts with: a refused edit's, to try again).
+function EditPosted({ body, saved, repo, mentions, save, onDone, onFail }: { body: string; saved: string; repo: string; mentions: string[]; save: (b: string) => Promise<unknown>; onDone: () => void; onFail: (text: string, why: string) => void }) {
   const [text, setText] = useState(body);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
   const go = () => {
-    if (!text.trim() || busy) return;
-    if (text === body) return onDone(); // nothing changed
-    setBusy(true);
-    setErr('');
-    save(text).then(
-      () => (onDone(), dispatchEvent(new Event('lgtm:reload-talk'))),
-      (e) => (setErr(e.message), setBusy(false)),
-    );
+    if (!text.trim()) return;
+    onDone();
+    if (text !== saved) save(text).catch((e: Error) => onFail(text, e.message));
   };
   return (
     <div class="edit-posted">
       <Editor value={text} onInput={setText} onSubmit={go} onCancel={onDone} repo={repo} mentions={mentions} rows={5} autoFocus placeholder="⌘↵ to save · Esc to cancel" />
       <div class="acts">
-        {err && <span class="error">{err}</span>}
-        <button disabled={busy} onClick={onDone}>Cancel</button>
-        <button class="primary" disabled={busy || !text.trim()} onClick={go}>{busy ? 'Saving…' : 'Save'}</button>
+        <button onClick={onDone}>Cancel</button>
+        <button class="primary" disabled={!text.trim()} onClick={go}>Save</button>
       </div>
     </div>
   );
 }
 
-function EditDescription({ pr, repo, mentions, onDone }: { pr: PR; repo: string; mentions: string[]; onDone: () => void }) {
-  const [title, setTitle] = useState(pr.title);
-  const [body, setBody] = useState(pr.body ?? '');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
+// Saving closes it at once, the page showing the new title and description (plain until it reloads with GitHub's
+// rendering: "lgtm:pr-patch"); if GitHub says no, the old ones come back and onFail reopens it with what was written.
+function EditDescription({ pr, repo, mentions, onDone, onFail, start }: { pr: PR; repo: string; mentions: string[]; onDone: () => void; onFail: (f: { title: string; body: string }, why: string) => void; start?: { title: string; body: string } | null }) {
+  const [title, setTitle] = useState(start?.title ?? pr.title);
+  const [body, setBody] = useState(start?.body ?? pr.body ?? '');
+  const busy = false;
+  const err = '';
   const save = () => {
-    if (!title.trim() || busy) return;
-    setBusy(true);
-    setErr('');
-    updatePR(repo, pr.number, { title: title.trim(), body }).then(
-      () => (onDone(), dispatchEvent(new Event('lgtm:refresh'))),
-      (e) => (setErr(e.message), setBusy(false)),
+    if (!title.trim()) return;
+    const was = { title: pr.title, body: pr.body ?? '', body_html: pr.body_html };
+    const now = { title: title.trim(), body };
+    onDone();
+    if (now.title === was.title && now.body === was.body) return;
+    const esc = body.replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]!);
+    dispatchEvent(new CustomEvent('lgtm:pr-patch', { detail: { ...now, body_html: body.trim() ? `<p style="white-space: pre-wrap">${esc}</p>` : '' } }));
+    updatePR(repo, pr.number, now).then(
+      () => dispatchEvent(new Event('lgtm:refresh')),
+      (e) => (dispatchEvent(new CustomEvent('lgtm:pr-patch', { detail: was })), onFail(now, e.message)),
     );
   };
   return (
@@ -6884,6 +6909,7 @@ function ShotCompare({ p }: { p: ShotPair }) {
 // folded: review mode starts with it closed, the diff first.
 function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads, reveal, canEdit, canDismiss }: { pr: PR; items: ConversationItem[]; lang?: string; repo: string; me: string; mentions: string[]; folded?: boolean; ix: CodeIndex; threads: Thread[]; reveal: () => void; canEdit: boolean; canDismiss: boolean }) {
   const [editing, setEditing] = useState(false);
+  const [retryDesc, setRetryDesc] = useState<{ title: string; body: string } | null>(null); // an edit GitHub refused, to try again
   // e, or the title's right-click Edit Title and Description: the editor, at the description.
   useEffect(() => {
     const edit = () => (canEdit || me === pr.user.login) && (setEditing(true), setTimeout(() => jumpTo('pr-description'), 50));
@@ -6922,7 +6948,8 @@ function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads
   const lead = (pr.user.type === 'Bot' && pr.assignees[0]) || pr.user;
   const social = useSocial();
   const [editingItem, setEditingItem] = useState<string | null>(null);
-  const del = (c: ConversationItem) => void deletePosted(c.node!, 'comment').then(() => dispatchEvent(new Event('lgtm:reload-talk')), (e) => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Couldn't delete it: ${e.message}`, ms: 4000 } })));
+  const [retryItem, setRetryItem] = useState<string | null>(null); // an edit GitHub refused, its text to try again with
+  const del = (c: ConversationItem) => void changePosted(c.node!, null, () => deletePosted(c.node!, 'comment')).catch((e) => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Couldn't delete it: ${e.message}`, ms: 4000 } })));
   return (
     <details class="conversation" id="conversation" open={!folded}>
       <summary>
@@ -6944,7 +6971,8 @@ function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads
           </button>
         )}
         {editing ? (
-          <EditDescription pr={pr} repo={repo} mentions={mentions} onDone={() => setEditing(false)} />
+          <EditDescription pr={pr} repo={repo} mentions={mentions} start={retryDesc} onDone={() => (setEditing(false), setRetryDesc(null))}
+            onFail={(f, why) => (setRetryDesc(f), setEditing(true), dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Couldn't save it: ${why}`, ms: 5000 } })))} />
         ) : pr.body_html ? (
           <div class={`rich pr-desc ${look.class}`} style={look.style} ref={desc} onMouseOver={peek.over} onMouseOut={peek.out} onClick={(e) => peek.click(e) || onDocClick(e, desc.current)}>
             <div class="md chunk" data-lang={lang ?? ''} dangerouslySetInnerHTML={{ __html: pr.body_html }} />
@@ -6967,7 +6995,7 @@ function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads
         const bare = (c: ConversationItem) => c.state === 'APPROVED' && !c.html?.trim() && !earlier.has(c.id) && !reviewThreads(c).length && !canDismiss; // one I may dismiss keeps its own line, for its ⋯
         const units: (ConversationItem | ConversationItem[])[] = [];
         for (const c of items) {
-          if ((c.bot && foldBots) || replaced.has(c.id)) continue; // bots below, behind one line; earlier verdicts under the later one
+          if ((c.bot && foldBots) || replaced.has(c.id) || postedNow(c.node, c.body) === null) continue; // bots below, behind one line; earlier verdicts under the later one
           const last = units.at(-1);
           if (bare(c) && Array.isArray(last)) last.push(c);
           else units.push(bare(c) ? [c] : c);
@@ -7007,7 +7035,10 @@ function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads
         const body = (
           <>
             {editingItem === c.id ? (
-              <EditPosted body={c.body ?? ''} repo={repo} mentions={mentions} save={(b) => editPosted(c.node!, c.id.startsWith('c') ? 'comment' : 'review', b)} onDone={() => setEditingItem(null)} />
+              <EditPosted body={retryItem ?? c.body ?? ''} saved={c.body ?? ''} repo={repo} mentions={mentions} save={(b) => changePosted(c.node!, b, () => editPosted(c.node!, c.id.startsWith('c') ? 'comment' : 'review', b))} onDone={() => (setEditingItem(null), setRetryItem(null))}
+                onFail={(b, why) => (setRetryItem(b), setEditingItem(c.id), dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Couldn't save your edit: ${why}`, ms: 4000 } })))} />
+            ) : postedNow(c.node, c.body) != null ? (
+              <div class="md"><p style="white-space: pre-wrap">{postedNow(c.node, c.body)}</p></div>
             ) : (
               c.html && <div class="md" data-lang={lang ?? ''} ref={(el) => void (el && (highlightBlocks(el, lang), taskBoxes(el, c.body, !!c.node && !!social(c.node)?.canEdit, (b) => editPosted(c.node!, c.id.startsWith('c') ? 'comment' : 'review', b))))} dangerouslySetInnerHTML={{ __html: c.html }} />
             )}
