@@ -256,7 +256,7 @@ function DetailsSec({ repo, pr, canEdit }: { repo: string; pr: PR; canEdit: bool
   useDetailsKey('linkIssue', () => open('link'));
   const tickets = jiraKeys(pr.title, pr.head.ref);
   const onProjects = projects?.filter((p) => p.item) ?? [];
-  const count = labels.length + (meta?.milestone ? 1 : 0) + onProjects.length + tickets.length + issues.length;
+  const count = labels.length + (meta?.milestone ? 1 : 0) + (meta?.time ? 1 : 0) + onProjects.length + tickets.length + issues.length;
   if (!count && !canEdit) return null;
   const fail = (e: Error) => setErr(e.message);
   const chip = (l: Label) => ({ '--lc': l.color ? '#' + l.color : 'var(--muted)' }) as preact.JSX.CSSProperties;
@@ -353,6 +353,13 @@ function DetailsSec({ repo, pr, canEdit }: { repo: string; pr: PR; canEdit: bool
           <span class="label-chip" title={meta.milestone.due ? `Due ${new Date(meta.milestone.due).toLocaleDateString()}` : meta.milestone.title}>
             <Octicon name="milestone" /> {meta.milestone.title}
             {canEdit && <button class="label-x" aria-label="Remove the milestone" title="Remove the milestone" onClick={() => setMs(null)}>×</button>}
+          </span>
+        </div>
+      )}
+      {meta?.time && (
+        <div class="ix-labels">
+          <span class="label-chip" title={`GitLab time tracking: ${meta.time.spent ?? 'no time'} spent${meta.time.estimate ? ` of an estimated ${meta.time.estimate}` : ', no estimate'}. /spend 30m or /estimate 2h in a comment changes it`}>
+            <Octicon name="clock" /> {meta.time.spent ?? '0m'}{meta.time.estimate && <small> / {meta.time.estimate}</small>}
           </span>
         </div>
       )}

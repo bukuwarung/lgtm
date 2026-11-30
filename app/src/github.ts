@@ -2203,6 +2203,9 @@ export async function mergeLayer(repo: string, n: number, next?: number) {
 
 // A merged PR undone: GitHub's own Revert opens a PR that reverts it (its title GitHub's; the description its
 // "Reverts owner/repo#n", then why, when you say). Back: its number.
+// Cherry-pick (GitLab's; GitHub has none): a commit (its SHA), or a merged MR (its number), into `branch` (gitlab.ts).
+export const cherryPick = (repo: string, what: string | number, branch: string, asMR: boolean, title: string, note: string) => lab.cherryPickLab(repo, what, branch, asMR, title, note);
+
 export const revertPR = (repo: string, n: number, id: string, why = ''): Promise<number> =>
   isLab(repo) ? lab.revertLab(repo, n, why) : graphql(`mutation($id:ID!,$b:String){revertPullRequest(input:{pullRequestId:$id,body:$b}){revertPullRequest{number}}}`, { id, b: why ? `Reverts ${repo}#${n}\n\n${why}` : null }).then((d) => d.revertPullRequest.revertPullRequest.number);
 
@@ -2669,7 +2672,7 @@ export const dismissReview = (id: string, message: string) =>
 // A PR's labels, assignees, milestone, whether its conversation is locked, and whether I'm subscribed (null: I can't
 // be); the choices for each; and changing them. GitLab's MRs have the same (gitlab.ts).
 export type Milestone = { id: number; title: string; due?: string | null }; // id: GitHub's milestone number, GitLab's id
-export type PrMeta = { labels: Label[]; assignees: string[]; milestone: Milestone | null; locked: boolean; subscribed: boolean | null };
+export type PrMeta = { labels: Label[]; assignees: string[]; milestone: Milestone | null; locked: boolean; subscribed: boolean | null; time?: { spent: string | null; estimate: string | null } | null }; // time: GitLab's time tracking, when any
 export async function getPrMeta(repo: string, n: number): Promise<PrMeta> {
   if (isLab(repo)) return lab.getLabMeta(repo, n);
   const [o, r] = repo.split('/');

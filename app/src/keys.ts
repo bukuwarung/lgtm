@@ -33,6 +33,7 @@ export const ACTIONS = [
   ['nextCommit', 'Next commit on its own (from all changes: the first; after the last, all changes again)', '>'],
   ['newCommits', 'The commits pushed since your last review, together', 'C'],
   ['revertCommit', words('Revert the commit on show on its own (your PR; asks first)'), 'Z'],
+  ['cherryPick', words('Cherry-pick the commit on show, or the merged PR, into another branch (GitLab)'), 'W'],
   ['quoteReply', 'Quote the text selected in a comment in a reply', 'Q'],
   ['fixedAll', words('Reply "Fixed in" and resolve every thread later commits changed (your PR)'), 'F'],
   ['agentSession', words("Open the PR's agent review session (Settings → Coding agents → Keep agent review sessions)"), 'W'],

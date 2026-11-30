@@ -16,7 +16,7 @@ import {
   getChecks, baseChecks, onBaseOf, getStatus, requiredChecks, neverRan, getCompare, requestReview, unrequestReview, ownersToAsk, siteBusy, signRelativeImages, signRepoImages, suggestReviewers, whoWrote, type ReviewerPick, unnamedGroup, getBlobInfo, getConversation, slackRecipients, getEmojis, getFiles, getMyLastReview, getPR, getRaw, listDir, getDownloadUrl, getStack, getThreads, getViewed, getViewer,
   isStalePush, awaitsMe, commitSuggestions, getBuildRoots, getHead, getActivity, editPosted, deletePosted, getPushPoints, prCommits, revertCommit, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, renderGfm, reply, resolveThread, setViewed, submitReview, suggestionOf, type Suggestion,
   discardReview, deleteReviewComment, editReviewComment, getPendingReview, type PendingReview, type Check, type PRFile, type StackLayer, type ConversationItem, type Draft, type PR, type ReviewEvent, type Thread,
-  ticketPRs, linkedIssues, prDeployments, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, reopenPR, convertToDraft, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
+  ticketPRs, linkedIssues, prDeployments, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, reopenPR, convertToDraft, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
 import { highlightBlocks, highlightCode, highlightHunks, languageFor, majorityLanguage, splitLines } from './highlight.ts';
 import { loadLanguages } from './languages.ts';
 import { isMarkdown, md, onDocClick, renderChunks, tidyDoc, toggleTask } from './markdown.ts';
@@ -498,10 +498,12 @@ function NewIssueDialog({ repo, keys, text, url, onClose }: { repo: string; keys
   );
 }
 
-// Change base…: the repo's branches, the latest first, searched as you type (github.ts searchBranches); picking one
-// points the PR at it and reloads (its diff is now what that branch doesn't have).
-function BaseDialog({ repo, n, base, head, onClose }: { repo: string; n: number; base: string; head: string; onClose: () => void }) {
+// A branch to pick: the repo's branches, the latest first, searched as you type (github.ts searchBranches). For Change
+// base (the PR pointed at it, and reloaded: its diff is now what that branch doesn't have) and Cherry-pick (GitLab).
+// option: a box under the list (on at first), passed to act; act's answer is said as a toast.
+function BranchDialog({ repo, title, skip, busyWord, option, act, onClose }: { repo: string; title: ComponentChildren; skip: string[]; busyWord: string; option?: string; act: (branch: string, checked: boolean) => Promise<string>; onClose: () => void }) {
   const box = useRef<HTMLDialogElement>(null);
+  const [checked, setChecked] = useState(true);
   const [q, setQ] = useState('');
   const [list, setList] = useState<string[] | null>(null);
   const [at, setAt] = useState(0);
@@ -510,22 +512,20 @@ function BaseDialog({ repo, n, base, head, onClose }: { repo: string; n: number;
   useEffect(() => void (box.current?.showModal(), closeOnBackdrop(box.current)), []);
   useEffect(() => {
     let live = true;
-    const t = setTimeout(() => searchBranches(repo, q.trim()).then((l) => live && (setList(l.filter((b) => b !== base && b !== head)), setAt(0)), (e) => live && setErr(e.message)), q ? 250 : 0);
+    const t = setTimeout(() => searchBranches(repo, q.trim()).then((l) => live && (setList(l.filter((b) => !skip.includes(b))), setAt(0)), (e) => live && setErr(e.message)), q ? 250 : 0);
     return () => ((live = false), clearTimeout(t));
   }, [q]);
   const pick = (b: string) => {
     setBusy(b);
     setErr('');
-    changeBase(repo, n, b).then(
-      () => (box.current?.close(), dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Its base is ${b} now.` } })), dispatchEvent(new Event('lgtm:refresh'))),
+    act(b, checked).then(
+      (said) => (box.current?.close(), dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: said } }))),
       (e) => (setErr(e.message), setBusy('')),
     );
   };
   return (
-    <dialog ref={box} class="ask base-dialog" aria-label="Change base" onClose={onClose}>
-      <p>
-        <b>Change base</b> from <code>{base}</code> to:
-      </p>
+    <dialog ref={box} class="ask base-dialog" onClose={onClose}>
+      <p>{title}</p>
       <input
         type="search"
         autoFocus
@@ -542,10 +542,15 @@ function BaseDialog({ repo, n, base, head, onClose }: { repo: string; n: number;
       <div class="base-list" role="listbox">
         {list == null ? <p class="note">Loading…</p> : !list.length ? <p class="note">No branch matches.</p> : list.map((b, k) => (
           <button role="option" aria-selected={k === at} class={k === at ? 'on' : ''} disabled={!!busy} onMouseEnter={() => setAt(k)} onClick={() => pick(b)} ref={(el) => void (k === at && el?.scrollIntoView({ block: 'nearest' }))}>
-            {busy === b ? 'Changing…' : b}
+            {busy === b ? busyWord : b}
           </button>
         ))}
       </div>
+      {option && (
+        <label>
+          <input type="checkbox" checked={checked} disabled={!!busy} onChange={(e) => setChecked(e.currentTarget.checked)} /> {option}
+        </label>
+      )}
       {err && <p class="warn">{err}</p>}
     </dialog>
   );
@@ -1067,6 +1072,8 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
     return conflicts ? 'it has conflicts' : asked.length ? `${asked.join(', ')} requested changes` : never.length ? `required checks never ran (${never.join(', ')})` : '';
   }, [mayMerge, conflicts, required, conversation, checks, me]);
   const [basePick, setBasePick] = useState(false); // Change base…: its dialog open
+  // Cherry-pick… (GitLab): the commit on show, or a merged MR (its merge or squash commit), into a branch picked.
+  const [picking, setPicking] = useState<{ sha: string | number; what: ComponentChildren; title: string; ref: string; from: string } | null>(null);
   // Its deployments (a preview, staging): a pill each, opening it running (or its log, failed).
   const [deploys, setDeploys] = useState<Deployment[]>([]);
   useEffect(() => void (data ? prDeployments(repo, data.pr.head.sha).then(setDeploys, () => setDeploys([])) : setDeploys([])), [repo, n, data?.pr.head.sha]);
@@ -1725,6 +1732,13 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       setNotice({ ok: false, text: `Couldn't revert it: ${(e as Error).message}` });
     }
   };
+  // Cherry-pick… (GitLab's; GitHub has none): the commit on show, else a merged MR.
+  const canPick = isLab(repo) && commitView && firstSha === toSha;
+  const pickShown = () => {
+    const c = commits[ci(toSha)];
+    if (canPick && c) setPicking({ sha: c.sha, what: <code>{c.sha.slice(0, 7)}</code>, title: c.label, ref: `Cherry-picked from ${c.sha.slice(0, 8)}, in ${numRef(repo, n)}.`, from: pr.head.ref });
+  };
+  const pickMerged = () => isLab(repo) && pr.merged && setPicking({ sha: n, what: <>{numRef(repo, n)}</>, title: pr.title, ref: `Cherry-picked from ${numRef(repo, n)}.`, from: pr.base.ref });
   const files = since && sinceData ? sinceData.files : data.files;
   const { drafts } = saved;
 
@@ -2494,6 +2508,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       nextCommit: () => stepCommit(1),
       newCommits: () => newFrom >= 0 && showCommit(commits[newFrom].sha, commits.at(-1)!.sha),
       revertCommit: () => void revertShown(),
+      cherryPick: () => (canPick ? pickShown() : pickMerged()),
       ownFiles: () => ownSome && (setOnlyOwned((v) => !v), scrollTo({ top: 0 })),
       merge: () => dispatchEvent(new Event('lgtm:merge')),
       stack: () => dispatchEvent(new Event('lgtm:stack')),
@@ -2582,6 +2597,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
                 {reverting ? 'Reverting…' : 'Revert'}
               </button>
             ),
+            pr.merged && isLab(repo) && <button title={`Its changes onto another branch, as GitLab's Cherry-pick${hint(bindings.cherryPick)}`} onClick={pickMerged}>Cherry-pick…</button>,
             !pr.merged && (rights?.reopen || rights?.restore) && (
               <button disabled={!!acting} title={rights.reopen ? undefined : `Its branch ${rights.headRefName} is gone: make it again at the PR's last commit, then reopen`} onClick={() => void stateAct(rights.reopen ? 'reopen' : 'restore')}>
                 {acting ? 'Reopening…' : rights.reopen ? 'Reopen' : 'Restore branch and reopen'}
@@ -2662,7 +2678,14 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
           {/* Its Merge button: mine (opened or assigned to me), or a bot's I may merge (Dependabot, Renovate: no one
               else will). Anyone else's I may merge: from the ⋯ menu (Merge…) or m, the button showing while it's open. */}
           {(mine || !!rights?.merge) && pr.state === 'open' && !pr.draft && <MergeBox hidden={!mine && !(pr.user.type === 'Bot' || bots.has(pr.user.login))} repo={repo} n={n} revert={!!undoes} asked={(pr.requested_reviewers ?? []).map((u) => u.login)} url={pr.html_url} checks={checks} onChange={() => onSubmitted()} tickets={jiraKeys(pr.title, pr.head.ref)} openThreads={openThreads} qa={((t) => t && { url: t.url, thread: qa })(slackThreads.find((t) => t.login === '#qa'))} />}
-          {basePick && <BaseDialog repo={repo} n={n} base={pr.base.ref} head={pr.head.ref} onClose={() => setBasePick(false)} />}
+          {basePick && (
+            <BranchDialog repo={repo} title={<><b>Change base</b> from <code>{pr.base.ref}</code> to:</>} skip={[pr.base.ref, pr.head.ref]} busyWord="Changing…" onClose={() => setBasePick(false)}
+              act={(b) => changeBase(repo, n, b).then(() => (dispatchEvent(new Event('lgtm:refresh')), `Its base is ${b} now.`))} />
+          )}
+          {picking && (
+            <BranchDialog repo={repo} title={<><b>Cherry-pick</b> {picking.what} into:</>} skip={[picking.from]} busyWord="Picking…" option={`Start a new ${pageTerm().pr} with these changes`} onClose={() => setPicking(null)}
+              act={(b, asMR) => cherryPick(repo, picking.sha, b, asMR, picking.title, picking.ref).then((made) => (made ? ((location.hash = `/${repo}/pull/${made}`), `Opened ${numRef(repo, made)} into ${b}.`) : `Picked into ${b}.`))} />
+          )}
           {prDialog && <NewIssueDialog repo={repo} keys={jiraKeys(pr.title, pr.head.ref)} {...prDialog} onClose={() => setPrDialog(null)} />}
           {submitPanel()}
           {/* ⋯ last, as an overflow menu sits */}
@@ -3106,6 +3129,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
                   <button disabled={firstSha === commits[0]?.sha} onClick={() => stepCommit(-1)} title={`Previous commit${hint(bindings.prevCommit)}`}>‹ Previous</button>
                   <button disabled={toSha === commits.at(-1)?.sha} onClick={() => stepCommit(1)} title={`Next commit${hint(bindings.nextCommit)}`}>Next ›</button>
                   {canRevert && <button onClick={revertShown} title={`Revert this commit on ${pr.head.ref} (asks first)${hint(bindings.revertCommit)}`}>Revert…</button>}
+                  {canPick && <button onClick={pickShown} title={`This commit onto another branch, as GitLab's Cherry-pick${hint(bindings.cherryPick)}`}>Cherry-pick…</button>}
                   <button onClick={() => showCommit(null)}>Show all changes</button>
                 </>
               ) : since ? (

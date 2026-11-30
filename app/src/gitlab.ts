@@ -858,6 +858,31 @@ export async function revertLab(repo: string, n: number, why = ''): Promise<numb
   return made.iid;
 }
 
+// GitLab's Cherry-pick: a commit, or a merged MR (`what` its number: its merge or squash commit), onto `target`;
+// asMR: onto a new branch from it, with an MR into it (GitLab's "Start a new merge request"). Back: that MR's number.
+// ponytail: a fast-forward merge of several commits has no one commit to pick: refused, as in revertLab.
+export async function cherryPickLab(repo: string, what: string | number, target: string, asMR: boolean, title: string, note: string): Promise<number | null> {
+  const { host } = split(repo);
+  const p = `/projects/${pid(repo)}`;
+  let sha = what as string;
+  if (typeof what === 'number') {
+    const mr = await json(host, `${p}/merge_requests/${what}`);
+    sha = mr.merge_commit_sha ?? mr.squash_commit_sha;
+    if (!sha) throw new Error(`!${what} merged without a merge or squash commit: pick its commits from its Commits one by one`);
+  }
+  const pick = (branch: string) => send(host, `${p}/repository/commits/${sha}/cherry_pick`, 'POST', { branch });
+  if (!asMR) return void (await pick(target)), null;
+  const branch = `cherry-pick-${sha.slice(0, 8)}-${target.replace(/[^\w.-]+/g, '-')}`;
+  await send(host, `${p}/repository/branches?branch=${encodeURIComponent(branch)}&ref=${encodeURIComponent(target)}`, 'POST');
+  try {
+    await pick(branch);
+  } catch (e) {
+    await send(host, `${p}/repository/branches/${encodeURIComponent(branch)}`, 'DELETE').catch(() => {}); // no empty branch left
+    throw e;
+  }
+  return (await send(host, `${p}/merge_requests`, 'POST', { source_branch: branch, target_branch: target, title, description: note, remove_source_branch: true })).iid;
+}
+
 // A commit undone on the MR's branch: GitLab's own revert (it refuses one that no longer applies).
 export const revertLabCommit = (repo: string, branch: string, sha: string) => send(split(repo).host, `/projects/${pid(repo)}/repository/commits/${sha}/revert`, 'POST', { branch });
 
@@ -1415,6 +1440,7 @@ export async function getLabMeta(repo: string, n: number) {
     milestone: m.milestone ? { id: m.milestone.id as number, title: m.milestone.title as string, due: m.milestone.due_date ?? null } : null,
     locked: !!m.discussion_locked,
     subscribed: typeof m.subscribed === 'boolean' ? m.subscribed : null,
+    time: m.time_stats?.time_estimate || m.time_stats?.total_time_spent ? { spent: m.time_stats.human_total_time_spent ?? null, estimate: m.time_stats.human_time_estimate ?? null } : null,
   };
 }
 export const getLabMilestones = async (repo: string) =>
