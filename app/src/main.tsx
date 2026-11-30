@@ -14,7 +14,7 @@ import { Editor } from './editor.tsx';
 import { NoticeText, Review, swapReviewer } from './review.tsx';
 import { jumpTo, showReviewers } from './shortcuts.tsx';
 import { awayWhere, isAway, statusText } from './slackmsg.ts';
-import { AgentMark, CheckMark, DECISION, Octicon, Tg, Who, Time, Lines, num, CopyCode, Fold, Retry, Empty, errorAction, AppIcon, Stats, type Stat } from './tags.tsx';
+import { AgentMark, CheckMark, DECISION, Octicon, Tg, Who, Time, exactTime, Lines, num, CopyCode, Fold, Retry, Empty, errorAction, AppIcon, Stats, type Stat } from './tags.tsx';
 import { setRainbow } from './highlight.ts';
 import { findStacks } from './stacks.ts';
 import { estimateLabel } from './files.ts';
@@ -875,6 +875,7 @@ function App() {
     else if (id === 'refresh') refresh();
     else if (id === 'recent') dispatchEvent(new Event('lgtm:recent-menu'));
     else if (id === 'inbox') location.hash = '/inbox';
+    else if (id === 'approved-only') dispatchEvent(new Event('lgtm:approved-only'));
     else if (id === 'shortcuts') shortcuts();
     // A review action from the menu bar: its key, pressed for you (the page's own handling, whatever has focus).
     else if (id.startsWith('key:')) {
@@ -1481,7 +1482,7 @@ const ListGroup = ({ k, initial, class: cls, children }: { k: string; initial: b
 // A sidebar section: its groups in priority order, which group a PR falls in, and (if not the group's) its colour.
 // people: groups are people (the Team tab), shown with their picture and starting folded.
 // asked: (Team tab) how many PRs ask a member for a review; listed in its own tab under their name.
-type Kind = { name: string; groups: [string, string][]; groupOf: (i: QueueItem) => string; colorOf?: (i: QueueItem) => string; note?: (g: string) => string; people?: boolean; asked?: (g: string) => number };
+type Kind = { name: string; groups: [string, string][]; groupOf: (i: QueueItem) => string; colorOf?: (i: QueueItem) => string; order?: (a: QueueItem, b: QueueItem) => number; hideEmpty?: boolean; approvedAge?: boolean; note?: (g: string) => string; people?: boolean; asked?: (g: string) => number };
 const REVIEWING: Kind = { name: 'Reviewing', groups: GROUPS, groupOf };
 // My own PRs (and ones assigned to me), by where they stand.
 const MINE: Kind = {
@@ -1544,6 +1545,8 @@ const personKind = (login: string): Kind => ({
   colorOf: byVerdict,
 });
 const avatar = (login: string) => faceOf(login);
+// How long since, as short as a row's line needs: 25 min, 2 h, 13 d.
+const rowAge = (ms: number) => (ms < 3_600_000 ? `${Math.max(1, Math.floor(ms / 60_000))} min` : ms < 86_400_000 ? `${Math.floor(ms / 3_600_000)} h` : `${Math.floor(ms / 86_400_000)} d`);
 type Tab = 'reviewing' | 'mine' | 'team';
 
 // On my PRs: where merging stands (BLOCKED is already told by the group: waiting for review / changes requested).
@@ -2015,7 +2018,8 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
       } catch {}
     }, (e) => setErr(e instanceof TypeError && /fetch|load failed|network/i.test(e.message) ? "Couldn't reach GitHub" : e.message));
   };
-  const [hideEmptyGroups] = useStoredFlag('hideEmptyGroups', false); // Settings → PR list: groups with nothing in them left out
+  const [hideEmptyGroups] = useStoredFlag('hideEmptyGroups', true);
+  const [relativeTimes] = useStoredFlag('relativeTimes', true); // Settings: "3 d ago" in rows, else the date and time // Settings → PR list: groups with nothing in them left out
   // Unsent comments live in localStorage; re-read them whenever a review page saves drafts.
   const [, setStorageTick] = useState(0);
   useEffect(() => {
@@ -2180,7 +2184,16 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
   }, [items]);
   const shown = items?.filter((i) => (i.mine || showDrafts || !i.isDraft || isCurrent(i)) && (showDismissed || !isDismissed(i) || isCurrent(i)));
   const teamDrafts = teamData?.items.filter((i) => i.isDraft && !isCurrent(i)).length ?? 0;
-  const teamItems = teamData?.items.filter((i) => showDrafts || !i.isDraft || isCurrent(i)) ?? [];
+  // Browse's "Approved, not merged": what's approved and still open, the longest-approved first (stuck on its author or
+  // whoever's assigned to merge it). View → Approved, Not Merged (⇧⌘A) too.
+  const [approvedOnly, setApprovedOnly] = useState(false);
+  useEffect(() => {
+    const flip = () => (setTab('team'), setApprovedOnly((v) => !v));
+    addEventListener('lgtm:approved-only', flip);
+    return () => removeEventListener('lgtm:approved-only', flip);
+  }, []);
+  const teamItems = teamData?.items.filter((i) => (approvedOnly ? i.reviewDecision === 'APPROVED' && !i.isDraft : showDrafts || !i.isDraft || isCurrent(i))) ?? [];
+  const approvedKind = (k: Kind): Kind => (approvedOnly ? { ...k, order: (a, b) => (a.approvedAt ?? '').localeCompare(b.approvedAt ?? ''), hideEmpty: true, approvedAge: true } : k);
   // Slack statuses (slackmsg.ts isAway) of the reviewers my PRs wait on, and of the team's members on its tab.
   // A GitLab MR's reviewers by their Slack-people key (login@host): see who().
   const presence = usePresence([...(items ?? []).filter((i) => i.authored).flatMap((i) => i.pendingReviewers.map((r) => personKey(i.repo, r))), ...(tab === 'team' ? (teamData?.members ?? []).map((m) => (isLab(teamData!.team) ? `${m}@${viewAs()}` : m)) : [])]);
@@ -2221,7 +2234,6 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
       <span class="pr-assigned" title={`Assigned to ${to.map((l) => '@' + l).join(', ')}`}>
         {' → '}
         {to.map((l) => <img key={l} class="pr-face" src={avatar(l)} alt={l} />)}
-        {to.length === 1 && ` ${to[0]}`}
       </span>
     );
   };
@@ -2240,11 +2252,15 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
       ))}
       <span class="pr-title">{i.title}</span>
       <span class="meta">
-        {i.face !== who && <><span class="person-link" onClick={toPerson(i.face, i.repo)}><img class="pr-face" src={avatar(i.face)} alt="" title={`${i.face === i.author ? `@${i.author}` : `@${i.face}, assigned (opened by ${i.author})`}: their page`} /> {shownName(i.face, i.repo)}</span>{assignedTo(i, who)} ·{' '}</>}
-        {layer && <b class="layer">{layer} </b>}
-        {repoLabel(i.repo)}{numRef(i.repo, i.number)} ·{' '}
+        {i.face !== who && <span class="m-who"><img class="pr-face person-link" src={avatar(i.face)} alt={shownName(i.face, i.repo)} onClick={toPerson(i.face, i.repo)} title={`${shownName(i.face, i.repo)} (@${i.face})${i.face === i.author ? '' : `, assigned (opened by ${i.author})`}: their page`} />{assignedTo(i, who)}</span>}
+        {layer && <b class="layer">{layer}&nbsp;</b>}<span class="m-repo">{repoLabel(i.repo)}</span><span class="m-num">{numRef(i.repo, i.number)}</span>
+        <span class="m-sep"> · </span>
         <span class={idleDays(i) >= 7 ? 'idle old' : 'idle'} title={`Last activity (commits, comments, reviews): ${new Date(i.updatedAt).toLocaleString()}`}>
-          active <Time at={i.updatedAt} />
+          {relativeTimes ? `${rowAge(Date.now() - Date.parse(i.updatedAt))} ago` : exactTime(i.updatedAt)}
+        </span>
+        <span class="m-sep"> · </span>
+        <span class="m-size" title={`+${num(i.additions)} −${num(i.deletions)} lines in ${num(i.files)} file${i.files === 1 ? '' : 's'}`}>
+          <b class="a">+{num(i.additions)}</b> <b class="d">−{num(i.deletions)}</b>
         </span>
       </span>
       <span class="pills">
@@ -2294,9 +2310,11 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
         {i.isDraft && kind === MINE && <QuickPill icon="draft" tone="" idle="draft" action="Ready for review" busy="marking…" done="ready for review" title="A draft: Ready for review lets its reviewers know" run={() => markReady(i.id).then(() => void ticketsToReview(jiraKeys(i.title, i.head)))} />}
         {kind.colorOf && !i.isDraft && (
           <span class={'pill ' + { APPROVED: 'p-ok', CHANGES_REQUESTED: 'p-bad', REVIEW_REQUIRED: '' }[i.reviewDecision ?? 'REVIEW_REQUIRED']}>
-            <Tg i={DECISION[i.reviewDecision ?? 'REVIEW_REQUIRED'][0]} t={DECISION[i.reviewDecision ?? 'REVIEW_REQUIRED'][1]} />
+            <Tg i={DECISION[i.reviewDecision ?? 'REVIEW_REQUIRED'][0]} t={i.reviewDecision === 'APPROVED' && i.approvedAt ? `approved ${rowAge(Date.now() - Date.parse(i.approvedAt))} ago` : DECISION[i.reviewDecision ?? 'REVIEW_REQUIRED'][1]} />
           </span>
         )}
+        {/* Browse's Approved, not merged, grouped by status: how long it's been approved (by person, the verdict pill says it) */}
+        {kind.approvedAge && !kind.colorOf && i.approvedAt && <span class="pill p-ok" title={`Approved ${exactTime(i.approvedAt)} (its latest approval)`}><Tg i="approved" t={`approved ${rowAge(Date.now() - Date.parse(i.approvedAt))} ago`} /></span>}
         {/* Approved, but under To fix (failing checks, conflicts…): the approval still said */}
         {kind === MINE && !i.isDraft && i.reviewDecision === 'APPROVED' && toFix(i).length > 0 && <span class="pill p-ok"><Tg i="approved" t="approved" /></span>}
         {kind === MINE && !i.isDraft && ownsReview(i) && !reviewDue(i) && i.myState !== 'APPROVED' && <span class="pill" title={`You ${i.myState === 'CHANGES_REQUESTED' ? 'asked for changes' : 'commented'}: back for your review once ${shownName(i.author)} pushes`}><Tg i="aging" t={`waiting on ${shownName(i.author)}`} /></span>}
@@ -2356,9 +2374,6 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
         >
           <Tg i="⏱" n={estimateLabel(i.estimate.minutes / pace)} />
         </span>}
-        <span class="pill p-size" title={`${i.files} changed files`}>
-          <b class="a">+{num(i.additions)}</b> <b class="d">−{num(i.deletions)}</b> · {num(i.files)} file{i.files === 1 ? '' : 's'}
-        </span>
       </span>
     </a>
   );
@@ -2370,9 +2385,10 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
     return (
       <>
         {kind.groups.map(([g, label]) => {
-          const inGroup = ((l) => (urgentFirst ? byUrgency(l) : l))(list.filter((i) => kind.groupOf(i) === g));
+          const inGroup = ((l) => (kind.order ? l.sort(kind.order) : urgentFirst ? byUrgency(l) : l))(list.filter((i) => kind.groupOf(i) === g));
           if (g === 'agents' && !inGroup.length && !agentReviewOn()) return null;
           // Empty, with empty groups hidden: gone, but an empty "Needs your review" still says you're clear.
+          if (kind.hideEmpty && !inGroup.length) return null;
           if (hideEmptyGroups && !kind.people && !inGroup.length) return g === 'needs' ? <p class="g-clear" key={g}><Octicon name="check" /> Nothing needs your review</p> : null;
           const own = (i: QueueItem) => (kind.people ? g : kind === MINE && i.authored ? i.author : undefined);
           const stackOf = new Map(findStacks(inGroup).flatMap((st) => st.map((i) => [i.id, st] as const)));
@@ -2437,7 +2453,7 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
         <button class="drafts-toggle" onClick={toggleDrafts}>
           {showDrafts ? `Hide ${c} draft ${T.PR}${c > 1 ? 's' : ''}` : `${c} draft ${T.PR}${c > 1 ? 's' : ''} hidden · show`}
         </button>
-      ))(tab === 'team' ? teamDrafts : draftCount)}
+      ))(tab === 'team' ? (approvedOnly ? 0 : teamDrafts) : draftCount)}
       {(tab === 'reviewing' || tab === 'mine') && dismissedCount > 0 && (
         <button class="drafts-toggle" onClick={() => setShowDismissed(!showDismissed)} title="Dismissed with their ×: each comes back by itself once something new happens on it">
           {showDismissed ? `Hide ${dismissedCount} dismissed` : `${dismissedCount} dismissed · show`}
@@ -2460,6 +2476,11 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
                     <option value="author">By author</option>
                   </Select>
                 )}
+                {!!shownGroup && (
+                  <button class={`chip-toggle${approvedOnly ? ' on' : ''}`} aria-pressed={approvedOnly} title={`Only what's approved and not merged, the longest-approved first: ${T.PRs} waiting on their author or assignee (⇧⌘A)`} onClick={() => setApprovedOnly((v) => !v)}>
+                    <Octicon name="check" /> Approved, not merged
+                  </button>
+                )}
                 {!shownGroup.startsWith('repo:') && !shownGroup.startsWith('user:') && (
                   <Select value={teamSort} onChange={(e) => setTeamSort(e.currentTarget.value)} aria-label="Order members by">
                     <option value="waiting">Waiting longest</option>
@@ -2470,7 +2491,7 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
               </div>
               {teamErr && <p class="error">{teamErr}</p>}
               {!!shownGroup && teamData?.team !== view && !teamErr && <ListSkeleton rows={4} />}
-              {teamData?.team === view && section(shownGroup.startsWith('repo:') ? (repoGroupBy === 'author' ? repoByAuthor(teamItems) : REPO) : shownGroup.startsWith('user:') ? personKind(shownGroup.slice(5)) : teamKind(teamData.members, teamData.load, teamData.items, teamSort as TeamSort), teamItems)}
+              {teamData?.team === view && section(approvedKind(shownGroup.startsWith('repo:') ? (repoGroupBy === 'author' ? repoByAuthor(teamItems) : REPO) : shownGroup.startsWith('user:') ? personKind(shownGroup.slice(5)) : teamKind(teamData.members, teamData.load, teamData.items, teamSort as TeamSort)), teamItems)}
             </>
           )}
         </>

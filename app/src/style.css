@@ -347,6 +347,14 @@ body.resizing { cursor: col-resize; user-select: none; }
 .prs .pr-group.g-solid .pr-item { margin: 0; border-left: 0; }
 .pr-title { font-size: calc(13px * var(--ts)); line-height: 1.35; font-weight: 500; } /* the row's title above its grey author line and pills */
 .pr-item .meta { font-size: calc(11px * var(--ts)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Who (their face: the name on hover), the PR, when, its size: on one line. Short of room, the repo's name gives way;
+   the number, when and the size stay whole. */
+.pr-item .meta { display: flex; align-items: baseline; min-width: 0; }
+.pr-item .meta > * { flex: none; }
+.pr-item .meta > .m-repo { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pr-item .meta > .m-who { display: inline-flex; align-items: center; gap: 2px; margin-right: 5px; align-self: center; }
+.pr-item .meta .m-sep { white-space: pre; }
+.m-size .a { color: var(--pill-ok); } .m-size .d { color: var(--pill-bad); } .m-size b { font-weight: 400; }
 .pills:empty { display: none; }
 /* A pill's one-item menu (Update branch, Re-run failed jobs), just under it. */
 .pill-drop { position: relative; display: inline-flex; align-items: center; } /* not inline-block: its text line sat the pill low */
@@ -2091,3 +2099,7 @@ dialog.ask.new-pr .new-pr-into input { flex: 1; width: auto; font-family: var(--
 .jira-mark { width: 1em; height: 1em; flex: none; vertical-align: -0.125em; fill: light-dark(#0052cc, #4c9aff); }
 /* A list row is a stacking context (its view-transition-name), so its open menu sits above the rows after it only if the row does */
 .pr-item:has(.quick-menu, .pill-pop) { position: relative; z-index: 5; }
+/* Browse's "Approved, not merged" (main.tsx): a toggle beside the switcher, on in the approved colour. */
+.chip-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--muted); font-size: calc(12px * var(--ts)); white-space: nowrap; }
+.chip-toggle.on { color: var(--fg); background: var(--soft); border-color: var(--g-approved); }
+.chip-toggle.on svg { color: var(--g-approved); }
