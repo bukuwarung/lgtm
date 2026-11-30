@@ -9,7 +9,7 @@ import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { type AgentRun, agentBusy, agentLimit, agentReviewOn, agentRunOf, offerConflictFix, retryAgent, reviewWithAgents } from './agentreview.ts';
 import { labMe, labStuckTimes, syncSavedReplies } from './gitlab.ts';
-import { labelRank, priorityRank, freshMedia, isOffline, offlineWhere, pingGitHub, closedPRs, forgetAllThreadStatus, getMentionStatus, getStaleBranches, deleteBranch, type StaleBranch, readyToMerge, stuck, neverRan, requiredChecks, getNeverRan, getThreads, getConversation, jobLog, setPractice, disableAutoMerge, getChecks, slackRecipients, getMergeState, markReady, mergePR, requestReview, getEstimates, rerunFailedJobs, runOf, updateBranch, renderGfm, getReviewQueue, getOwnedDrafts, getTeamPRs, getAskedPRs, getTeams, getThreadStatus, getViewer, getGitHubViewer, site, isLab, loadPR, queueNews, withAnswered, type Answered, type ReviewEvent, loadToken, type LoadedPR, type QueueItem, prWebUrl, parsePrUrl, gistId, numRef, revertsOfMine, slackAskedPRs, searchRepos, getMyTeams, myActiveRepos, browseOrgs, orgMembers, takeReview, getPushedBranches, pushedNow, prTemplate, createPR, cardFor, type Pushed } from './github.ts';
+import { labelRank, priorityRank, freshMedia, isOffline, offlineWhere, pingGitHub, closedPRs, forgetAllThreadStatus, getMentionStatus, getStaleBranches, deleteBranch, type StaleBranch, readyToMerge, stuck, neverRan, requiredChecks, getNeverRan, getOptionalFailing, failsOptional, getThreads, getConversation, jobLog, setPractice, disableAutoMerge, getChecks, slackRecipients, getMergeState, markReady, mergePR, requestReview, getEstimates, rerunFailedJobs, runOf, updateBranch, renderGfm, getReviewQueue, getOwnedDrafts, getTeamPRs, getAskedPRs, getTeams, getThreadStatus, getViewer, getGitHubViewer, site, isLab, loadPR, queueNews, withAnswered, type Answered, type ReviewEvent, loadToken, type LoadedPR, type QueueItem, prWebUrl, parsePrUrl, gistId, numRef, revertsOfMine, slackAskedPRs, searchRepos, getMyTeams, myActiveRepos, browseOrgs, orgMembers, takeReview, getPushedBranches, pushedNow, prTemplate, createPR, cardFor, type Pushed } from './github.ts';
 import { Editor } from './editor.tsx';
 import { NoticeText, Review, swapReviewer } from './review.tsx';
 import { jumpTo, showReviewers } from './shortcuts.tsx';
@@ -824,6 +824,19 @@ function App() {
   // A short message at the bottom (copied diagnostics, a PR link on the clipboard), with an optional action.
   const [toast, setToast] = useState<{ text: string; action?: [string, () => void] } | null>(null);
   const toastTimer = useRef(0);
+  // Its button from the keyboard (⌥↵ by default), anywhere but a text box.
+  useEffect(() => {
+    if (!toast?.action) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || (e.target as Element).closest?.('input, textarea, select, [contenteditable]')) return;
+      if (keyOf(e) !== readBindings(localStorage.getItem('shortcuts') ?? '{}').toastAction) return;
+      e.preventDefault();
+      toast.action![1]();
+      setToast(null);
+    };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, [toast]);
   const say = (t: typeof toast, ms = 6000) => {
     setToast(t);
     clearTimeout(toastTimer.current);
@@ -1035,7 +1048,7 @@ function App() {
         <div class="toast" role="status">
           {toast.text}
           {toast.action && (
-            <button class="link toast-act" onClick={() => (toast.action![1](), setToast(null))}>
+            <button class="link toast-act" title={`${toast.action[0]}${hint(bindings.toastAction)}`} onClick={() => (toast.action![1](), setToast(null))}>
               {toast.action[0]}
             </button>
           )}
@@ -1674,12 +1687,13 @@ async function askToFix(i: QueueItem): Promise<string> {
   if (i.neverRan?.length) out.push(`required checks that never ran on this commit (a path or branch filter skipped them): ${i.neverRan.join(', ')}`);
   if (i.queue?.state === 'UNMERGEABLE') out.push('the merge queue refused it (failed checks or conflicts there)');
   if (i.ci === 'FAILURE' || i.ci === 'ERROR') {
-    const failing = (await getChecks(i.repo, i.number).catch(() => [])).filter((c) => c.state === 'failure');
+    const all = (await getChecks(i.repo, i.number).catch(() => [])).filter((c) => c.state === 'failure');
+    const failing = all.filter((c) => c.required !== false); // optional ones don't hold it back
     for (const [k, c] of failing.entries()) {
       const log = k < 3 && c.jobId ? await jobLog(i.repo, c.jobId).catch(() => '') : '';
       out.push(`the check "${c.name}" fails${c.url ? ` (${c.url})` : ''}${log ? `. The end of its log:\n\n\`\`\`\n${log.slice(-3000)}\n\`\`\`` : ''}`);
     }
-    if (!failing.length) out.push('failing checks');
+    if (!all.length) out.push('failing checks');
   }
   if (i.reviewDecision === 'CHANGES_REQUESTED') {
     const [conv, threads] = await Promise.all([getConversation(i.repo, i.number).catch(() => []), getThreads(i.repo, i.number).catch(() => [])]);
@@ -2008,14 +2022,15 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
       if (loadedRef.current && shape(loadedRef.current) !== shape(items)) moving(() => setItems(items));
       else setItems(items);
       // Secondary: the list works without them.
-      const [st, est, ms, nr, qa] = await Promise.all([
+      const [st, est, ms, nr, qa, opt] = await Promise.all([
         getThreadStatus(items, readBots()).catch(() => null),
         getEstimates(items).catch(() => null),
         getMentionStatus(items).catch(() => null),
         getNeverRan(items).catch(() => null),
         qaThreads(items.filter((i) => i.authored).map((i) => `${i.repo}#${i.number}`)).catch(() => null), // only PRs with a QA request are read
+        getOptionalFailing(items).catch(() => null),
       ]);
-      const full = items.map((i) => ({ ...i, thread: st?.get(i.id), estimate: est?.get(i.id), mentionWaiting: ms?.get(i.id), neverRan: nr?.get(i.id), qa: qa?.[`${i.repo}#${i.number}`] }));
+      const full = items.map((i) => ({ ...i, thread: st?.get(i.id), estimate: est?.get(i.id), mentionWaiting: ms?.get(i.id), neverRan: nr?.get(i.id), optionalFailing: opt?.has(i.id), qa: qa?.[`${i.repo}#${i.number}`] }));
       setItems(full);
       setSettled(true);
       setFresh(true);
@@ -2308,11 +2323,11 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
         )}
         {i.codeOwner && <span class="pill" title="It changes files you own (CODEOWNERS). GitHub asks code owners once it's marked ready for review"><Tg i="assigned" t="code owner" /></span>}
         {(i.ci === 'FAILURE' || i.ci === 'ERROR') &&
-          (kind === MINE ? (
-            <QuickPill icon="ci" tone="p-bad" idle="CI failing" action="Re-run failed jobs" busy="re-running…" done="re-running failed jobs" title="Its checks failed: Re-run failed jobs runs the failed GitHub Actions jobs again" run={() => rerunFailed(i)} />
+          ((opt) => kind === MINE ? (
+            <QuickPill icon="ci" tone={opt ? 'p-warn' : 'p-bad'} idle={opt ? 'optional CI failing' : 'CI failing'} action="Re-run failed jobs" busy="re-running…" done="re-running failed jobs" title={`${opt ? "Only optional checks failed (the base branch's rules don't need them): it can merge" : 'Its checks failed'}: Re-run failed jobs runs the failed GitHub Actions jobs again`} run={() => rerunFailed(i)} />
           ) : (
-            <span class="pill p-bad"><Tg i="ci" t="CI failing" /></span>
-          ))}
+            <span class={opt ? 'pill p-warn' : 'pill p-bad'} title={opt ? "Only optional checks failed: the base branch's rules don't need them" : undefined}><Tg i="ci" t={opt ? 'optional CI failing' : 'CI failing'} /></span>
+          ))(failsOptional(i))}
         {!i.isDraft && i.noReviewers && (
           <button
             class="pill p-warn"

@@ -71,6 +71,7 @@ export const ACTIONS = [
   ['nextPR', words('Next PR in the list'), 'J'],
   ['prevPR', words('Previous PR in the list'), 'K'],
   ['skip', words('Skip to the next PR (review mode)'), 'N'],
+  ['toastAction', 'The button on the message at the bottom of the window (Undo, Resolve with…)', 'Enter'],
   ['help', 'Keyboard shortcuts', '?'],
 ] as const;
 export type Action = (typeof ACTIONS)[number][0];
@@ -153,12 +154,12 @@ export function useInboxKeys() {
   return [b, (action: InboxAction, key: string) => setRaw(JSON.stringify(rebind(INBOX_ACTIONS, INBOX_DEFAULTS, b, action, key))), () => setRaw('{}')] as const;
 }
 
-const NAMES: Record<string, string> = { ' ': 'Space', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Backspace: '⌫', Delete: '⌦' };
+const NAMES: Record<string, string> = { Enter: '↵', ' ': 'Space', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Backspace: '⌫', Delete: '⌦' };
 // ⌥ as macOS writes it: the letter's capital, ⇧ when Shift is part of it ("⌥A", "⌥⇧A", "⌥Space").
 export const keyLabel = (k: string): string =>
   !k ? '—' : k.startsWith(OPT) ? OPT + ((c) => (/^[A-Z]$/.test(c) ? '⇧' + c : /^[a-z]$/.test(c) ? c.toUpperCase() : NAMES[c] ?? c))(k.slice(OPT.length)) : NAMES[k] ?? k;
 // The menu bar's form of a key ("Shift+V", "BracketLeft"), for the app's Go, Review and View menus; null: one it can't show.
-const ACCEL: Record<string, string> = { ' ': 'Space', '[': 'BracketLeft', ']': 'BracketRight', '.': 'Period', ',': 'Comma', ';': 'Semicolon', '/': 'Slash', '?': 'Shift+Slash', '<': 'Shift+Comma', '>': 'Shift+Period', '+': 'Shift+Equal', '=': 'Equal', '-': 'Minus', '\\': 'Backslash', '!': 'Shift+1', '~': 'Shift+Backquote' };
+const ACCEL: Record<string, string> = { Enter: 'Enter', ' ': 'Space', '[': 'BracketLeft', ']': 'BracketRight', '.': 'Period', ',': 'Comma', ';': 'Semicolon', '/': 'Slash', '?': 'Shift+Slash', '<': 'Shift+Comma', '>': 'Shift+Period', '+': 'Shift+Equal', '=': 'Equal', '-': 'Minus', '\\': 'Backslash', '!': 'Shift+1', '~': 'Shift+Backquote' };
 const accel = (k: string) => ACCEL[k] ?? (/^[a-z0-9]$/.test(k) ? k.toUpperCase() : /^[A-Z]$/.test(k) ? `Shift+${k}` : null);
 export const menuAccel = (k: string) => (!k ? null : k.startsWith(OPT) ? ((a) => a && `Alt+${a}`)(accel(k.slice(OPT.length))) : accel(k));
 // "Ignore whitespace (w)" in tooltips, or nothing when the action has no key.

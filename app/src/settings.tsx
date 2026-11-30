@@ -1522,7 +1522,7 @@ function KeyTable<A extends string>({ list, b, setKey, say, fixed = [] }: { list
       e.stopPropagation();
       if (e.key === 'Escape') return setEditing(null);
       if (e.metaKey || e.ctrlKey) return say('A key on its own or with ⌥ (Shift is fine): ⌘ and ⌃ shortcuts are fixed.');
-      if (RESERVED.has(e.key) && e.key !== 'Alt') return say(`${e.key} is taken by the page. Pick another key.`);
+      if (RESERVED.has(e.key) && e.key !== 'Alt' && !(e.key === 'Enter' && e.altKey)) return say(`${e.key} is taken by the page. Pick another key.`);
       if (e.key === 'Alt') return; // ⌥ alone: wait for its key
       const key = e.key === 'Backspace' && !e.altKey ? '' : keyOf(e);
       const taken = list.find(([a]) => a !== editing && key && b[a] === key);

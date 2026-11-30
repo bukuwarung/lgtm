@@ -12,8 +12,9 @@ const VERB: Record<MergeMethod, string> = { MERGE: 'Merge', SQUASH: 'Squash and 
 // Why a PR can't merge yet, from GitHub's merge state plus the checks the index already loaded. A GitLab MR's are
 // GitLab's own (its failed merge checks).
 export function blockers(s: MergeState, checks: Check[] | null): string[] {
-  const failing = checks?.filter((c) => c.state === 'failure').length ?? 0;
-  const pending = checks?.filter((c) => c.state === 'pending').length ?? 0;
+  // Optional checks (the base branch's rules don't need them) aren't in the way, as on GitHub.
+  const failing = checks?.filter((c) => c.state === 'failure' && c.required !== false).length ?? 0;
+  const pending = checks?.filter((c) => c.state === 'pending' && c.required !== false).length ?? 0;
   const runs = [failing > 0 && `${failing} failing check${failing > 1 ? 's' : ''}`, pending > 0 && `${pending} check${pending > 1 ? 's' : ''} running`];
   if (s.reasons) {
     const out = [...s.reasons.map((r) => r.text), ...runs].filter((x): x is string => !!x);
@@ -159,7 +160,7 @@ export function MergeBox({ title = '', hidden, repo, n, revert, asked = [], url,
   const tone = conflict ? 'bad' : ready ? 'ok' : 'wait';
   const headline =
     s.mergeStateStatus === 'UNKNOWN' ? 'Checking mergeability…'
-    : ready ? (s.mergeStateStatus === 'UNSTABLE' ? 'Can merge, but some checks are failing' : 'Ready to merge')
+    : ready ? (s.mergeStateStatus === 'UNSTABLE' ? (checks?.some((c) => c.state === 'failure' && c.required) ? 'Can merge, but some checks are failing' : 'Can merge: only optional checks are failing') : 'Ready to merge')
     : 'Not ready to merge';
 
   async function run(label: string, f: () => Promise<unknown>) {

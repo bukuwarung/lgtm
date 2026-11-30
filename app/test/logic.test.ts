@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addedLines, commonIndent, dedentHtml, anchor, relocate, markText, rangeChange, interdiff, changePairs, gaps, ignoreWhitespace, importFolds, movedLines, ownRoot, parsePatch, removedRuns, wordChange } from '../src/diff.ts';
 import { codeIndex, docSnippet, peekLines, refTo, specRefs } from '../src/specrefs.ts';
-import { closesIn, withoutCloses, labelRank, priorityRank, applySuggestions, awaitsMe, codeOwners, queueNews, withAnswered, markBots, repoPath, suggestionOf, threadTiers, parsePrUrl, isLab, numRef, afterApproval, stuck } from '../src/github.ts';
+import { closesIn, withoutCloses, labelRank, priorityRank, applySuggestions, awaitsMe, codeOwners, queueNews, withAnswered, markBots, repoPath, suggestionOf, threadTiers, parsePrUrl, isLab, numRef, afterApproval, stuck, readyToMerge, onlyOptionalFail } from '../src/github.ts';
 import type { QueueItem } from '../src/github.ts';
 import { adfToMarkdown, jiraKeys, withKey, withoutKey } from '../src/jira.ts';
 import { addsLogic, codeWithoutTests, deletedTests, isArchivedSpec, uniqueNames, estimate, inTests, estimateLabel, gradleModules, moduleName, modulesOf, moduleView, reviewOrder, untested } from '../src/files.ts';
@@ -1646,6 +1646,20 @@ test("stuck: what's mine to fix before merging, not a draft nor waiting on revie
   assert.deepEqual(stuck({ ...i, mergeState: 'BEHIND' }), ['behind its base']);
   assert.deepEqual(stuck({ ...i, isDraft: true, ci: 'FAILURE' }), []);
   assert.deepEqual(stuck({ ...i, neverRan: ['ci / build'] }), ['required checks that never ran']);
+});
+
+test('optional checks failing: not in the way (GitHub merges past them), so ready to merge', () => {
+  const i = { authored: true, isDraft: false, reviewDecision: 'APPROVED', ci: 'FAILURE', mergeState: 'UNSTABLE', queue: null, autoMerge: null } as unknown as QueueItem;
+  assert.deepEqual(stuck(i), []);
+  assert.equal(readyToMerge(i), true);
+  assert.equal(readyToMerge({ ...i, ci: 'PENDING' }), false); // optional ones still running: wait
+  assert.deepEqual(stuck({ ...i, reviewDecision: 'REVIEW_REQUIRED', mergeState: 'BLOCKED' }), ['checks failing']);
+  assert.deepEqual(stuck({ ...i, reviewDecision: 'REVIEW_REQUIRED', mergeState: 'BLOCKED', optionalFailing: true }), []);
+  assert.equal(readyToMerge({ ...i, mergeState: 'BLOCKED', optionalFailing: true }), false); // blocked by something else
+  assert.equal(onlyOptionalFail([{ state: 'failure', required: false }, { state: 'success', required: true }]), true);
+  assert.equal(onlyOptionalFail([{ state: 'failure', required: false }, { state: 'failure', required: true }]), false);
+  assert.equal(onlyOptionalFail([{ state: 'failure' }]), false); // unknown: counts as required
+  assert.equal(onlyOptionalFail([{ state: 'success', required: false }]), false);
 });
 
 test("unblockPrompt: what holds my PR up, for the session that wrote it", async () => {

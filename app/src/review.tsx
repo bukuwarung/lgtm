@@ -13,7 +13,7 @@ import { baselineChanges, isLintBaseline, type Suppression } from './lintbaselin
 import { addedLines, interdiff, hiddenChanges, moveRuns, wholeFromPatch, type MoveRun, relocate, commonIndent, dedentHtml, anchor, changePairs, gaps, markText, rangeChange, ignoreWhitespace, trimContext, importFolds, importsOnly, importSyntax, movedLines, ownRoot, parsePatch, removedRuns, wordChange, type Gap, type Hunk, type Line, type Moved, type Removed, alignChanges } from './diff.ts';
 import { inLfs, isGenerated, parseGeneratedRules } from './gitattributes.ts';
 import {
-  getChecks, baseChecks, onBaseOf, getStatus, requiredChecks, neverRan, getCompare, requestReview, unrequestReview, ownersToAsk, siteBusy, signRelativeImages, signRepoImages, suggestReviewers, whoWrote, type ReviewerPick, unnamedGroup, getBlobInfo, getConversation, slackRecipients, getEmojis, getFiles, getMyLastReview, getPR, getRaw, listDir, getDownloadUrl, getStack, getThreads, getViewed, getViewer,
+  getChecks, onlyOptionalFail, baseChecks, onBaseOf, getStatus, requiredChecks, neverRan, getCompare, requestReview, unrequestReview, ownersToAsk, siteBusy, signRelativeImages, signRepoImages, suggestReviewers, whoWrote, type ReviewerPick, unnamedGroup, getBlobInfo, getConversation, slackRecipients, getEmojis, getFiles, getMyLastReview, getPR, getRaw, listDir, getDownloadUrl, getStack, getThreads, getViewed, getViewer,
   isStalePush, awaitsMe, commitSuggestions, getBuildRoots, getHead, getActivity, editPosted, deletePosted, getPushPoints, prCommits, revertCommit, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, renderGfm, reply, resolveThread, setViewed, submitReview, suggestionOf, type Suggestion,
   discardReview, deleteReviewComment, editReviewComment, getPendingReview, type PendingReview, type Check, type PRFile, type StackLayer, type ConversationItem, type Draft, type PR, type ReviewEvent, type Thread,
   ticketPRs, linkedIssues, prDeployments, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, reopenPR, convertToDraft, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
@@ -38,6 +38,7 @@ import { setPageName, closeOnBackdrop, checkSlackChannel, composing, dropNotices
 import { adfToMarkdown, jiraKeys, knowJiraKeys, withKey } from './jira.ts';
 import { changedRange, changedStrings, isLocaleDir, isStringsXml, parseString, stringHtml, stringsOf, translationNotes } from './strings.ts';
 import { agentRunOf, offerConflictFix, reviewNow } from './agentreview.ts';
+import { RequiredTag } from './shortcuts.tsx';
 import { openAgentSession, AGENTS, askAgent, autoAgent, detectAgents, setAskAgent, runAgent, useAgents, type AgentId } from './agents.ts';
 import { checkThreads, savedCheck, type ThreadCheck, type Verdict } from './threadcheck.ts';
 import { toPerson } from './person.tsx';
@@ -2338,8 +2339,13 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   const tucked = [...(genOpen ? [] : generated), ...(noDiffOpen ? [] : noDiff), ...(showWsOnly ? [] : wsOnly), ...(showImportsOnly ? [] : importOnly), ...(showArchived ? [] : archived), ...(collapseDeleted ? inOrder.filter((f) => f.status === 'removed') : [])]
     .map((f) => f.filename)
     .filter((p) => !viewed.has(p));
+  // Once each: a mark GitHub refused comes back unmarked, which would ask again at once, for ever.
+  const tuckTried = useRef(new Set<string>());
   useEffect(() => {
-    if (tucked.length && !noMarks && !commitView && !practice && viewedIn === `${repo}#${n}`) markViewed(tucked, true);
+    const todo = tucked.filter((p) => !tuckTried.current.has(`${repo}#${n}:${p}`));
+    if (!todo.length || noMarks || commitView || practice || viewedIn !== `${repo}#${n}`) return;
+    for (const p of todo) tuckTried.current.add(`${repo}#${n}:${p}`);
+    markViewed(todo, true);
   }, [tucked.join('\n'), noMarks, commitView, viewedIn]);
   // How much of the PR's change lgtm keeps out of sight: the files behind a row, and in the files on show their
   // whitespace-only changes, folded imports and deleted files' contents.
@@ -2471,6 +2477,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
     const details = (what: string) => (showIndex || toggleIndex(), setTimeout(() => dispatchEvent(new CustomEvent('lgtm:details', { detail: what })), showIndex ? 0 : 150));
     const act: Record<Action, () => void> = {
       usages: () => {}, // symbolnav.tsx, which knows the name under the mouse
+      toastAction: () => {}, // main.tsx, which has the message
       nextFile: () => sections[Math.min(cur + 1, sections.length - 1)]?.scrollIntoView(),
       prevFile: () => sections[Math.max(cur - 1, 0)]?.scrollIntoView(),
       // The next file not marked viewed (after the last, the first one left).
@@ -2873,16 +2880,17 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
               ) : null,
             )}
             {status?.mergeStateStatus === 'DIRTY' && <ConflictPill repo={repo} pr={pr} canFix={pr.user.login === me || !!rights?.push} />}
-            {failingChecks > 0 && (
-              <PillMenu cls="p-bad" label={<Tg i="ci" n={failingChecks} t={`check${failingChecks > 1 ? 's' : ''} failing`} />} head="CI checks that failed on the latest commit:">
+            {failingChecks > 0 && ((opt) => (
+              <PillMenu cls={opt ? 'p-warn' : 'p-bad'} label={<Tg i="ci" n={failingChecks} t={`${opt ? 'optional ' : ''}check${failingChecks > 1 ? 's' : ''} failing`} />} head={opt ? "Optional CI checks that failed on the latest commit (the base branch's rules don't need them to merge):" : 'CI checks that failed on the latest commit:'}>
                 {checks!.filter((c) => c.state === 'failure').map((c) => (
                   <a href={c.url ?? undefined} target="_blank" rel="noopener" title={c.summary || undefined}>
                     <CheckMark state="failure" /> {c.name}
+                    {c.required && <RequiredTag />}
                     <OnBase c={c} branch={pr.base.ref} />
                   </a>
                 ))}
               </PillMenu>
-            )}
+            ))(onlyOptionalFail(checks!))}
             </span>
             <span class="pill-group">
             {/* Red findings */}

@@ -25,6 +25,7 @@ On a PR's page each action is ⌥ and a key, so a letter touched by accident doe
 | `⌘K` | Go to a PR (the ones you opened lately first), file, thread or check |
 | `⌘F` | Find in every file |
 | `⌘+` / `⌘−` / `⌘0` | Bigger / smaller / default text |
+| `⌥↵` | The button on the message at the bottom (Undo, Resolve with…), anywhere |
 | `⌥?` | All shortcuts |
 
 In any menu (the bell, the clock, your account, a pill's, ✳ Claude): `↓` / `↑`, `Home` / `End` move through it, `Esc` closes it and goes back to its button. Tooltips name each button's key, as you've set it.

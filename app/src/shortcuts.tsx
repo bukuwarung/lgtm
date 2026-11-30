@@ -656,6 +656,8 @@ export const OnBase = ({ c, branch: full }: { c: Check; branch: string }) => {
   ) : null;
 };
 
+// "Required" beside a check the base branch's rules need to pass, as GitHub marks it.
+export const RequiredTag = () => <span class="ck-req" title="Required: the base branch's rules need it to pass before merging">Required</span>;
 function CheckEntry({ c, repo, onRefresh, base }: { c: Check; repo: string; onRefresh: () => void; base: string }) {
   const { on: agents } = useAgents();
   // Why did it fail? The Ask panel (review.tsx) asks the agent picked, with the end of the job's log and the diff,
@@ -720,6 +722,7 @@ function CheckEntry({ c, repo, onRefresh, base }: { c: Check; repo: string; onRe
         <a class="ix-item" href={c.url ?? undefined} target="_blank" rel="noopener" title={c.summary ? `${c.name}: ${c.summary}` : c.name}>
           <span class="ix-label">
             <CheckMark state={c.state} /> {c.name}
+            {c.required && <RequiredTag />}
           </span>
           {/* Its own words ("being built", its name again…) on hover only. */}
           {c.onBase && c.onBase !== 'neutral' && <span class="ix-sub"><OnBase c={c} branch={base} /></span>}

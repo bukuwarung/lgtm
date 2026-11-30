@@ -114,6 +114,7 @@ export type QueueItem = {
   lastCommitAt: string; // the head commit's time
   headSha?: string; // the head commit
   neverRan?: string[]; // my PR's required checks a path or branch filter skipped: GitHub waits for them for ever (getNeverRan)
+  optionalFailing?: boolean; // its failing checks are all optional (the base branch's rules don't need them): getOptionalFailing
   estimate?: Estimate; // rough time to review (files.ts), filled in after the list loads (getEstimates)
 };
 export type ConversationItem = { id: string; node?: string; body?: string; author: string; avatar?: string; html: string; at: string; url: string; state?: ReviewState; bot: boolean; commit?: string }; // commit: the head a review was of
@@ -346,9 +347,9 @@ async function graphql<T = any>(query: string, variables: Record<string, unknown
 // checks, viewed files, threads and my unsent review at once, one ask rather than five. Each part's fields, and the
 // field an error about it names.
 type PRPart = 'status' | 'checks' | 'viewed' | 'threads' | 'pending';
-const PR_PARTS: Record<PRPart, [() => string, string[]]> = { // fields as functions: their parts are declared further down
+const PR_PARTS: Record<PRPart, [(n: string) => string, string[]]> = { // fields as functions (of the PR number's variable): their parts are declared further down
   status: [() => 'reviewDecision mergeStateStatus', ['reviewDecision', 'mergeStateStatus']],
-  checks: [() => `commits(last:1){${CHECK_FIELDS}}`, ['commits']],
+  checks: [(n) => `commits(last:1){${checkFields(n)}}`, ['commits']],
   viewed: [() => `files(first:100){${VIEWED_FIELDS}}`, ['files']],
   threads: [() => `reviewThreads(first:100){${THREAD_FIELDS}}`, ['reviewThreads']],
   pending: [() => `pending:reviews(states:PENDING,first:1){nodes{id comments{totalCount}}}`, ['pending']],
@@ -373,7 +374,7 @@ async function askPRParts(prs: [string, Waiting][]) {
   const fields = prs.map(([k, w], i) => {
     const [, owner, name, n] = k.match(/^([^/]+)\/(.+)#(\d+)$/)!;
     Object.assign(vars, { [`o${i}`]: owner, [`r${i}`]: name, [`n${i}`]: Number(n) });
-    return `p${i}:repository(owner:$o${i},name:$r${i}){pullRequest(number:$n${i}){${[...w.keys()].map((p) => PR_PARTS[p][0]()).join(' ')}}}`;
+    return `p${i}:repository(owner:$o${i},name:$r${i}){pullRequest(number:$n${i}){${[...w.keys()].map((p) => PR_PARTS[p][0](`$n${i}`)).join(' ')}}}`;
   });
   try {
     const r = await graphqlFull(`query(${prs.map((_, i) => `$o${i}:String!,$r${i}:String!,$n${i}:Int!`).join(',')}){${fields.join(' ')}}`, vars);
@@ -1530,11 +1531,12 @@ export async function getThreads(repo: string, n: number): Promise<Thread[]> {
 }
 
 // jobId: the GitHub Actions job, whose log the local server can fetch.
-export type Check = { name: string; state: 'failure' | 'pending' | 'success' | 'neutral'; url: string | null; summary: string; jobId?: number; run?: string; manual?: boolean; onBase?: Check['state'] | null }; // run: a GitLab job's pipeline; manual: a GitLab job waiting to be started, that I may start // onBase: the same check on the base branch's latest commit (a failing one only)
+export type Check = { name: string; state: 'failure' | 'pending' | 'success' | 'neutral'; url: string | null; summary: string; jobId?: number; run?: string; manual?: boolean; onBase?: Check['state'] | null; required?: boolean }; // required: the base branch's rules need it to pass (GitHub's isRequired; unset on GitLab, whose allowed-to-fail jobs are neutral) // run: a GitLab job's pipeline; manual: a GitLab job waiting to be started, that I may start // onBase: the same check on the base branch's latest commit (a failing one only)
 
-const CHECK_FIELDS = `nodes{commit{statusCheckRollup{contexts(first:100){nodes{__typename
-    ... on CheckRun{databaseId name status conclusion startedAt detailsUrl title checkSuite{app{slug} workflowRun{workflow{name}}}}
-    ... on StatusContext{context state targetUrl description}}}}}}`;
+// isRequired: GitHub's own word on whether the base branch's rules (protection or rulesets) need it to pass for this PR.
+const checkFields = (n: string) => `nodes{commit{statusCheckRollup{contexts(first:100){nodes{__typename
+    ... on CheckRun{databaseId name status conclusion startedAt detailsUrl title isRequired(pullRequestNumber:${n}) checkSuite{app{slug} workflowRun{workflow{name}}}}
+    ... on StatusContext{context state targetUrl description isRequired(pullRequestNumber:${n})}}}}}}`;
 
 const RUN_STATE: Record<string, Check['state']> = {
   SUCCESS: 'success', FAILURE: 'failure', TIMED_OUT: 'failure', ACTION_REQUIRED: 'failure', STARTUP_FAILURE: 'failure',
@@ -1558,8 +1560,9 @@ export async function getChecks(repo: string, n: number): Promise<Check[]> {
             url: c.detailsUrl,
             jobId: c.checkSuite?.app?.slug === 'github-actions' ? c.databaseId : undefined,
             summary: c.title ?? '', // its own words, if any (not its state again: the mark shows that)
+            required: !!c.isRequired,
           }
-        : { name: c.context, state: STATUS_STATE[c.state] ?? 'neutral', url: c.targetUrl, summary: c.description ?? '' },
+        : { name: c.context, state: STATUS_STATE[c.state] ?? 'neutral', url: c.targetUrl, summary: c.description ?? '', required: !!c.isRequired },
   );
   // One entry per check: its latest real result, since re-runs also leave cancelled/skipped copies behind.
   const latest = new Map<string, Check>();
@@ -1983,6 +1986,27 @@ export async function getNeverRan(items: QueueItem[]): Promise<Map<string, strin
   );
   return out;
 }
+// My PRs with failing checks, none of them required: GitHub merges past them, so they're not mine to fix (GitHub
+// says as much itself when nothing else is in the way: UNSTABLE; blocked or behind, it doesn't). Asked only of those, once per head commit.
+const optionalSeen = new Map<string, boolean>();
+export async function getOptionalFailing(items: QueueItem[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  await Promise.all(
+    items
+      .filter((i) => (i.authored || i.assigned) && !i.isDraft && i.mergeState !== 'UNSTABLE' && (i.ci === 'FAILURE' || i.ci === 'ERROR') && !isLab(i.repo))
+      .map(async (i) => {
+        const k = `${i.id}@${i.headSha}`;
+        if (!optionalSeen.has(k)) optionalSeen.set(k, onlyOptionalFail(await getChecks(i.repo, i.number)));
+        if (optionalSeen.get(k)) out.add(i.id);
+      }),
+  );
+  return out;
+}
+// Some checks fail and every one of them is optional.
+export const onlyOptionalFail = (checks: Pick<Check, 'state' | 'required'>[]) => checks.some((c) => c.state === 'failure') && checks.every((c) => c.state !== 'failure' || c.required === false);
+// Failing checks that hold the PR back: any, unless GitHub says it merges past them (UNSTABLE) or none is required.
+export const failsBlock = (i: Pick<QueueItem, 'ci' | 'mergeState' | 'optionalFailing'>) => (i.ci === 'FAILURE' || i.ci === 'ERROR') && i.mergeState !== 'UNSTABLE' && !i.optionalFailing;
+export const failsOptional = (i: Pick<QueueItem, 'ci' | 'mergeState' | 'optionalFailing'>) => (i.ci === 'FAILURE' || i.ci === 'ERROR') && !failsBlock(i);
 
 // Other PRs naming the same Jira tickets (in the title, description or branch) across the owner's repos: the backend
 // PR for this app PR's ticket, say.
@@ -2505,17 +2529,17 @@ export type ThreadStatus = { awaiting: number; allMineResolved: boolean };
 
 // What changed on a listed PR between two refreshes, worth a notification: new replies waiting on me; on my PR, a
 // verdict or its checks finishing.
-// My PR (or one assigned to me) approved, its checks passed and GitHub willing to merge it, with nothing (auto-merge,
-// the queue) merging it for me.
+// My PR (or one assigned to me) approved, its checks passed (or only optional ones failed: GitHub's UNSTABLE) and GitHub
+// willing to merge it, with nothing (auto-merge, the queue) merging it for me.
 export const readyToMerge = (i: QueueItem) =>
-  (i.authored || i.assigned) && !i.isDraft && i.reviewDecision === 'APPROVED' && i.ci === 'SUCCESS' && ['CLEAN', 'HAS_HOOKS'].includes(i.mergeState) && !i.autoMerge && !i.queue;
+  (i.authored || i.assigned) && !i.isDraft && i.reviewDecision === 'APPROVED' && (i.ci === 'SUCCESS' || failsOptional(i)) && ['CLEAN', 'HAS_HOOKS', 'UNSTABLE'].includes(i.mergeState) && !i.autoMerge && !i.queue;
 // What stands between my PR and merging that's mine to fix (not reviewers yet to look, nor a draft): its reasons, none if nothing.
 export const stuck = (i: QueueItem): string[] =>
   i.isDraft
     ? []
     : [
         i.reviewDecision === 'CHANGES_REQUESTED' && 'changes requested',
-        (i.ci === 'FAILURE' || i.ci === 'ERROR') && 'checks failing',
+        failsBlock(i) && 'checks failing',
         i.mergeState === 'DIRTY' && 'conflicts',
         i.mergeState === 'BEHIND' && 'behind its base',
         i.queue?.state === 'UNMERGEABLE' && 'refused by the merge queue',
