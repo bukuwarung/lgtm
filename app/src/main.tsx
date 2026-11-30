@@ -1032,11 +1032,13 @@ function App() {
             n={r.n}
             toReview={queueItems ? queueItems.some((i) => i.repo === r.repo && i.number === r.n && needsMyReview(i)) : undefined}
             onOpened={() => noteOpened(r.repo, r.n)}
-            onSubmitted={(event?: ReviewEvent) => {
+            onSubmitted={(event?: ReviewEvent, undo?: boolean) => {
               if (!event) return setQueueVersion((v) => v + 1); // the merge box changed something: reload now
+              if (rm?.practice) return void (lastEvent.current = event); // nothing was sent
+              // A review: shown in the list as it's sent, reloaded once GitHub's search has caught up with it; one that
+              // didn't go (undo) back as it was.
+              if (undo) return void (answered.delete(`${r.repo}#${r.n}`), setAnsweredTick((t) => t + 1));
               lastEvent.current = event;
-              if (rm?.practice) return; // nothing was sent
-              // A review: shown in the list at once, reloaded once GitHub's search has caught up with it.
               answered.set(`${r.repo}#${r.n}`, { event, at: Date.now() });
               setAnsweredTick((t) => t + 1);
               setTimeout(() => setQueueVersion((v) => v + 1), 60_000);

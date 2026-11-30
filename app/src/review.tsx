@@ -802,7 +802,7 @@ export async function swapReviewer(repo: string, n: number, away: string, skip: 
 // focus: review mode (main.tsx), where the index starts hidden and a review always moves on.
 // practice: review mode's practice run, where finishing a review only moves on (github.ts refuses every write).
 // toReview: the list has it as waiting for my review (undefined until the list is in).
-export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onReviewed, flash, focus, practice }: { repo: string; n: number; toReview?: boolean; onOpened: () => void; onSubmitted: (event?: ReviewEvent) => void; onReviewed: (notice: Notice | null, event?: ReviewEvent) => void | Promise<unknown>; flash?: Notice | null; focus?: boolean; practice?: boolean }) {
+export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onReviewed, flash, focus, practice }: { repo: string; n: number; toReview?: boolean; onOpened: () => void; onSubmitted: (event?: ReviewEvent, undo?: boolean) => void; onReviewed: (notice: Notice | null, event?: ReviewEvent) => void | Promise<unknown>; flash?: Notice | null; focus?: boolean; practice?: boolean }) {
   const [data, setData] = useState<{ pr: PR; headRepo: string; files: File[]; rules: ReturnType<typeof parseGeneratedRules> } | null>(null);
   useEffect(() => void (data?.pr.title && setPageName(`${pageTerm().PR === 'MR' ? '!' : '#'}${n} ${data.pr.title}`)), [data?.pr.title, n]); // the window's title
   const [stack, setStack] = useState<StackLayer[]>([]);
@@ -1783,25 +1783,34 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
     // need asking about, here, before anything goes.
     let sha = '';
     let send = drafts;
-    if (drafts.length) {
-      step('Checking for new commits…');
-      const now = await getPR(repo, n);
-      sha = saved.sha;
-      if (sha !== now.head.sha) {
-        const { moved, stuck } = await moveDrafts(repo, n, drafts, sha, pr, now);
-        if (!stuck) (send = moved), (sha = now.head.sha);
-        else if (!(await ask(`New commits changed the lines under ${stuck === drafts.length ? (stuck === 1 ? 'your comment' : `your ${stuck} comments`) : `${stuck} of your ${drafts.length} comments`}. Submit ${drafts.length === 1 ? 'it' : 'them all'} on the older commit, where ${drafts.length === 1 ? 'it was' : 'they were'} written?`, 'Submit'))) return false;
+    onSubmitted(event); // the lists show it at once, not once GitHub has it (taken back if it doesn't go)
+    try {
+      if (drafts.length) {
+        step('Checking for new commits…');
+        const now = await getPR(repo, n);
+        sha = saved.sha;
+        if (sha !== now.head.sha) {
+          const { moved, stuck } = await moveDrafts(repo, n, drafts, sha, pr, now);
+          if (!stuck) (send = moved), (sha = now.head.sha);
+          else if (!(await ask(`New commits changed the lines under ${stuck === drafts.length ? (stuck === 1 ? 'your comment' : `your ${stuck} comments`) : `${stuck} of your ${drafts.length} comments`}. Submit ${drafts.length === 1 ? 'it' : 'them all'} on the older commit, where ${drafts.length === 1 ? 'it was' : 'they were'} written?`, 'Submit'))) return onSubmitted(event, true), false;
+        }
       }
+    } catch (e) {
+      onSubmitted(event, true);
+      throw e;
     }
     const k = `${repo}#${n}`;
     const job = (async (): Promise<Notice | null> => {
       step('Submitting…');
-      if (!sha) sha = (await getPR(repo, n)).head.sha;
-      await submitReview(pr.node_id, sha, event, body, send, pending?.id).catch((e) => {
+      try {
+        if (!sha) sha = (await getPR(repo, n)).head.sha;
+        await submitReview(pr.node_id, sha, event, body, send, pending?.id);
+      } catch (e: any) {
         // Comments that made it into the review on GitHub are there now: a retry sends only the rest.
         if (e.sent?.length) saveDrafts(drafts.filter((d) => !e.sent.includes(d.id))), setPending((p) => p && { ...p, count: p.count + e.sent.length });
+        onSubmitted(event, true);
         throw e;
-      });
+      }
       setPending(null);
       saveDrafts([]);
       void storage.remove(`summary:${k}`);
@@ -1824,7 +1833,6 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       if (event === 'APPROVE') void markDoneOnSlack(k, pr.user.login);
       noteReadSaved(k, trimmedLines);
       dropNotices((x) => x.pr === k && (x.what === 'Review requested' || x.what === 'Your comments were resolved')); // the bell's: answered
-      onSubmitted(event);
       const said: Notice[] = [];
       if (merge && event === 'APPROVE') {
         step('Merging…');
