@@ -271,17 +271,17 @@ try {
     await until('a mention and two threads', `document.querySelectorAll('.inbox-thread').length === 3 && document.querySelector('.inbox .inbox-count').textContent.startsWith('2 threads and 1 mention')`);
     if (!(await evaluate(`!!document.querySelector('.snippet tr.a')`))) throw new Error("the thread's code isn't shown");
     if (await evaluate(`document.querySelector('.inbox').innerText.includes('commits came after')`)) throw new Error("automation's comment (its marker) is listed as a mention");
-    await key('j');
-    await key('j');
+    await key('∆', { code: 'KeyJ', altKey: true }); // ⌥J (keys.ts INBOX_ACTIONS)
+    await key('∆', { code: 'KeyJ', altKey: true }); // ⌥J (keys.ts INBOX_ACTIONS)
     await until('the third current', `document.querySelectorAll('.inbox-thread')[2].classList.contains('cur')`, 2000);
   });
   await step('e marks a thread done', async () => {
-    await key('e');
+    await key('´', { code: 'KeyE', altKey: true }); // ⌥E
     await until('one thread left', `document.querySelectorAll('.inbox-thread').length === 2`, 3000);
     if (!(await evaluate(`localStorage.getItem('@tester/repliesDone') ?? ''`)).includes('T31')) throw new Error("Done wasn't kept");
   });
   await step('r and ⌘↵ reply', async () => {
-    await key('r');
+    await key('®', { code: 'KeyR', altKey: true }); // ⌥R
     await until('the reply box focused', `document.activeElement?.matches('.inbox-thread.cur textarea')`, 2000);
     await evaluate(`(() => {
       const t = document.activeElement;
@@ -295,7 +295,7 @@ try {
     if (!sent.includes('reply')) throw new Error("the reply didn't go out");
   });
   await step('e marks the mention done', async () => {
-    await key('e');
+    await key('´', { code: 'KeyE', altKey: true }); // ⌥E
     await until('nothing left', `document.querySelector('.inbox .empty')?.textContent.includes('Nothing waits on your reply')`, 3000);
   });
   await step("the inbox's quick look lists a new review request, and dismisses it", async () => {

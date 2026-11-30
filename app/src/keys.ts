@@ -114,16 +114,43 @@ export function readBindings(raw: string): Bindings {
 }
 
 // The new overrides after binding `key` to `action`: an action that had this key loses it (shown as no key).
-export function bind(b: Bindings, action: Action, key: string): Partial<Bindings> {
-  const next: Bindings = { ...b, [action]: key };
-  if (key) for (const [a] of ACTIONS) if (a !== action && next[a] === key) next[a] = '';
-  return Object.fromEntries(ACTIONS.filter(([a]) => next[a] !== DEFAULTS[a]).map(([a]) => [a, next[a]]));
+type List<A extends string> = readonly (readonly [A, string, string])[];
+function rebind<A extends string>(list: List<A>, defaults: Record<A, string>, b: Record<A, string>, action: A, key: string): Partial<Record<A, string>> {
+  const next: Record<string, string> = { ...b, [action]: key };
+  if (key) for (const [a] of list) if (a !== action && next[a] === key) next[a] = '';
+  return Object.fromEntries(list.filter(([a]) => next[a] !== defaults[a]).map(([a]) => [a, next[a]])) as Partial<Record<A, string>>;
 }
+export const bind = (b: Bindings, action: Action, key: string) => rebind(ACTIONS, DEFAULTS, b, action, key);
 
 export function useBindings() {
   const [raw, setRaw] = useStoredValue('shortcuts', '{}');
   const b = readBindings(raw);
   return [b, (action: Action, key: string) => setRaw(JSON.stringify(bind(b, action, key))), () => setRaw('{}')] as const;
+}
+
+// The inbox's keys, its own (the PR page's don't apply there): ⌥ and a key by default too, rebindable in Settings.
+export const INBOX_ACTIONS = [
+  ['next', 'Next thread', 'j'],
+  ['prev', 'Previous thread', 'k'],
+  ['reply', 'Reply (⌘↵ sends, Esc leaves the box)', 'r'],
+  ['done', 'Done: off your list until someone writes again', 'e'],
+  ['resolve', 'Resolve', 'x'],
+  ['commit', 'Commit the suggested change (your PRs)', 'c'],
+  ['open', 'Open the PR', 'o'],
+] as const;
+export type InboxAction = (typeof INBOX_ACTIONS)[number][0];
+const INBOX_DEFAULTS = Object.fromEntries(INBOX_ACTIONS.map(([a, , k]) => [a, OPT + k])) as Record<InboxAction, string>;
+export function readInboxKeys(raw: string | null): Record<InboxAction, string> {
+  try {
+    return { ...INBOX_DEFAULTS, ...JSON.parse(raw ?? '{}') };
+  } catch {
+    return { ...INBOX_DEFAULTS };
+  }
+}
+export function useInboxKeys() {
+  const [raw, setRaw] = useStoredValue('inboxShortcuts', '{}');
+  const b = readInboxKeys(raw);
+  return [b, (action: InboxAction, key: string) => setRaw(JSON.stringify(rebind(INBOX_ACTIONS, INBOX_DEFAULTS, b, action, key))), () => setRaw('{}')] as const;
 }
 
 const NAMES: Record<string, string> = { ' ': 'Space', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Backspace: '⌫', Delete: '⌦' };

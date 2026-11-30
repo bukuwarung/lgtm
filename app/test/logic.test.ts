@@ -340,6 +340,9 @@ test('shortcut keys: ⌥ and a key by default, GitHub\'s letters, read from the 
   assert.equal(keyOf(ev({ key: 'J', code: 'KeyJ', altKey: false, shiftKey: true })), 'J');
   assert.deepEqual([keyLabel('⌥j'), keyLabel('⌥J'), keyLabel('⌥ '), keyLabel('j')], ['⌥J', '⌥⇧J', '⌥Space', 'j']);
   assert.deepEqual([menuAccel('⌥j'), menuAccel('⌥J'), menuAccel('⌥!'), menuAccel('j')], ['Alt+J', 'Alt+Shift+J', 'Alt+Shift+1', 'J']);
+  const { readInboxKeys } = await import('../src/keys.ts');
+  assert.deepEqual(readInboxKeys(null), { next: '⌥j', prev: '⌥k', reply: '⌥r', done: '⌥e', resolve: '⌥x', commit: '⌥c', open: '⌥o' }); // the inbox's, its own
+  assert.equal(readInboxKeys('{"done":"e"}').done, 'e');
 });
 
 test('untested: code changed without a matching test change', () => {

@@ -29,16 +29,16 @@ On a PR's page each action is ⌥ and a key, so a letter touched by accident doe
 
 In any menu (the bell, the clock, your account, a pill's, ✳ Claude): `↓` / `↑`, `Home` / `End` move through it, `Esc` closes it and goes back to its button. Tooltips name each button's key, as you've set it.
 
-In the inbox (fixed keys):
+In the inbox (⌥ and a key too; change them in ⚙ Settings → Keyboard shortcuts → In the inbox):
 
 | Key | Action |
 |---|---|
-| `j` / `k` | Next / previous thread |
-| `r` | Reply (`⌘↵` sends, `Esc` leaves the box) |
-| `e` | Done: off your list until someone writes again |
-| `x` | Resolve |
-| `c` | Commit the suggested change (your PRs) |
-| `o` | Open the PR |
+| `⌥J` / `⌥K` | Next / previous thread |
+| `⌥R` | Reply (`⌘↵` sends, `Esc` leaves the box) |
+| `⌥E` | Done: off your list until someone writes again |
+| `⌥X` | Resolve |
+| `⌥C` | Commit the suggested change (your PRs) |
+| `⌥O` | Open the PR |
 
 ## Install notes
 

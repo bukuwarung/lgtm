@@ -8,7 +8,7 @@ import { AGENTS, AGENT_IDS, EFFORT_NAME, effortsOf, modelsOf, agentEffort, agent
 import { personKey, viewAs, ask, useJiraStatuses, notify as sendNotification, ghAccount, getGhAccounts, getSlackEmoji, type GhAccount, askNotifications, agentSkill, type SkillStatus, useSavedReplies, type SavedReply, availableUpdate, copyDiagnostics, forgetKept, diagnostics, selfUpdate, UPGRADE, fetchIntegrations, restoreBackup, saveBackup, findSlackPeople, isDesktop, peopleSeen, launchAtLogin, setLaunchAtLogin, getSlackPeople, saveSlackPeople, useBots, useStoredFlag, useStoredValue, agentMod, MOD_INSTALL, CODEX_MOD_INSTALL, copyText, SLACK_CHANNEL, checkSlackChannel, type ChannelCheck, type Integrations, type SlackMatch, type SlackPeople, glabAccounts, type GlabAccount, term, teamLabel, loginEnding } from './platform.ts';
 import { StatusSelect } from './merge.tsx';
 import { estimateLabel, STEPS, stepOrder, stepIcon, type StepKey } from './files.ts';
-import { ACTIONS, FIXED, keyLabel, keyOf, readBindings, RESERVED, useBindings, type Action } from './keys.ts';
+import { ACTIONS, FIXED, INBOX_ACTIONS, keyLabel, keyOf, readBindings, RESERVED, useBindings, useInboxKeys, type Action } from './keys.ts';
 import { DemoPair, LivePreview, liveArea } from './demos.tsx';
 import { SlackPreview } from './emojibox.tsx';
 import { highlightCode } from './highlight.ts';
@@ -1495,47 +1495,59 @@ function SavedReplies() {
   );
 }
 
-// The review page's shortcuts: click one, press the new key (Backspace: no key, Esc: keep it). A key another action
-// had moves here, and that action is left without one.
+// Keyboard shortcuts: the PR page's, then the inbox's. Click one, press the new key (Backspace: no key, Esc: keep
+// it). A key another action in the same table had moves here, and that action is left without one.
 function Shortcuts() {
   const [b, setKey, reset] = useBindings();
-  const [editing, setEditing] = useState<Action | null>(null);
+  const [ib, setInboxKey, resetInbox] = useInboxKeys();
   const [msg, setMsg] = useState('');
+  return (
+    <div class="set-group">
+      <h4>Keyboard shortcuts</h4>
+      <p class="note">Click a key to change it: press a key with ⌥, as the defaults are, or a key on its own (quicker, but a letter touched by accident then runs it).</p>
+      <KeyTable list={ACTIONS} b={b} setKey={setKey} say={setMsg} fixed={FIXED.filter(([k]) => k !== 'Esc')} />
+      <h5>In the inbox</h5>
+      <KeyTable list={INBOX_ACTIONS} b={ib} setKey={setInboxKey} say={setMsg} />
+      {msg && <p class="notice">{msg}</p>}
+      <button onClick={() => (reset(), resetInbox(), setMsg('Shortcuts back to the defaults.'))}>Reset to defaults</button>
+    </div>
+  );
+}
+function KeyTable<A extends string>({ list, b, setKey, say, fixed = [] }: { list: readonly (readonly [A, string, string])[]; b: Record<A, string>; setKey: (a: A, k: string) => void; say: (m: string) => void; fixed?: [string, string][] }) {
+  const [editing, setEditing] = useState<A | null>(null);
   useEffect(() => {
     if (!editing) return;
     const onKey = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
       if (e.key === 'Escape') return setEditing(null);
-      if (e.metaKey || e.ctrlKey) return setMsg('A key on its own or with ⌥ (Shift is fine): ⌘ and ⌃ shortcuts are fixed.');
-      if (RESERVED.has(e.key) && e.key !== 'Alt') return setMsg(`${e.key} is taken by the page. Pick another key.`);
+      if (e.metaKey || e.ctrlKey) return say('A key on its own or with ⌥ (Shift is fine): ⌘ and ⌃ shortcuts are fixed.');
+      if (RESERVED.has(e.key) && e.key !== 'Alt') return say(`${e.key} is taken by the page. Pick another key.`);
       if (e.key === 'Alt') return; // ⌥ alone: wait for its key
       const key = e.key === 'Backspace' && !e.altKey ? '' : keyOf(e);
-      const taken = ACTIONS.find(([a]) => a !== editing && key && b[a] === key);
+      const taken = list.find(([a]) => a !== editing && key && b[a] === key);
       setKey(editing, key);
-      setMsg(taken ? `“${taken[1]}” had ${keyLabel(key)}; it has no key now.` : '');
+      say(taken ? `“${taken[1]}” had ${keyLabel(key)}; it has no key now.` : '');
       setEditing(null);
     };
     addEventListener('keydown', onKey, true); // before the page's own shortcuts
     return () => removeEventListener('keydown', onKey, true);
   }, [editing, b]);
   return (
-    <div class="set-group">
-      <h4>Keyboard shortcuts</h4>
-      <p class="note">Click a key to change it: press a key with ⌥, as the defaults are, or a key on its own (quicker, but a letter touched by accident then runs it).</p>
+    <>
       <table class="set-keys">
         <tbody>
-          {ACTIONS.map(([a, d]) => (
+          {list.map(([a, d]) => (
             <tr key={a}>
               <td>
-                <button class={editing === a ? 'key-btn on' : 'key-btn'} title={`Change the key for: ${d}`} aria-label={`${keyLabel(b[a])}: change the key for ${d}`} onClick={() => (setMsg(''), setEditing(editing === a ? null : a))}>
+                <button class={editing === a ? 'key-btn on' : 'key-btn'} title={`Change the key for: ${d}`} aria-label={`${keyLabel(b[a])}: change the key for ${d}`} onClick={() => (say(''), setEditing(editing === a ? null : a))}>
                   {editing === a ? 'Press a key…' : <kbd>{keyLabel(b[a])}</kbd>}
                 </button>
               </td>
               <td>{d}</td>
             </tr>
           ))}
-          {FIXED.filter(([k]) => k !== 'Esc').map(([k, d]) => (
+          {fixed.map(([k, d]) => (
             <tr key={k}>
               <td><kbd>{k}</kbd></td>
               <td>{d}</td>
@@ -1544,9 +1556,7 @@ function Shortcuts() {
         </tbody>
       </table>
       {editing && <p class="note">Backspace for no key, Esc to keep it.</p>}
-      {msg && <p class="notice">{msg}</p>}
-      <button onClick={() => (reset(), setMsg('Shortcuts back to the defaults.'))}>Reset to defaults</button>
-    </div>
+    </>
   );
 }
 

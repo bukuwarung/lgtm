@@ -4,6 +4,7 @@ import { isLab, awaitsMe, commentOnPR, commitSuggestions, forgetThreadStatus, ge
 import { ago, markReplyDone, offerUndo, readBots, reportError, unmarkReplyDone, useStoredFlag, repoLabel, term, notices, dropNotices, putBackNotices, askNotifications, isDesktop, type Notice } from './platform.ts';
 import { Octicon } from './tags.tsx';
 import { syncLabTodo } from './gitlab.ts';
+import { hint, INBOX_ACTIONS, keyOf, readInboxKeys } from './keys.ts';
 import { Empty, Tg, Who, Time, ThreadCode, Lines } from './tags.tsx';
 import { highlightBlocks, languageFor } from './highlight.ts';
 
@@ -14,8 +15,8 @@ const T = term();
 // waiting in are asked for their threads), and in PRs merged lately that I opened or reviewed, where a reply after
 // the merge would go unseen. The last word in each, and a reply or a resolve right here; on my open PRs, a reviewer's
 // suggestion committed. Also a PR conversation comment that @-mentions me, if I haven't written there since (in my
-// PRs and those the list has as mentioning me). Keys: j/k move, r reply, e done, x resolve, c commit the suggestion,
-// o open the PR.
+// PRs and those the list has as mentioning me). Keys (keys.ts INBOX_ACTIONS, ⌥ by default): move, reply, done, resolve, commit the suggestion,
+// open the PR.
 const threadsAt = new Map<string, Promise<Thread[]>>(); // the inbox's PRs' threads, by PR and when it last changed
 type Item = Pick<QueueItem, 'id' | 'repo' | 'number' | 'title' | 'authored' | 'updatedAt'> & { mergedAt?: string; myState?: QueueItem['myState'] };
 type Waiting = { item: Item; threads: Thread[]; mention?: Comment };
@@ -81,14 +82,18 @@ export function Inbox({ items }: { items: QueueItem[] | null }) {
   // The keys press the current thread's own buttons, so they do what a click does (and nothing a disabled one won't).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || (e.target as Element).closest('input, textarea, select, [contenteditable]') || document.querySelector('.help, .panel, dialog[open]')) return;
+      if (e.metaKey || e.ctrlKey || (e.target as Element).closest('input, textarea, select, [contenteditable]') || document.querySelector('.help, .panel, dialog[open]')) return;
+      // Your keys (Settings → Keyboard shortcuts → In the inbox; ⌥ and a key unless you chose otherwise).
+      const keys = readInboxKeys(localStorage.getItem('inboxShortcuts'));
+      const k = keyOf(e);
+      const a = INBOX_ACTIONS.find(([x]) => keys[x] === k)?.[0];
       // From the page, not this render's state: a key pressed just after a thread goes acts on what's shown.
       const all = [...document.querySelectorAll<HTMLElement>('.inbox-thread')];
       const el = document.querySelector<HTMLElement>('.inbox-thread.cur');
-      const move = e.key === 'j' ? 1 : e.key === 'k' ? -1 : 0;
+      const move = a === 'next' ? 1 : a === 'prev' ? -1 : 0;
       if (move) setCur(Math.max(0, Math.min(all.length - 1, all.indexOf(el!) + move)));
-      else if (e.key === 'r') el?.querySelector('textarea')?.focus();
-      else if ('exco'.includes(e.key) && e.key.length === 1) el?.querySelector<HTMLElement>(`[data-k="${e.key}"]`)?.click();
+      else if (a === 'reply') el?.querySelector('textarea')?.focus();
+      else if (a === 'done' || a === 'resolve' || a === 'commit' || a === 'open') el?.querySelector<HTMLElement>(`[data-k="${a}"]`)?.click();
       else return;
       e.preventDefault();
     };
@@ -235,7 +240,7 @@ function InboxThread({ t, names, item, me, current, onPick, onDone }: { t: Threa
   return (
     <div class={current ? 'inbox-thread cur' : 'inbox-thread'} onPointerDown={onPick} onFocusIn={onPick}>
       <div class="inbox-where">
-        <a href={`#/${item.repo}/pull/${item.number}`} title={`${t.path}: open the ${T.PR}`} data-k="o">{where}</a>
+        <a href={`#/${item.repo}/pull/${item.number}`} title={`${t.path}: open the ${T.PR}`} data-k="open">{where}</a>
         {t.isOutdated && <Tg i="history" t="outdated" />}
         <small>
           {last?.author ? <Who login={last.author.login} src={last.author.avatarUrl} /> : 'someone'} · {last ? ago(last.createdAt) : ''}
@@ -263,15 +268,15 @@ function InboxThread({ t, names, item, me, current, onPick, onDone }: { t: Threa
         {/* Done: off the list without a reply or a resolve, until someone writes again (kept on this machine). */}
         <button
           disabled={!last}
-          data-k="e"
+          data-k="done"
           title={`Take it off your list without replying; it comes back if someone writes again. Nothing changes on ${T.site}.`}
           onClick={() => (markReplyDone(t.id, last!.databaseId), forgetThreadStatus(item.id), dispatchEvent(new Event('lgtm:list-refresh')), onDone('Marked done', () => (unmarkReplyDone(t.id), forgetThreadStatus(item.id), dispatchEvent(new Event('lgtm:list-refresh')))))}
         >
           Done
         </button>
-        {t.viewerCanResolve && <button data-k="x" onClick={() => act('resolve', () => resolveThread(t.id, true), () => resolveThread(t.id, false).catch((e) => reportError(`Couldn't unresolve it: ${e.message}`)))}>Resolve</button>}
+        {t.viewerCanResolve && <button data-k="resolve" onClick={() => act('resolve', () => resolveThread(t.id, true), () => resolveThread(t.id, false).catch((e) => reportError(`Couldn't unresolve it: ${e.message}`)))}>Resolve</button>}
         {sug && (
-          <button data-k="c" title={`Commit @${last!.author?.login}'s suggestion to the branch and resolve the thread (c)`} onClick={() => act('commit', commit)}>
+          <button data-k="commit" title={`Commit @${last!.author?.login}'s suggestion to the branch and resolve the thread${hint(readInboxKeys(localStorage.getItem('inboxShortcuts')).commit)}`} onClick={() => act('commit', commit)}>
             Commit suggestion
           </button>
         )}
@@ -302,7 +307,7 @@ function InboxMention({ c, item, current, onPick, onDone }: { c: Comment; item: 
     <div class={current ? 'inbox-thread cur' : 'inbox-thread'} onPointerDown={onPick} onFocusIn={onPick}>
       <div class="inbox-where">
         <a href={c.url} target="_blank" rel="noreferrer" title={`The comment on ${T.site}`}>mentioned you</a>
-        <a href={`#/${item.repo}/pull/${item.number}`} data-k="o" hidden />
+        <a href={`#/${item.repo}/pull/${item.number}`} data-k="open" hidden />
         <small>{c.author ? <Who login={c.author.login} src={c.author.avatarUrl} /> : 'someone'} · <Time at={c.createdAt} /></small>
       </div>
       <div class="md inbox-last" ref={(el) => void (el && highlightBlocks(el))} dangerouslySetInnerHTML={{ __html: c.bodyHTML }} />
@@ -314,7 +319,7 @@ function InboxMention({ c, item, current, onPick, onDone }: { c: Comment; item: 
         onKeyDown={(e) => (e.key === 'Escape' ? e.currentTarget.blur() : e.key === 'Enter' && (e.metaKey || e.ctrlKey) && (e.preventDefault(), send()))}
       />
       <div class="row">
-        <button data-k="e" title={todo ? 'Take it off your list without replying; its GitLab to-do is marked done too.' : `Take it off your list without replying. Nothing changes on ${T.site}.`} onClick={() => (markReplyDone(c.id!, c.databaseId), sync(true), forgetThreadStatus(item.id), dispatchEvent(new Event('lgtm:list-refresh')), onDone('Marked done', () => (unmarkReplyDone(c.id!), sync(false), forgetThreadStatus(item.id), dispatchEvent(new Event('lgtm:list-refresh')))))}>
+        <button data-k="done" title={todo ? 'Take it off your list without replying; its GitLab to-do is marked done too.' : `Take it off your list without replying. Nothing changes on ${T.site}.`} onClick={() => (markReplyDone(c.id!, c.databaseId), sync(true), forgetThreadStatus(item.id), dispatchEvent(new Event('lgtm:list-refresh')), onDone('Marked done', () => (unmarkReplyDone(c.id!), sync(false), forgetThreadStatus(item.id), dispatchEvent(new Event('lgtm:list-refresh')))))}>
           Done
         </button>
         <button class="primary" disabled={!text.trim()} title="Send (⌘↵)" onClick={send}>
