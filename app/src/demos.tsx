@@ -494,18 +494,19 @@ const face = (who: string) =>
   )}`;
 type Item = { g: string; title: string; who: string; repo: string; when: string; layer?: string; pills: [cls: string, content: ComponentChildren][] };
 const size = (a: number, d: number, f: number): [string, ComponentChildren] => ['p-size', <><b class="a">+{a}</b> <b class="d">−{d}</b> · {f} files</>];
+const rowSize = (a: number, d: number): [string, ComponentChildren] => ['p-size', <><b class="a">+{a}</b> <b class="d">−{d}</b></>]; // a list row's, on its second line
 const time = (t: string): [string, ComponentChildren] => ['p-time', <Tg i="⏱" n={t} />];
 const QUEUE: [g: string, label: string, items: Item[]][] = [
   ['needs', 'Needs your review', [
-    { g: 'needs', title: 'Retry failed payments with backoff', who: 'rina', repo: 'acme/shop#412', when: '20 minutes ago', pills: [['p-strong', <Tg i="again" t="re-review" />], time('~10 min'), size(84, 12, 4)] },
-    { g: 'needs', title: 'Cart: keep the promo code after login', layer: '2/3', who: 'budi', repo: 'acme/shop#409', when: '2 hours ago', pills: [['p-warn', <Tg i="unsent" n={2} t="unsent comments" />], ['p-warn', <Tg i="aging" t="waiting 3 days" />], time('~25 min'), size(156, 40, 7)] },
-    { g: 'needs', title: 'Move order history to the new API', who: 'sari', repo: 'acme/app#88', when: 'yesterday', pills: [['p-bad', <Tg i="ci" t="CI failing" />], ['p-bad', <Tg i="conflict" t="conflicts" />], time('~1 h'), size(610, 233, 18)] },
+    { g: 'needs', title: 'Retry failed payments with backoff', who: 'rina', repo: 'acme/shop#412', when: '20 min ago', pills: [['p-strong', <Tg i="again" t="re-review" />], time('~10 min'), rowSize(84, 12)] },
+    { g: 'needs', title: 'Cart: keep the promo code after login', layer: '2/3', who: 'budi', repo: 'acme/shop#409', when: '2 h ago', pills: [['p-warn', <Tg i="unsent" n={2} t="unsent comments" />], ['p-warn', <Tg i="aging" t="waiting 3 days" />], time('~25 min'), rowSize(156, 40)] },
+    { g: 'needs', title: 'Move order history to the new API', who: 'sari', repo: 'acme/app#88', when: '1 d ago', pills: [['p-bad', <Tg i="ci" t="CI failing" />], ['p-bad', <Tg i="conflict" t="conflicts" />], time('~1 h'), rowSize(610, 233)] },
   ]],
   ['changes', 'You requested changes', [
-    { g: 'changes', title: 'Add the refund screen', who: 'dewi', repo: 'acme/app#85', when: '3 days ago', pills: [['p-reply', <Tg i="reply" n={1} t="awaiting your reply" />], time('~30 min'), size(342, 8, 11)] },
+    { g: 'changes', title: 'Add the refund screen', who: 'dewi', repo: 'acme/app#85', when: '3 d ago', pills: [['p-reply', <Tg i="reply" n={1} t="awaiting your reply" />], time('~30 min'), rowSize(342, 8)] },
   ]],
   ['approved', 'You approved', [
-    { g: 'approved', title: 'Bump Kotlin to 2.1', who: 'eko', repo: 'acme/app#90', when: '5 hours ago', pills: [['p-warn', <Tg i="pushed" n={2} t="commits since your approval" />], ['p-ok', <Tg i="queue" n="#2" t="in merge queue" />], size(6, 6, 2)] },
+    { g: 'approved', title: 'Bump Kotlin to 2.1', who: 'eko', repo: 'acme/app#90', when: '5 h ago', pills: [['p-warn', <Tg i="pushed" n={2} t="commits since your approval" />], ['p-ok', <Tg i="queue" n="#2" t="in merge queue" />], rowSize(6, 6)] },
   ]],
 ];
 
@@ -695,18 +696,21 @@ export const SCENES: Record<string, { title: string; width: number; body: Compon
             <button role="tab" aria-selected="false">Browse</button>
           </div>
           {QUEUE.map(([g, label, items]) => (
-            <details open class={`pr-group g-${g}`}>
+            <details open class={`pr-group g-${g} g-solid`}>
               <summary>
                 <span class="gdot" /> {label} <span class="count">{items.length}</span>
               </summary>
               {items.map((i) => (
                 <a class={`pr-item g-${i.g}`}>
                   <span class="pr-title">{i.title}</span>
+                  {/* As the list draws them (main.tsx): who's face, the PR, how long since, its size; the pills below. */}
                   <span class="meta">
-                    <img class="pr-face" src={face(i.who)} alt="" /> {i.who} · {i.layer && <b class="layer">{i.layer} </b>}
-                    {i.repo} · <span class="idle">active {i.when}</span>
+                    <span class="m-who"><img class="pr-face" src={face(i.who)} alt={i.who} title={i.who} /></span>
+                    {i.layer && <b class="layer">{i.layer}&nbsp;</b>}<span class="m-repo">{i.repo}</span>
+                    <span class="m-sep"> · </span><span class="idle">{i.when}</span>
+                    {i.pills.filter(([cls]) => cls === 'p-size').map(([, t]) => <><span class="m-sep"> · </span><span class="m-size">{t}</span></>)}
                   </span>
-                  <span class="pills">{i.pills.map(([cls, t]) => <span class={`pill ${cls}`}>{t}</span>)}</span>
+                  <span class="pills">{i.pills.filter(([cls]) => cls !== 'p-size').map(([cls, t]) => <span class={`pill ${cls}`}>{t}</span>)}</span>
                 </a>
               ))}
             </details>
@@ -1282,12 +1286,12 @@ Object.assign(DEMOS, {
 const listItem = (title: string, who: string, repo: string, ps: [string, ComponentChildren][]) => (
   <a class="pr-item g-needs">
     <span class="pr-title">{title}</span>
-    <span class="meta"><img class="pr-face" src={face(who)} alt="" /> {who} · {repo}</span>
+    <span class="meta"><span class="m-who"><img class="pr-face" src={face(who)} alt={who} title={who} /></span><span class="m-repo">{repo}</span></span>
     <span class="pills">{ps.map(([cls, t]) => <span class={`pill ${cls}`}>{t}</span>)}</span>
   </a>
 );
 const agentGroup = (g: string, label: string, items: ComponentChildren[]) => (
-  <details open class={`pr-group g-${g}`}>
+  <details open class={`pr-group g-${g} g-solid`}>
     <summary><span class="gdot" /> {label} <span class="count">{items.length}</span></summary>
     {items}
   </details>

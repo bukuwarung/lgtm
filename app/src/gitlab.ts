@@ -739,6 +739,24 @@ export async function labJobLog(repo: string, job: number): Promise<string> {
     .trimEnd();
 }
 
+// When each approved MR was approved, or each with changes requested had them requested (Browse's filters): GitLab
+// keeps neither time on the MR, but its activity says so ("approved this merge request", "requested changes"). Twenty
+// MRs a query, asked only while a filter is on. By the item's id.
+export async function labStuckTimes(items: QueueItem[]): Promise<Map<string, { approvedAt?: string; changesAt?: string }>> {
+  const out = new Map<string, { approvedAt?: string; changesAt?: string }>();
+  for (const [host, list] of Map.groupBy(items, (i) => split(i.repo).host))
+    for (let k = 0; k < list.length; k += 20) {
+      const part = list.slice(k, k + 20);
+      const d: any = await gql(host, `query{${part.map((i, j) => `m${j}:project(fullPath:${JSON.stringify(split(i.repo).path)}){mergeRequest(iid:"${i.number}"){notes(filter:ONLY_ACTIVITY,last:100){nodes{body createdAt}}}}`).join(' ')}}`).catch(() => ({}));
+      part.forEach((i, j) => {
+        const notes: { body: string; createdAt: string }[] = d[`m${j}`]?.mergeRequest?.notes?.nodes ?? [];
+        const last = (re: RegExp) => notes.filter((x) => re.test(x.body)).map((x) => x.createdAt).sort().at(-1);
+        out.set(i.id, { approvedAt: last(/^approved this merge request/), changesAt: last(/^requested changes/) });
+      });
+    }
+  return out;
+}
+
 // --- status and merging ---
 
 const decision = (m: any): QueueItem['reviewDecision'] =>

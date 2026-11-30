@@ -8,7 +8,7 @@ import '@fontsource-variable/jetbrains-mono';
 import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { type AgentRun, agentBusy, agentLimit, agentReviewOn, agentRunOf, retryAgent, reviewWithAgents } from './agentreview.ts';
-import { labMe, syncSavedReplies } from './gitlab.ts';
+import { labMe, labStuckTimes, syncSavedReplies } from './gitlab.ts';
 import { labelRank, priorityRank, freshMedia, isOffline, offlineWhere, pingGitHub, closedPRs, forgetAllThreadStatus, getMentionStatus, getStaleBranches, deleteBranch, type StaleBranch, readyToMerge, stuck, neverRan, requiredChecks, getNeverRan, getThreads, getConversation, jobLog, setPractice, disableAutoMerge, getChecks, slackRecipients, getMergeState, markReady, mergePR, requestReview, getEstimates, rerunFailedJobs, runOf, updateBranch, renderGfm, getReviewQueue, getOwnedDrafts, getTeamPRs, getAskedPRs, getTeams, getThreadStatus, getViewer, getGitHubViewer, site, isLab, loadPR, queueNews, withAnswered, type Answered, type ReviewEvent, loadToken, type LoadedPR, type QueueItem, prWebUrl, parsePrUrl, gistId, numRef, revertsOfMine, slackAskedPRs, searchRepos, getMyTeams, myActiveRepos, browseOrgs, orgMembers, takeReview, getPushedBranches, pushedNow, prTemplate, createPR, cardFor, type Pushed } from './github.ts';
 import { Editor } from './editor.tsx';
 import { NoticeText, Review, swapReviewer } from './review.tsx';
@@ -875,7 +875,7 @@ function App() {
     else if (id === 'refresh') refresh();
     else if (id === 'recent') dispatchEvent(new Event('lgtm:recent-menu'));
     else if (id === 'inbox') location.hash = '/inbox';
-    else if (id === 'approved-only') dispatchEvent(new Event('lgtm:approved-only'));
+    else if (id === 'approved-only' || id === 'changes-only') dispatchEvent(new CustomEvent('lgtm:stuck-filter', { detail: id === 'approved-only' ? 'approved' : 'changes' }));
     else if (id === 'shortcuts') shortcuts();
     // A review action from the menu bar: its key, pressed for you (the page's own handling, whatever has focus).
     else if (id.startsWith('key:')) {
@@ -1482,7 +1482,8 @@ const ListGroup = ({ k, initial, class: cls, children }: { k: string; initial: b
 // A sidebar section: its groups in priority order, which group a PR falls in, and (if not the group's) its colour.
 // people: groups are people (the Team tab), shown with their picture and starting folded.
 // asked: (Team tab) how many PRs ask a member for a review; listed in its own tab under their name.
-type Kind = { name: string; groups: [string, string][]; groupOf: (i: QueueItem) => string; colorOf?: (i: QueueItem) => string; order?: (a: QueueItem, b: QueueItem) => number; hideEmpty?: boolean; approvedAge?: boolean; note?: (g: string) => string; people?: boolean; asked?: (g: string) => number };
+type Stuck = 'approved' | 'changes'; // Browse's filters: approved and not merged, or changes requested and no commits since
+type Kind = { name: string; groups: [string, string][]; groupOf: (i: QueueItem) => string; colorOf?: (i: QueueItem) => string; order?: (a: QueueItem, b: QueueItem) => number; hideEmpty?: boolean; stuckAge?: Stuck; note?: (g: string) => string; people?: boolean; asked?: (g: string) => number };
 const REVIEWING: Kind = { name: 'Reviewing', groups: GROUPS, groupOf };
 // My own PRs (and ones assigned to me), by where they stand.
 const MINE: Kind = {
@@ -2184,16 +2185,27 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
   }, [items]);
   const shown = items?.filter((i) => (i.mine || showDrafts || !i.isDraft || isCurrent(i)) && (showDismissed || !isDismissed(i) || isCurrent(i)));
   const teamDrafts = teamData?.items.filter((i) => i.isDraft && !isCurrent(i)).length ?? 0;
-  // Browse's "Approved, not merged": what's approved and still open, the longest-approved first (stuck on its author or
-  // whoever's assigned to merge it). View → Approved, Not Merged (⇧⌘A) too.
-  const [approvedOnly, setApprovedOnly] = useState(false);
+  // Browse's filters for what's stuck on its author (or whoever's assigned): approved and not merged, or changes
+  // requested and no commits since; the longest-waiting first. View → Approved, Not Merged (⇧⌘A) and Changes Requested,
+  // Not Updated (⇧⌘C) too.
+  const [stuckOn, setStuckOn] = useState<Stuck | null>(null);
+  const flipStuck = (s: Stuck) => setStuckOn((v) => (v === s ? null : s));
   useEffect(() => {
-    const flip = () => (setTab('team'), setApprovedOnly((v) => !v));
-    addEventListener('lgtm:approved-only', flip);
-    return () => removeEventListener('lgtm:approved-only', flip);
+    const flip = (e: Event) => (setTab('team'), flipStuck((e as CustomEvent<Stuck>).detail));
+    addEventListener('lgtm:stuck-filter', flip);
+    return () => removeEventListener('lgtm:stuck-filter', flip);
   }, []);
-  const teamItems = teamData?.items.filter((i) => (approvedOnly ? i.reviewDecision === 'APPROVED' && !i.isDraft : showDrafts || !i.isDraft || isCurrent(i))) ?? [];
-  const approvedKind = (k: Kind): Kind => (approvedOnly ? { ...k, order: (a, b) => (a.approvedAt ?? '').localeCompare(b.approvedAt ?? ''), hideEmpty: true, approvedAge: true } : k);
+  const stuckSince = (i: QueueItem) => (stuckOn === 'approved' ? i.approvedAt : i.changesAt) ?? '';
+  const isStuck = (i: QueueItem) =>
+    !i.isDraft && (stuckOn === 'approved' ? i.reviewDecision === 'APPROVED' : i.reviewDecision === 'CHANGES_REQUESTED' && !!i.changesAt && !(i.lastCommitAt > i.changesAt));
+  // GitLab's MRs: when they were approved or had changes requested, read from their activity once a filter wants it.
+  const [labTimes, setLabTimes] = useState(new Map<string, { approvedAt?: string; changesAt?: string }>());
+  useEffect(() => {
+    const need = stuckOn ? (teamData?.items ?? []).filter((i) => isLab(i.repo) && !i.isDraft && ['APPROVED', 'CHANGES_REQUESTED'].includes(i.reviewDecision ?? '') && !labTimes.has(i.id)) : [];
+    if (need.length) void labStuckTimes(need).then((m) => setLabTimes((t) => new Map([...t, ...m])), () => {});
+  }, [stuckOn, teamData]);
+  const teamItems = (teamData?.items ?? []).map((i) => (labTimes.has(i.id) ? { ...i, ...labTimes.get(i.id) } : i)).filter((i) => (stuckOn ? isStuck(i) : showDrafts || !i.isDraft || isCurrent(i)));
+  const stuckKind = (k: Kind): Kind => (stuckOn ? { ...k, order: (a, b) => stuckSince(a).localeCompare(stuckSince(b)), hideEmpty: true, stuckAge: stuckOn } : k);
   // Slack statuses (slackmsg.ts isAway) of the reviewers my PRs wait on, and of the team's members on its tab.
   // A GitLab MR's reviewers by their Slack-people key (login@host): see who().
   const presence = usePresence([...(items ?? []).filter((i) => i.authored).flatMap((i) => i.pendingReviewers.map((r) => personKey(i.repo, r))), ...(tab === 'team' ? (teamData?.members ?? []).map((m) => (isLab(teamData!.team) ? `${m}@${viewAs()}` : m)) : [])]);
@@ -2310,11 +2322,12 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
         {i.isDraft && kind === MINE && <QuickPill icon="draft" tone="" idle="draft" action="Ready for review" busy="marking…" done="ready for review" title="A draft: Ready for review lets its reviewers know" run={() => markReady(i.id).then(() => void ticketsToReview(jiraKeys(i.title, i.head)))} />}
         {kind.colorOf && !i.isDraft && (
           <span class={'pill ' + { APPROVED: 'p-ok', CHANGES_REQUESTED: 'p-bad', REVIEW_REQUIRED: '' }[i.reviewDecision ?? 'REVIEW_REQUIRED']}>
-            <Tg i={DECISION[i.reviewDecision ?? 'REVIEW_REQUIRED'][0]} t={i.reviewDecision === 'APPROVED' && i.approvedAt ? `approved ${rowAge(Date.now() - Date.parse(i.approvedAt))} ago` : DECISION[i.reviewDecision ?? 'REVIEW_REQUIRED'][1]} />
+            <Tg i={DECISION[i.reviewDecision ?? 'REVIEW_REQUIRED'][0]} t={i.reviewDecision === 'APPROVED' && i.approvedAt ? `approved ${rowAge(Date.now() - Date.parse(i.approvedAt))} ago` : kind.stuckAge === 'changes' && i.changesAt ? `changes requested ${rowAge(Date.now() - Date.parse(i.changesAt))} ago, no commits since` : DECISION[i.reviewDecision ?? 'REVIEW_REQUIRED'][1]} />
           </span>
         )}
         {/* Browse's Approved, not merged, grouped by status: how long it's been approved (by person, the verdict pill says it) */}
-        {kind.approvedAge && !kind.colorOf && i.approvedAt && <span class="pill p-ok" title={`Approved ${exactTime(i.approvedAt)} (its latest approval)`}><Tg i="approved" t={`approved ${rowAge(Date.now() - Date.parse(i.approvedAt))} ago`} /></span>}
+        {kind.stuckAge === 'approved' && !kind.colorOf && i.approvedAt && <span class="pill p-ok" title={`Approved ${exactTime(i.approvedAt)} (its latest approval)`}><Tg i="approved" t={`approved ${rowAge(Date.now() - Date.parse(i.approvedAt))} ago`} /></span>}
+        {kind.stuckAge === 'changes' && !kind.colorOf && i.changesAt && <span class="pill p-bad" title={`Changes requested ${exactTime(i.changesAt)}; its latest commit is from ${exactTime(i.lastCommitAt)}`}><Tg i="changes" t={`changes requested ${rowAge(Date.now() - Date.parse(i.changesAt))} ago, no commits since`} /></span>}
         {/* Approved, but under To fix (failing checks, conflicts…): the approval still said */}
         {kind === MINE && !i.isDraft && i.reviewDecision === 'APPROVED' && toFix(i).length > 0 && <span class="pill p-ok"><Tg i="approved" t="approved" /></span>}
         {kind === MINE && !i.isDraft && ownsReview(i) && !reviewDue(i) && i.myState !== 'APPROVED' && <span class="pill" title={`You ${i.myState === 'CHANGES_REQUESTED' ? 'asked for changes' : 'commented'}: back for your review once ${shownName(i.author)} pushes`}><Tg i="aging" t={`waiting on ${shownName(i.author)}`} /></span>}
@@ -2453,7 +2466,7 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
         <button class="drafts-toggle" onClick={toggleDrafts}>
           {showDrafts ? `Hide ${c} draft ${T.PR}${c > 1 ? 's' : ''}` : `${c} draft ${T.PR}${c > 1 ? 's' : ''} hidden · show`}
         </button>
-      ))(tab === 'team' ? (approvedOnly ? 0 : teamDrafts) : draftCount)}
+      ))(tab === 'team' ? (stuckOn ? 0 : teamDrafts) : draftCount)}
       {(tab === 'reviewing' || tab === 'mine') && dismissedCount > 0 && (
         <button class="drafts-toggle" onClick={() => setShowDismissed(!showDismissed)} title="Dismissed with their ×: each comes back by itself once something new happens on it">
           {showDismissed ? `Hide ${dismissedCount} dismissed` : `${dismissedCount} dismissed · show`}
@@ -2477,9 +2490,14 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
                   </Select>
                 )}
                 {!!shownGroup && (
-                  <button class={`chip-toggle${approvedOnly ? ' on' : ''}`} aria-pressed={approvedOnly} title={`Only what's approved and not merged, the longest-approved first: ${T.PRs} waiting on their author or assignee (⇧⌘A)`} onClick={() => setApprovedOnly((v) => !v)}>
-                    <Octicon name="check" /> Approved, not merged
-                  </button>
+                  <>
+                    <button class={`chip-toggle${stuckOn === 'approved' ? ' on' : ''}`} aria-pressed={stuckOn === 'approved'} title={`Only what's approved and not merged, the longest-approved first: ${T.PRs} waiting on their author or assignee (⇧⌘A)`} onClick={() => flipStuck('approved')}>
+                      <Octicon name="check" /> Approved, not merged
+                    </button>
+                    <button class={`chip-toggle c-changes${stuckOn === 'changes' ? ' on' : ''}`} aria-pressed={stuckOn === 'changes'} title={`Only what has changes requested and no commits since, the longest-waiting first: ${T.PRs} waiting on their author (⇧⌘C)`} onClick={() => flipStuck('changes')}>
+                      <Octicon name="file-diff" /> Changes requested, not updated
+                    </button>
+                  </>
                 )}
                 {!shownGroup.startsWith('repo:') && !shownGroup.startsWith('user:') && (
                   <Select value={teamSort} onChange={(e) => setTeamSort(e.currentTarget.value)} aria-label="Order members by">
@@ -2491,7 +2509,7 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
               </div>
               {teamErr && <p class="error">{teamErr}</p>}
               {!!shownGroup && teamData?.team !== view && !teamErr && <ListSkeleton rows={4} />}
-              {teamData?.team === view && section(approvedKind(shownGroup.startsWith('repo:') ? (repoGroupBy === 'author' ? repoByAuthor(teamItems) : REPO) : shownGroup.startsWith('user:') ? personKind(shownGroup.slice(5)) : teamKind(teamData.members, teamData.load, teamData.items, teamSort as TeamSort)), teamItems)}
+              {teamData?.team === view && section(stuckKind(shownGroup.startsWith('repo:') ? (repoGroupBy === 'author' ? repoByAuthor(teamItems) : REPO) : shownGroup.startsWith('user:') ? personKind(shownGroup.slice(5)) : teamKind(teamData.members, teamData.load, teamData.items, teamSort as TeamSort)), teamItems)}
             </>
           )}
         </>

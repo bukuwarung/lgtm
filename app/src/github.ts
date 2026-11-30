@@ -64,6 +64,7 @@ export type ReviewEvent = 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES';
 export type ReviewState = 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED' | 'PENDING';
 export type QueueItem = {
   approvedAt?: string; // approved: when its latest approval came (GitHub; what Browse's "Approved, not merged" sorts by)
+  changesAt?: string; // changes requested: when the latest request came (GitHub; Browse's "Changes requested, not updated")
   id: string;
   number: number;
   title: string;
@@ -494,6 +495,7 @@ function ownsPath(pattern: string, path: string) {
 // A bot's picture is its app's (avatars…/in/<id>), not one by its name, which GitHub answers with a generic one.
 const toItem = (p: any): QueueItem => (p.author?.__typename === 'Bot' && p.author.avatarUrl && knowFace(p.author.login, p.author.avatarUrl), {
   approvedAt: p.reviewDecision === 'APPROVED' ? (p.latestOpinionatedReviews?.nodes ?? []).filter((r: any) => r.state === 'APPROVED').map((r: any) => r.submittedAt as string).sort().at(-1) : undefined,
+  changesAt: p.reviewDecision === 'CHANGES_REQUESTED' ? (p.latestOpinionatedReviews?.nodes ?? []).filter((r: any) => r.state === 'CHANGES_REQUESTED').map((r: any) => r.submittedAt as string).sort().at(-1) : undefined,
       id: p.id,
       number: p.number,
       title: p.title,
