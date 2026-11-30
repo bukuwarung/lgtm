@@ -1508,12 +1508,17 @@ const byVerdict = (i: QueueItem) =>
 // A team's open PRs, one group per member, coloured by where each PR stands (as in "Your PRs").
 // Each member's label also says how many reviews they're asked for, to help pick a reviewer who isn't swamped.
 // Ordered by whose PR has waited longest for review (ready, not yet approved), by who's least busy, or by name.
-type TeamSort = 'waiting' | 'free' | 'name';
+type TeamSort = 'waiting' | 'free' | 'name' | 'stuck';
 const teamKind = (members: string[], load: Record<string, number>, items: QueueItem[], sort: TeamSort): Kind => {
   const waiting: Record<string, string> = {};
   for (const i of items) if (!i.isDraft && i.reviewDecision !== 'APPROVED' && (!waiting[i.author] || i.waitingSince < waiting[i.author])) waiting[i.author] = i.waitingSince;
+  // Most stuck: their PRs approved and not merged, or with changes requested and no commits since (Browse's filters).
+  const stuck: Record<string, number> = {};
+  for (const i of items)
+    if (!i.isDraft && (i.reviewDecision === 'APPROVED' || (i.reviewDecision === 'CHANGES_REQUESTED' && !!i.changesAt && !(i.lastCommitAt > i.changesAt)))) stuck[i.author] = (stuck[i.author] ?? 0) + 1;
   const order = members.toSorted(
-    sort === 'waiting' ? (a, b) => (waiting[a] ?? '~').localeCompare(waiting[b] ?? '~') || a.localeCompare(b)
+    sort === 'stuck' ? (a, b) => (stuck[b] ?? 0) - (stuck[a] ?? 0) || (waiting[a] ?? '~').localeCompare(waiting[b] ?? '~') || a.localeCompare(b)
+    : sort === 'waiting' ? (a, b) => (waiting[a] ?? '~').localeCompare(waiting[b] ?? '~') || a.localeCompare(b)
     : sort === 'free' ? (a, b) => (load[a] ?? 0) - (load[b] ?? 0) || a.localeCompare(b)
     : (a, b) => a.localeCompare(b),
   );
@@ -2477,7 +2482,7 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
         <button class="drafts-toggle" onClick={toggleDrafts}>
           {showDrafts ? `Hide ${c} draft ${T.PR}${c > 1 ? 's' : ''}` : `${c} draft ${T.PR}${c > 1 ? 's' : ''} hidden · show`}
         </button>
-      ))(tab === 'team' ? (stuckOn ? 0 : teamDrafts) : draftCount)}
+      ))(tab === 'team' ? 0 : draftCount)}
       {(tab === 'reviewing' || tab === 'mine') && dismissedCount > 0 && (
         <button class="drafts-toggle" onClick={() => setShowDismissed(!showDismissed)} title="Dismissed with their ×: each comes back by itself once something new happens on it">
           {showDismissed ? `Hide ${dismissedCount} dismissed` : `${dismissedCount} dismissed · show`}
@@ -2501,16 +2506,23 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
                   </Select>
                 )}
                 {!!shownGroup && (
-                  <Select value={stuckOn ?? 'all'} onChange={(e) => setStuckOn(e.currentTarget.value === 'all' ? null : (e.currentTarget.value as Stuck))} aria-label={`Which ${T.PRs} to show`}
+                  <Select value={stuckOn ?? 'all'} onChange={(e) => (e.currentTarget.value === 'drafts' ? toggleDrafts() : setStuckOn(e.currentTarget.value === 'all' ? null : (e.currentTarget.value as Stuck)))} aria-label={`Which ${T.PRs} to show`}
                     title={`Approved, not merged (⇧⌘A) and Changes requested, not updated (⇧⌘C): what waits on its author or assignee, the longest-waiting first`}>
-                    <option value="all">All open</option>
+                    <option value="all">{showDrafts && teamDrafts > 0 ? 'All + drafts' : 'All open'}</option>
                     <option value="approved">Approved, not merged</option>
                     <option value="changes">Changes requested, not updated</option>
+                    {teamDrafts > 0 && (
+                      <optgroup label="Drafts">
+                        {/* a switch, not a choice: picking it shows or hides them, the choice above staying */}
+                        <option value="drafts" disabled={!!stuckOn}>{showDrafts ? '✓ ' : ''}Include {teamDrafts} draft{teamDrafts > 1 ? 's' : ''}</option>
+                      </optgroup>
+                    )}
                   </Select>
                 )}
                 {!shownGroup.startsWith('repo:') && !shownGroup.startsWith('user:') && (
                   <Select value={teamSort} onChange={(e) => setTeamSort(e.currentTarget.value)} aria-label="Order members by">
                     <option value="waiting">Waiting longest</option>
+                    <option value="stuck">Most stuck</option>
                     <option value="free">Least busy</option>
                     <option value="name">Name</option>
                   </Select>
