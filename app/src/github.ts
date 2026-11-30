@@ -654,8 +654,14 @@ export const myActiveRepos = (): Promise<string[]> =>
 // The orgs Browse looks in: the GitHub repos' lgtm has seen.
 export const browseOrgs = () => [...new Set(knownRepos().map((r) => r.split('/')[0]).filter((o) => !o.includes('.')))];
 // An org's members (Browse's people search past the ones lgtm has seen), kept a day.
+// A person's repos put them among the orgs too (browseOrgs: every owner), and a person has no members: GitHub's 404 is
+// nobody, not an error to log. Asked first on its own (kept a day, so once a day per owner).
 export const orgMembers = (org: string): Promise<string[]> =>
-  kept(`orgMembers:${org}`, async () => (await paginate<{ login: string }>(`/orgs/${encodeURIComponent(org)}/members?per_page=100`)).map((m) => m.login).sort());
+  kept(`orgMembers:${org}`, async () => {
+    const path = `/orgs/${encodeURIComponent(org)}/members?per_page=100`;
+    if ((await gh(path)).status === 404) return [];
+    return (await paginate<{ login: string }>(path)).map((m) => m.login).sort();
+  });
 
 // Repos whose name has `q`, in these orgs (the switcher's search, past the repos lgtm has seen): up to 10. GitLab: its
 // projects you're a member of.
