@@ -335,6 +335,10 @@ body.resizing { cursor: col-resize; user-select: none; }
 .member-tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
 .layer { color: var(--fg); font-weight: 600; }
 .pr-item.cur { background: var(--soft); outline: 1px solid var(--border); }
+/* In the PR list: rows edge to edge, their colour bar on the panel's edge (out through its 8px padding), the text where it was;
+   the open one marked by lines above and below, an outline being cut by the panel's edges. */
+.prs .pr-item { margin-inline: -8px; padding-inline: 13px; border-radius: 0; }
+.prs .pr-item.cur { outline: none; box-shadow: inset 0 1px 0 var(--border), inset 0 -1px 0 var(--border); }
 .pr-title { font-size: calc(13px * var(--ts)); line-height: 1.35; font-weight: 500; } /* the row's title above its grey author line and pills */
 .pr-item .meta { font-size: calc(11px * var(--ts)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pills:empty { display: none; }
