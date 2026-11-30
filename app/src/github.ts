@@ -581,15 +581,18 @@ export async function getTeamPRs(team: string): Promise<{ members: string[]; ite
   if (!chunks.length) return { members, items: [], load: {} };
   const vars: Record<string, string> = {
     ...Object.fromEntries(chunks.map((c, k) => [`q${k}`, `is:open is:pr archived:false org:${org} ${c.map((m) => 'author:' + m).join(' ')}`])),
+    // A bot's PR is its assignee's (as the list shows it): the ones assigned to members too, bots' kept below.
+    ...Object.fromEntries(chunks.map((c, k) => [`a${k}`, `is:open is:pr archived:false org:${org} ${c.map((m) => 'assignee:' + m).join(' ')}`])),
     ...Object.fromEntries(members.map((m, k) => [`r${k}`, `is:open is:pr -is:draft archived:false org:${org} user-review-requested:${m}`])), // a draft isn't up for review yet
   };
   const IDS = 'pageInfo{hasNextPage endCursor} nodes{...on PullRequest{id}}';
   const d = await graphql(
-    `query TeamPRs(${Object.keys(vars).map((v) => `$${v}:String!`).join(',')}){${chunks.map((_, k) => `s${k}:search(query:$q${k},type:ISSUE,first:100){${IDS}}`).join(' ')}
+    `query TeamPRs(${Object.keys(vars).map((v) => `$${v}:String!`).join(',')}){${chunks.map((_, k) => `s${k}:search(query:$q${k},type:ISSUE,first:100){${IDS}} t${k}:search(query:$a${k},type:ISSUE,first:100){${IDS}}`).join(' ')}
     ${members.map((_, k) => `r${k}:search(query:$r${k},type:ISSUE,first:0){issueCount}`).join(' ')}}`,
     vars,
   );
   const ids: string[] = chunks.flatMap((_, k) => d[`s${k}`].nodes.map((n: any) => n.id));
+  const assigned: string[] = chunks.flatMap((_, k) => d[`t${k}`].nodes.map((n: any) => n.id)); // ponytail: the first 100 a chunk
   await Promise.all(
     chunks.map(async (_, k) => {
       for (let p = d[`s${k}`].pageInfo; p.hasNextPage; ) {
@@ -599,7 +602,8 @@ export async function getTeamPRs(team: string): Promise<{ members: string[]; ite
       }
     }),
   );
-  const items = (await readPRs(ids, 'TeamPRs')).map(toItem);
+  const mine = new Set(ids), crew = new Set(members);
+  const items = (await readPRs([...ids, ...assigned.filter((id) => !mine.has(id))], 'TeamPRs')).map(toItem).filter((i) => crew.has(i.author) || crew.has(i.face));
   const load = Object.fromEntries(members.map((m, k) => [m, d[`r${k}`].issueCount as number]));
   return { members, items: items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), load };
 }

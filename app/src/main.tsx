@@ -1511,11 +1511,11 @@ const byVerdict = (i: QueueItem) =>
 type TeamSort = 'waiting' | 'free' | 'name' | 'stuck';
 const teamKind = (members: string[], load: Record<string, number>, items: QueueItem[], sort: TeamSort): Kind => {
   const waiting: Record<string, string> = {};
-  for (const i of items) if (!i.isDraft && i.reviewDecision !== 'APPROVED' && (!waiting[i.author] || i.waitingSince < waiting[i.author])) waiting[i.author] = i.waitingSince;
+  for (const i of items) if (!i.isDraft && i.reviewDecision !== 'APPROVED' && (!waiting[i.face] || i.waitingSince < waiting[i.face])) waiting[i.face] = i.waitingSince;
   // Most stuck: their PRs approved and not merged, or with changes requested and no commits since (Browse's filters).
   const stuck: Record<string, number> = {};
   for (const i of items)
-    if (!i.isDraft && (i.reviewDecision === 'APPROVED' || (i.reviewDecision === 'CHANGES_REQUESTED' && !!i.changesAt && !(i.lastCommitAt > i.changesAt)))) stuck[i.author] = (stuck[i.author] ?? 0) + 1;
+    if (!i.isDraft && (i.reviewDecision === 'APPROVED' || (i.reviewDecision === 'CHANGES_REQUESTED' && !!i.changesAt && !(i.lastCommitAt > i.changesAt)))) stuck[i.face] = (stuck[i.face] ?? 0) + 1;
   const order = members.toSorted(
     sort === 'stuck' ? (a, b) => (stuck[b] ?? 0) - (stuck[a] ?? 0) || (waiting[a] ?? '~').localeCompare(waiting[b] ?? '~') || a.localeCompare(b)
     : sort === 'waiting' ? (a, b) => (waiting[a] ?? '~').localeCompare(waiting[b] ?? '~') || a.localeCompare(b)
@@ -1525,7 +1525,7 @@ const teamKind = (members: string[], load: Record<string, number>, items: QueueI
   return {
     name: `${T.Team}`,
     groups: order.map((m) => [m, shownName(m)]),
-    groupOf: (i) => i.author,
+    groupOf: (i) => i.face, // a bot's PR under its assignee, as its row shows it
     colorOf: byVerdict,
     note: (m) =>
       [load[m] && `${load[m]} review${load[m] > 1 ? 's' : ''} requested`, waiting[m] && `a ${T.PR} waiting ${since(waiting[m])}`].filter(Boolean).join(' · '),
