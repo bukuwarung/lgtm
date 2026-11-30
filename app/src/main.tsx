@@ -710,6 +710,17 @@ function App() {
     setFlash(notice && { route: to, ...notice });
     location.hash = to.slice(1);
   };
+  // The PRs that need my review and are new or changed since their saved copy, loaded ahead once the list has them (one
+  // at a time, the first few), so opening one is instant, as resting on its row does. ponytail: five a refresh; more
+  // waits for the next.
+  const loadAhead = async (items: QueueItem[]) => {
+    for (const i of needs(items, [], false).slice(0, 5)) {
+      const key = `${i.repo}#${i.number}`;
+      if (loadingAhead.has(key) || (r?.repo === i.repo && r.n === i.number) || (await prCache.get<LoadedPR>(key))?.v.pr.updated_at === i.updatedAt) continue;
+      loadingAhead.add(key);
+      await loadPR(i.repo, i.number).then((d) => prCache.set(key, d), () => {}).finally(() => loadingAhead.delete(key));
+    }
+  };
   // Leaving one in review mode: reviewed (done) or skipped, then the next.
   const moveOn = (from: { repo: string; n: number }, how: 'done' | 'skipped', notice: { text: string; ok: boolean } | null = null) => {
     if (!rm) return goNext(from, notice);
@@ -1033,7 +1044,7 @@ function App() {
       )}
       <div class={showPRs && !rm && !narrowPRs ? 'shell' : 'shell no-prs'} key={accountKey}>{/* another account: everything again, as it */}
         {/* Hidden, not unmounted: reopening shows the list as it was, without loading it again. */}
-        <PRList hidden={(narrowPRs ? !prsOver : !showPRs) || !!rm} over={narrowPRs && prsOver} onReview={startReview} current={r} version={queueVersion} answeredTick={answeredTick} onItems={(items) => (reviewWithAgents(items.filter((i) => i.reviewing && (i.requested || backToMe(i)) && !i.isDraft && !i.authored)), (queue.current = items), setQueueItems(items), setRefreshing(false), void moveMerged(items))} />
+        <PRList hidden={(narrowPRs ? !prsOver : !showPRs) || !!rm} over={narrowPRs && prsOver} onReview={startReview} current={r} version={queueVersion} answeredTick={answeredTick} onItems={(items) => (void loadAhead(items), reviewWithAgents(items.filter((i) => i.reviewing && (i.requested || backToMe(i)) && !i.isDraft && !i.authored)), (queue.current = items), setQueueItems(items), setRefreshing(false), void moveMerged(items))} />
         {r ? (
           <Review
             key={route}

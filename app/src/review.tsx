@@ -268,7 +268,8 @@ function AskReviewer({ pr, repo, n, skip, slackOk, onAsked, findings = [], files
     return ` · until ${d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}`;
   };
   const askThem = async (login: string) => {
-    mark(login, 'asking');
+    mark(login, 'asked'); // among the reviewers at once (askedNow); taken out again if GitHub says no
+    askedNow(login, true);
     setErr('');
     try {
       if (draft.current) {
@@ -280,9 +281,9 @@ function AskReviewer({ pr, repo, n, skip, slackOk, onAsked, findings = [], files
       void ticketsToReview(jiraKeys(pr.title, pr.head.ref));
     } catch (e: any) {
       mark(login);
+      askedNow(login, false);
       return setErr(`Couldn't ask @${login} on ${site(repo)}: ${e.message}`);
     }
-    mark(login, 'asked');
     onAsked(`Asked @${login} for a review.`, true, login); // the index lists them at once, then the PR reloads
     // A wrong row clicked: Undo takes the request back, and the Slack message with it.
     const undo = (sent?: SlackSent | null) =>
@@ -291,6 +292,7 @@ function AskReviewer({ pr, repo, n, skip, slackOk, onAsked, findings = [], files
           await unrequestReview(repo, n, login);
           const r: { ok: boolean; error?: string; edited?: boolean; followedUp?: boolean } = sent ? await slackDelete(`${repo}#${n}`, login, sent).catch((e: Error) => ({ ok: false, error: e.message })) : { ok: true };
           mark(login);
+          askedNow(login, false);
           onAsked(`Took back the review request for @${login}${slackGone(r, !!sent)}`, r.ok);
           dispatchEvent(new Event('lgtm:refresh'));
         } catch (e: any) {
@@ -806,7 +808,10 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   const [data, setData] = useState<{ pr: PR; headRepo: string; files: File[]; rules: ReturnType<typeof parseGeneratedRules> } | null>(null);
   // The title and description as just edited (EditDescription), shown before GitHub has them; or put back.
   useEffect(() => {
-    const patch = (e: Event) => setData((d) => d && { ...d, pr: { ...d.pr, ...(e as CustomEvent<Partial<PR>>).detail } });
+    const patch = (e: Event) => {
+      const f = (e as CustomEvent<PrPatch>).detail;
+      setData((d) => d && { ...d, pr: { ...d.pr, ...(typeof f === 'function' ? f(d.pr) : f) } });
+    };
     addEventListener('lgtm:pr-patch', patch);
     return () => removeEventListener('lgtm:pr-patch', patch);
   }, []);
@@ -2230,9 +2235,11 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   async function withdraw(login: string): Promise<boolean> {
     const last = slackThreads.some((t) => t.login === login && t.last);
     if (!(await ask(`Take back the review request for ${shownAt(login, repo)}?${last ? ' The Slack message LGTM sent them about it is deleted too.' : ''}`, 'Take back'))) return false;
+    askedNow(login, false); // off the reviewers at once; back if GitHub says no
     try {
       await unrequestReview(repo, n, login);
     } catch (e: any) {
+      askedNow(login, true);
       setNotice({ ok: false, text: `Couldn't take back the request for @${login}: ${e.message}` });
       return false;
     }
@@ -2243,10 +2250,12 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
     return true;
   }
   async function reRequest(login: string): Promise<boolean> {
+    askedNow(login, true); // asked again at once; not, if GitHub says no
     try {
       await requestReview(repo, n, login);
       if (data) void ticketsToReview(jiraKeys(data.pr.title, data.pr.head.ref));
     } catch (e: any) {
+      askedNow(login, false);
       setNotice({ ok: false, text: `Couldn't ask @${login} again on ${site(repo)}: ${e.message}` });
       return false;
     }
@@ -6807,6 +6816,12 @@ function EditPosted({ body, saved, repo, mentions, save, onDone, onFail }: { bod
 
 // Saving closes it at once, the page showing the new title and description (plain until it reloads with GitHub's
 // rendering: "lgtm:pr-patch"); if GitHub says no, the old ones come back and onFail reopens it with what was written.
+// The open PR changed here before GitHub has it (Review's "lgtm:pr-patch"), or put back.
+type PrPatch = Partial<PR> | ((pr: PR) => Partial<PR>);
+const patchPR = (f: PrPatch) => dispatchEvent(new CustomEvent('lgtm:pr-patch', { detail: f }));
+// Someone among the PR's requested reviewers (on), or not, as just asked or taken back.
+const askedNow = (login: string, on: boolean) => patchPR((p) => ({ requested_reviewers: [...(p.requested_reviewers ?? []).filter((u) => u.login !== login), ...(on ? [{ login } as NonNullable<PR['requested_reviewers']>[number]] : [])] }));
+
 function EditDescription({ pr, repo, mentions, onDone, onFail, start }: { pr: PR; repo: string; mentions: string[]; onDone: () => void; onFail: (f: { title: string; body: string }, why: string) => void; start?: { title: string; body: string } | null }) {
   const [title, setTitle] = useState(start?.title ?? pr.title);
   const [body, setBody] = useState(start?.body ?? pr.body ?? '');
