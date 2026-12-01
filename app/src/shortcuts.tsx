@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { hint, readBindings } from './keys.ts';
-import { ask, askText, composing, isDesktop, reportError, useFoldBots, usePresence, useStoredFlag, faceOf, pageTerm, shortLogin } from './platform.ts';
+import { ask, askText, composing, isDesktop, openExternal, reportError, useFoldBots, usePresence, useStoredFlag, faceOf, pageTerm, shortLogin } from './platform.ts';
 import { isAway, lateFor, statusText } from './slackmsg.ts';
 import { StatusMark } from './emojibox.tsx';
 import { codeWithoutTests, inTests, moduleLabel, moduleName, stepIcon, type PlanStep, fileLabel } from './files.ts';
@@ -9,7 +9,7 @@ import { AGENTS, useAgents, type AgentId } from './agents.ts';
 import { fileIcon, folderIcon, iconOf } from './fileicons.ts';
 import type { ComponentChildren } from 'preact';
 import { jiraKeys, withKey, withoutKey } from './jira.ts';
-import { prProjects, addToProject, setProjectStatus, removeFromProject, type ProjectInfo, linkedIssues, parseLinkRef, forgetLinked, closesIn, withoutCloses, updatePR, type LinkedIssue, repoLabels, setLabel, type Label, getPrMeta, getAssignable, getMilestones, setAssignees, setMilestone, setSubscribed, setLocked, type PrMeta, type Milestone, type PushPoint, agentSays, awaitsMe, earlierVerdicts, repeatedFindings, jobLog, playJob, rerunFailedJobs, rerunJob, runOf, rerunRun, cancelRun, waitingRuns, approveRun, reviewDeployment, isLab, type WaitingRun, threadTiers, type Check, type ConversationItem, type Draft, type PR, type PRFile, type Thread } from './github.ts';
+import { type Artifact, getArtifacts, artifactUrl, site, prProjects, addToProject, setProjectStatus, removeFromProject, type ProjectInfo, linkedIssues, parseLinkRef, forgetLinked, closesIn, withoutCloses, updatePR, type LinkedIssue, repoLabels, setLabel, type Label, getPrMeta, getAssignable, getMilestones, setAssignees, setMilestone, setSubscribed, setLocked, type PrMeta, type Milestone, type PushPoint, agentSays, awaitsMe, earlierVerdicts, repeatedFindings, jobLog, playJob, rerunFailedJobs, rerunJob, runOf, rerunRun, cancelRun, waitingRuns, approveRun, reviewDeployment, isLab, type WaitingRun, threadTiers, type Check, type ConversationItem, type Draft, type PR, type PRFile, type Thread } from './github.ts';
 
 // noDiff: renamed/copied/mode-changed with no content change, or an empty file added or deleted: nothing to review.
 export type File = PRFile & { generated: boolean; noDiff: boolean; untested?: boolean; lfs?: boolean }; // lfs: .gitattributes puts it in Git LFS
@@ -656,6 +656,41 @@ export const OnBase = ({ c, branch: full }: { c: Check; branch: string }) => {
   ) : null;
 };
 
+// The PR's CI artifacts (an APK, a report), under its checks: a click downloads one, the browser saving it, as from the
+// run's page. Asked again as runs finish.
+function Artifacts({ repo, n, checks }: { repo: string; n: number; checks: Check[] }) {
+  const [list, setList] = useState<Artifact[]>([]);
+  const runs = isLab(repo) ? checks.map((c) => c.jobId).join() : [...new Set(checks.map((c) => (c.jobId ? runOf(c) : '')))].join();
+  const key = `${runs}:${checks.filter((c) => c.state !== 'pending').length}`;
+  useEffect(() => {
+    let live = true;
+    getArtifacts(repo, n, checks).then((l) => live && setList(l.sort((a, b) => b.size - a.size)), () => {}); // builds (an APK) before reports
+    return () => void (live = false);
+  }, [repo, n, key]);
+  const say = (text: string) => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text, ms: 4000 } }));
+  useDetailsKey('artifacts', () => {
+    const d = document.getElementById('ix-artifacts') as HTMLDetailsElement | null;
+    if (!d) return say('No CI artifacts on this PR');
+    d.open = true;
+    d.scrollIntoView({ block: 'nearest' });
+    d.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+  });
+  if (!list.length) return null;
+  const get = (a: Artifact) => (say(`Downloading ${a.name}…`), artifactUrl(repo, a).then(openExternal, (e: Error) => say(`Couldn't download ${a.name}: ${e.message}`)));
+  return (
+    <Fold k="ix-checks:artifacts" class="ix-ckgroup" id="ix-artifacts">
+      <summary><Octicon name="package" /> {list.length} artifact{list.length > 1 ? 's' : ''}</summary>
+      {list.map((a) => (
+        <button key={`${a.from}/${a.name}`} class="ix-item" disabled={a.expired} title={a.expired ? `${a.name}: expired, ${site(repo)} no longer keeps it` : `Download ${a.name} (${bytes(a.size)}, from ${a.from || 'the pipeline'})`} onClick={() => void get(a)}>
+          <span class="ix-label"><Octicon name="download" /> {a.name}</span>
+          <span class="ix-sub">{a.expired ? 'expired' : bytes(a.size)}{a.from ? ` · ${a.from}` : ''}</span>
+        </button>
+      ))}
+    </Fold>
+  );
+}
+const bytes = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+
 // "Required" beside a check the base branch's rules need to pass, as GitHub marks it.
 export const RequiredTag = () => <span class="ck-req" title="Required: the base branch's rules need it to pass before merging">Required</span>;
 function CheckEntry({ c, repo, onRefresh, base }: { c: Check; repo: string; onRefresh: () => void; base: string }) {
@@ -1128,6 +1163,7 @@ export function ShortcutIndex({ commits = [], atCommit, fromCommit, readCommits,
         ) : !checks.length ? null : (
           <>
             {checks.filter((c) => c.state === 'failure' || c.state === 'pending').map((c) => <CheckEntry key={c.name} c={c} repo={repo} onRefresh={onRefreshChecks} base={pr.base.ref} />)}
+            <Artifacts repo={repo} n={pr.number} checks={checks} />
             {([['success', 'passed'], ['neutral', 'skipped or cancelled']] as const).map(([state, label]) => {
               const group = checks.filter((c) => c.state === state);
               return group.length > 0 && (

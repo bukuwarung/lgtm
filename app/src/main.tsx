@@ -11,7 +11,7 @@ import { type AgentRun, agentBusy, agentLimit, agentReviewOn, agentRunOf, offerC
 import { labMe, labStuckTimes, syncSavedReplies } from './gitlab.ts';
 import { labelRank, priorityRank, freshMedia, isOffline, offlineWhere, pingGitHub, closedPRs, forgetAllThreadStatus, getMentionStatus, getStaleBranches, deleteBranch, type StaleBranch, readyToMerge, stuck, neverRan, requiredChecks, getNeverRan, getOptionalFailing, failsOptional, getThreads, getConversation, jobLog, setPractice, disableAutoMerge, getChecks, slackRecipients, getMergeState, markReady, mergePR, requestReview, getEstimates, rerunFailedJobs, runOf, updateBranch, renderGfm, getReviewQueue, getOwnedDrafts, getTeamPRs, getAskedPRs, getTeams, getThreadStatus, getViewer, getGitHubViewer, site, isLab, loadPR, queueNews, withAnswered, type Answered, type ReviewEvent, loadToken, type LoadedPR, type QueueItem, prWebUrl, parsePrUrl, gistId, numRef, revertsOfMine, slackAskedPRs, searchRepos, getMyTeams, myActiveRepos, browseOrgs, orgMembers, takeReview, getPushedBranches, pushedNow, prTemplate, createPR, cardFor, type Pushed } from './github.ts';
 import { Editor } from './editor.tsx';
-import { NoticeText, Review, swapReviewer } from './review.tsx';
+import { NoticeText, Review, linkLater, swapReviewer } from './review.tsx';
 import { jumpTo, showReviewers } from './shortcuts.tsx';
 import { awayWhere, isAway, statusText } from './slackmsg.ts';
 import { AgentMark, CheckMark, DECISION, Octicon, Tg, Who, Time, exactTime, Lines, num, CopyCode, Fold, Retry, Empty, errorAction, AppIcon, Stats, type Stat } from './tags.tsx';
@@ -56,6 +56,7 @@ addEventListener(
     const m = a.href.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?:[/?#].*)?$/);
     if (!m) return;
     e.preventDefault();
+    if (a.href.includes('#diff-')) linkLater(a.href); // a line of it: there once it's open
     location.hash = `/${m[1]}/pull/${m[2]}`;
   },
   true,

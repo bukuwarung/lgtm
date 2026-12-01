@@ -1631,6 +1631,39 @@ export const reviewDeployment = async (repo: string, runId: number, envIds: numb
 export const jobLog = (repo: string, job: number) => (isLab(repo) ? lab.labJobLog(repo, job) : fetchJobLog(repo, job));
 export const runOf = (c: Check) => c.run ?? c.url?.match(/\/actions\/runs\/(\d+)/)?.[1];
 
+// A PR's CI artifacts (what its runs uploaded: an APK, a report), as GitHub lists them on each run's page; GitLab's: its
+// jobs' archives. from: the workflow (GitLab: the stage and job) that made it.
+export type Artifact = { name: string; size: number; expired: boolean; from: string; id?: number; url?: string };
+export async function getArtifacts(repo: string, n: number, checks: Check[]): Promise<Artifact[]> {
+  if (isLab(repo)) return lab.getLabArtifacts(repo, n);
+  const runs = new Map<string, string>(); // run → its workflow's name
+  for (const c of checks) ((r) => r && !runs.has(r) && runs.set(r, c.name.split(' / ')[0]))(c.jobId ? runOf(c) : undefined);
+  const lists = await Promise.all([...runs].map(([r, from]) =>
+    json(`/repos/${repo}/actions/runs/${r}/artifacts?per_page=100`).then((x) => (x.artifacts as any[]).map((a): Artifact => ({ name: a.name, size: a.size_in_bytes, expired: a.expired, from, id: a.id })), () => [] as Artifact[])));
+  return lists.flat();
+}
+// Where an artifact downloads from, for the browser to save: GitHub's link answers with a signed address good for a
+// minute (its storage lets any page ask), GitLab's is its job's download link.
+export async function artifactUrl(repo: string, a: Artifact): Promise<string> {
+  if (a.url) return a.url;
+  const stop = new AbortController();
+  const res = await ok(await gh(`/repos/${repo}/actions/artifacts/${a.id}/zip`, { signal: stop.signal }));
+  stop.abort(); // its address is all we need, not the file
+  return res.url;
+}
+
+// GitHub's notifications about a PR (a review request, a mention, a reply): read once it's opened here, as opening it
+// on GitHub does; done once a review of it is sent. Quietly: a token without notifications only misses this.
+async function prNotifications(repo: string, n: number, all: boolean): Promise<string[]> {
+  if (isLab(repo)) return [];
+  const list: any[] = await json(`/repos/${repo}/notifications?per_page=50${all ? '&all=true' : ''}`).catch(() => []);
+  return list.filter((t) => t.subject?.type === 'PullRequest' && String(t.subject.url ?? '').endsWith(`/pulls/${n}`)).map((t) => String(t.id));
+}
+export const readNotifications = async (repo: string, n: number) =>
+  void (await Promise.all((await prNotifications(repo, n, false)).map((id) => gh(`/notifications/threads/${id}`, { method: 'PATCH' }).catch(() => {}))));
+export const doneNotifications = async (repo: string, n: number) =>
+  void (await Promise.all((await prNotifications(repo, n, true)).map((id) => gh(`/notifications/threads/${id}`, { method: 'DELETE' }).catch(() => {}))));
+
 // Files I've marked "Viewed" on GitHub (GitHub's own per-user state, so it carries over to github.com).
 const VIEWED_FIELDS = 'pageInfo{hasNextPage endCursor} nodes{path viewerViewedState}';
 // onPage: the marks so far, after each page of 100 files, so a big PR's show before the last page is in.

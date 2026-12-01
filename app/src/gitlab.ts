@@ -7,7 +7,7 @@
 // "gl:host|path!iid", so the calls that only get an ID (resolve a thread, mark ready, merge…) know where to go.
 import { cardText, collapseReviews, personText, setOffline, revertOf, STALE_PUSH } from './github.ts';
 import { kept, fetchGlabToken, glabAccounts, knowFace, own, readBots, readSavedReplies, recordError, agentsAsBots, writeSavedReplies, type GlabAccount } from './platform.ts';
-import type { MergedPR, Person, Check, Comment, ConversationItem, Draft, MergeMethod, MergeState, PR, PRFile, PushPoint, QueueItem, ReviewEvent, ReviewState, StackLayer, Thread, LayerStatus, TicketPR, LinkedIssue, StaleBranch, MyReview, Social, Pushed } from './github.ts';
+import type { Artifact, MergedPR, Person, Check, Comment, ConversationItem, Draft, MergeMethod, MergeState, PR, PRFile, PushPoint, QueueItem, ReviewEvent, ReviewState, StackLayer, Thread, LayerStatus, TicketPR, LinkedIssue, StaleBranch, MyReview, Social, Pushed } from './github.ts';
 
 export const isLab = (repo: string) => repo.slice(0, repo.indexOf('/')).includes('.');
 export const isLabId = (id: string) => id.startsWith('gl:');
@@ -705,6 +705,14 @@ export async function getLabChecks(repo: string, n: number): Promise<Check[]> {
       };
     })
     .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || a.name.localeCompare(b.name));
+}
+// The head pipeline's artifacts: each job's archive (what it keeps for download), by the job's name.
+export async function getLabArtifacts(repo: string, n: number): Promise<Artifact[]> {
+  const { host } = split(repo);
+  const p = (await getMR(repo, n, 'headPipeline{jobs(first:100){nodes{name retried stage{name} artifacts{nodes{fileType downloadPath size expired}}}}}')).headPipeline;
+  return ((p?.jobs.nodes ?? []) as any[])
+    .filter((j) => !j.retried)
+    .flatMap((j) => (j.artifacts?.nodes ?? []).filter((a: any) => a.fileType === 'ARCHIVE').map((a: any): Artifact => ({ name: j.name, size: Number(a.size ?? 0), expired: !!a.expired, from: j.stage?.name ?? '', url: abs(host, a.downloadPath) ?? undefined })));
 }
 // The base branch's latest pipeline: its jobs' results by name, kept 5 minutes per branch.
 const baseSeen = new Map<string, { at: number; v: Promise<Map<string, Check['state']>> }>();

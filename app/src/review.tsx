@@ -13,7 +13,7 @@ import { baselineChanges, isLintBaseline, type Suppression } from './lintbaselin
 import { addedLines, interdiff, hiddenChanges, moveRuns, wholeFromPatch, type MoveRun, relocate, commonIndent, dedentHtml, anchor, changePairs, gaps, markText, rangeChange, ignoreWhitespace, trimContext, importFolds, importsOnly, importSyntax, movedLines, ownRoot, parsePatch, removedRuns, wordChange, type Gap, type Hunk, type Line, type Moved, type Removed, alignChanges } from './diff.ts';
 import { inLfs, isGenerated, parseGeneratedRules } from './gitattributes.ts';
 import {
-  getChecks, onlyOptionalFail, baseChecks, onBaseOf, getStatus, requiredChecks, neverRan, getCompare, requestReview, unrequestReview, ownersToAsk, siteBusy, signRelativeImages, signRepoImages, suggestReviewers, whoWrote, type ReviewerPick, unnamedGroup, getBlobInfo, getConversation, slackRecipients, getEmojis, getFiles, getMyLastReview, getPR, getRaw, listDir, getDownloadUrl, getStack, getThreads, getViewed, getViewer,
+  getChecks, onlyOptionalFail, readNotifications, doneNotifications, baseChecks, onBaseOf, getStatus, requiredChecks, neverRan, getCompare, requestReview, unrequestReview, ownersToAsk, siteBusy, signRelativeImages, signRepoImages, suggestReviewers, whoWrote, type ReviewerPick, unnamedGroup, getBlobInfo, getConversation, slackRecipients, getEmojis, getFiles, getMyLastReview, getPR, getRaw, listDir, getDownloadUrl, getStack, getThreads, getViewed, getViewer,
   isStalePush, awaitsMe, commitSuggestions, getBuildRoots, getHead, getActivity, editPosted, deletePosted, getPushPoints, prCommits, revertCommit, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, renderGfm, reply, resolveThread, setViewed, submitReview, suggestionOf, type Suggestion,
   discardReview, deleteReviewComment, editReviewComment, getPendingReview, type PendingReview, type Check, type PRFile, type StackLayer, type ConversationItem, type Draft, type PR, type ReviewEvent, type Thread,
   ticketPRs, linkedIssues, prDeployments, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, reopenPR, convertToDraft, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
@@ -1006,6 +1006,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   const visitKey = `visit:${repo}#${n}`;
   const [mine, setMine] = useState(false); // I opened it or it's assigned to me: show the merge box
   useEffect(onOpened, [repo, n]);
+  useEffect(() => void (practice || readNotifications(repo, n)), [repo, n]); // as opening it on GitHub does
   const [batch, setBatch] = useState<Suggestion[]>([]);
   const [roots, setRoots] = useState<BuildRoot[] | null>(null); // the repo's modules (files.ts modulesOf)
   const rootsAt = data && `${data.headRepo}@${data.pr.head.sha}`;
@@ -1637,6 +1638,15 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       const sha = url.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:pull\/\d+\/commits|commit)\/([0-9a-f]{7,40})(?:[?#].*)?$/) ?? url.match(/^https:\/\/([\w.-]+(?:\/[\w.-]+)+?)\/-\/(?:commit\/|merge_requests\/\d+\/diffs\?commit_id=)([0-9a-f]{7,40})(?:[&#].*)?$/);
       const one = sha && data && [repo, data.headRepo].includes(sha[1]) && commits.find((c) => c.sha.startsWith(sha[2]));
       if (one) return (e.preventDefault(), showCommit(one.sha));
+      const diff = data && url.match(new RegExp(`^https://github\\.com/${repo.replace(/\./g, '\\.')}/pull/${n}/(?:files|changes)(?:/[0-9a-f]+)?#diff-([0-9a-f]{64})(?:([LR])(\\d+))?`));
+      if (diff) {
+        e.preventDefault();
+        void Promise.all(data.files.map(async (f) => [f.filename, await sha256(f.filename)] as const)).then((hs) => {
+          const path = hs.find(([, h]) => h === diff[1])?.[0];
+          if (path) jumpToLine(path, diff[3] ? Number(diff[3]) : undefined, diff[2] === 'L');
+        });
+        return;
+      }
       const blob = url.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/blob\/([^/]+)\/([^#?]+)[^#]*(?:#L(\d+)(?:-L\d+)?)?$/) ?? url.match(/^https:\/\/([\w.-]+(?:\/[\w.-]+)+?)\/-\/blob\/([^/]+)\/([^#?]+)[^#]*(?:#L(\d+)(?:-\d+)?)?$/);
       const path = blob && decodeURIComponent(blob[3]);
       if (!blob || !data || ![repo, data.headRepo].includes(blob[1]) || !data.files.some((f) => f.filename === path)) return;
@@ -1644,6 +1654,8 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       jumpToLine(path!, [data.pr.head.sha, data.pr.head.ref].includes(blob[2]) && blob[4] ? Number(blob[4]) : undefined);
     };
     addEventListener('lgtm:link', on);
+    // A link to a line of this PR clicked elsewhere (another PR, the list): there, once its files are in.
+    if (data && laterLink?.startsWith(`https://github.com/${repo}/pull/${n}/`)) on(new CustomEvent('lgtm:link', { detail: laterLink, cancelable: true })), (laterLink = null);
     return () => removeEventListener('lgtm:link', on);
   }, [repo, n, data, hiddenThreads, commits]);
   const shownThreads = commitView ? [] : (since && sinceData ? allThreads.filter((t) => t.diffSide === 'RIGHT' || t.line == null) : allThreads).filter((t) => !hiddenThreads || !settled(t));
@@ -1788,6 +1800,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
     }
     if (event !== 'APPROVE' && !body.trim() && !drafts.length && !pending?.count) {
       noteReadSaved(`${repo}#${n}`, trimmedLines);
+      void doneNotifications(repo, n);
       onSubmitted(event);
       if (next || focus) onReviewed(null, event);
       else setNotice({ ok: true, text: 'Nothing new to send.' });
@@ -1827,6 +1840,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       }
       setPending(null);
       saveDrafts([]);
+      void doneNotifications(repo, n); // reviewed: GitHub's notifications about it are done
       void storage.remove(`summary:${k}`);
       // A Claude Code session or Codex conversation sent this PR here: offer to send it the outcome.
       const from = linkedSession(repo, n);
@@ -2421,13 +2435,13 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
 
   // Space: comment on the line (or rendered markdown block) under the mouse, else the first one at the top of the view.
   // It reuses the click paths: a diff row's line-number cell, or a block's "+" gutter just left of it.
-  function commentAtCurrentLine() {
+  function commentAtCurrentLine(link = false) {
     const lines = '.diff tr.ln, .chunk [data-src]:not([data-nd])';
     const top = [...document.querySelectorAll(':hover')].at(-1);
     const hovered = top?.closest('.note-host, .notes') ? null : top?.closest(lines);
     const el = hovered ?? [...document.querySelectorAll(lines)].find((x) => { const t = x.getBoundingClientRect().top; return t >= 100 && t < innerHeight; });
-    if (!el) return false;
-    if (el.matches('tr')) el.querySelector('td.num:nth-child(2)')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    if (!el || (link && !el.matches('tr'))) return false;
+    if (el.matches('tr')) el.querySelector('td.num:nth-child(2)')!.dispatchEvent(new MouseEvent('click', { bubbles: true, altKey: link })); // ⌥-click: its link
     else el.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: el.getBoundingClientRect().left - 10 }));
     return true;
   }
@@ -2478,6 +2492,8 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
     const act: Record<Action, () => void> = {
       usages: () => {}, // symbolnav.tsx, which knows the name under the mouse
       toastAction: () => {}, // main.tsx, which has the message
+      copyLineLink: () => void commentAtCurrentLine(true),
+      artifacts: () => details('artifacts'),
       nextFile: () => sections[Math.min(cur + 1, sections.length - 1)]?.scrollIntoView(),
       prevFile: () => sections[Math.max(cur - 1, 0)]?.scrollIntoView(),
       // The next file not marked viewed (after the last, the first one left).
@@ -4912,6 +4928,10 @@ function stepPR(by: 1 | -1) {
 
 // To a changed file, at its new-side line when that's on show (not folded away), else its top. old: a removed line, by
 // its old number.
+// A link into a PR not open yet (main.tsx), for it to follow once it's open.
+let laterLink: string | null = null;
+export const linkLater = (url: string) => void (laterLink = url);
+const sha256 = async (s: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 function jumpToLine(path: string, line?: number, old = false) {
   if (!line) return jumpTo('f-' + path);
   noteJump();
