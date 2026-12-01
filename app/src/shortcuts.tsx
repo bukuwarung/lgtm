@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { hint, readBindings } from './keys.ts';
-import { ask, askText, composing, isDesktop, openExternal, reportError, useFoldBots, usePresence, useStoredFlag, faceOf, pageTerm, shortLogin } from './platform.ts';
+import { ask, askText, composing, isDesktop, openExternal, reportError, useDismiss, useFoldBots, usePresence, useStoredFlag, faceOf, pageTerm, shortLogin } from './platform.ts';
 import { isAway, lateFor, statusText } from './slackmsg.ts';
 import { StatusMark } from './emojibox.tsx';
 import { codeWithoutTests, inTests, moduleLabel, moduleName, stepIcon, type PlanStep, fileLabel } from './files.ts';
@@ -835,7 +835,40 @@ function CheckEntry({ c, repo, onRefresh, base }: { c: Check; repo: string; onRe
   );
 }
 
+const CI_SAID: Record<Check['state'], string> = { success: 'Its checks passed', failure: 'Its checks failed', pending: 'Its checks are running', neutral: 'Its checks were skipped or cancelled' };
+
+// The files filter, as GitHub's file tree's: names containing the words, and the extensions ticked.
+export type FileFilter = { q: string; setQ: (q: string) => void; exts: [string, number][]; off: Set<string>; toggle: (ext: string | null) => void; total: number; matched: number };
+function FilterFiles({ f }: { f: FileFilter }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useDetailsKey('filterFiles', () => (ref.current?.focus(), ref.current?.select()));
+  const [extsOpen, setExtsOpen] = useState(false);
+  useDismiss(extsOpen, () => setExtsOpen(false), '.ix-exts'); // a click away or Esc closes it
+  const on = !!f.q || f.off.size > 0;
+  return (
+    <div class="ix-filter">
+      <div class="ix-filter-row">
+        <input ref={ref} type="search" placeholder="Filter changed files" aria-label="Filter changed files by name" value={f.q} onInput={(e) => f.setQ(e.currentTarget.value)}
+          onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), f.q ? f.setQ('') : e.currentTarget.blur())} />
+        {f.exts.length > 1 && (
+          <details class="ix-exts" open={extsOpen} onToggle={(e) => setExtsOpen(e.currentTarget.open)}>
+            <summary title="File extensions to show" class={f.off.size ? 'on' : ''}><Octicon name="filter" /></summary>
+            <div class="ix-exts-list" role="group" aria-label="File extensions">
+              <label><input type="checkbox" checked={!f.off.size} onChange={() => f.toggle(null)} /> All extensions</label>
+              {f.exts.map(([x, k]) => (
+                <label key={x}><input type="checkbox" checked={!f.off.has(x)} onChange={() => f.toggle(x)} /> {x} <span class="ix-meta">{k}</span></label>
+              ))}
+            </div>
+          </details>
+        )}
+      </div>
+      {on && <p class="note ix-pad">{f.matched} of {f.total} changed files match <button class="link" onClick={() => (f.setQ(''), f.toggle(null))}>Clear</button></p>}
+    </div>
+  );
+}
+
 type IndexProps = {
+  filter?: FileFilter; // the files filter's state (review.tsx keeps it: the diff shows the same files)
   repo: string;
   canLabel?: boolean; // may add and remove its labels (github.ts prRights)
   hidden?: { label: string; show: () => void }[]; // files waiting behind a row in the diff (generated, archived…)
@@ -876,7 +909,7 @@ type IndexProps = {
 
 // The PR Shortcut Index: who reviews; the conversation (the description, comments and reviews, and review threads, by
 // how much they concern me); CI checks; the files.
-export function ShortcutIndex({ commits = [], atCommit, fromCommit, readCommits, newFrom = -1, onNew, onCommit, canLabel = false, checksErr, hidden = [], repo, pr, conversation, threads, settled = 0, settledShown, onToggleSettled, drafts, checks, onRefreshChecks, files, viewed, counts, me, ask, modules, steps, onViewed, slackAsk, slackWith, slackLinks, reRequest, withdraw, addMe, replace }: IndexProps) {
+export function ShortcutIndex({ filter, commits = [], atCommit, fromCommit, readCommits, newFrom = -1, onNew, onCommit, canLabel = false, checksErr, hidden = [], repo, pr, conversation, threads, settled = 0, settledShown, onToggleSettled, drafts, checks, onRefreshChecks, files, viewed, counts, me, ask, modules, steps, onViewed, slackAsk, slackWith, slackLinks, reRequest, withdraw, addMe, replace }: IndexProps) {
   const [byStep, toggleByStep] = useStoredFlag('ixByStep', true); // the files by reading step, else as folders
   const foldBots = useFoldBots(!!me && pr.user.login === me);
   const excerpts = useMemo(() => conversation.map((c) => oneLine(textOf(c.html))), [conversation]);
@@ -1216,12 +1249,13 @@ export function ShortcutIndex({ commits = [], atCommit, fromCommit, readCommits,
           {atCommit && <Entry label="All changes" onClick={() => onCommit?.(null)} />}
           {commits.map((c, i) => (
             <button class={`ix-item ix-commit${readCommits?.has(c.sha) ? ' read' : ''}${newFrom >= 0 && i >= newFrom ? ' new' : ''}`} aria-current={(i >= onShow[0] && i <= onShow[1]) || undefined} onClick={(e) => onCommit?.(c.sha, e.shiftKey)} title={`${c.sha}\n${c.label}${readCommits?.has(c.sha) ? '\nOpened' : ''}\nShift-click: from the commit on show to this one`}>
-              <span class="ix-label"><Octicon name="git-commit" /> <code>{c.sha.slice(0, 7)}</code> {c.label} <span class="ix-meta"><Time at={c.at} /></span></span>
+              <span class="ix-label">{c.ci ? <CheckMark state={c.ci} title={CI_SAID[c.ci]} /> : <Octicon name="git-commit" />} <code>{c.sha.slice(0, 7)}</code> {c.label} <span class="ix-meta"><Time at={c.at} /></span></span>
             </button>
           ))}
             </div>
           </details>
         )}
+        {filter && <FilterFiles f={filter} />}
         {steps && byStep ? (
           <StepGroups files={files} steps={steps} counts={counts} viewed={viewed} onViewed={onViewed} />
         ) : modules?.size ? (

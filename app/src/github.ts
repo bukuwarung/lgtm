@@ -1140,9 +1140,10 @@ export async function getStatus(repo: string, n: number): Promise<{ reviewDecisi
 
 // Points in a PR's history to show changes after: each of its commits, and each force-push (from what was there
 // before it), newest first.
-export type PushPoint = { sha: string; label: string; at: string; force?: boolean };
+export type PushPoint = { sha: string; label: string; at: string; force?: boolean; ci?: Check['state'] }; // ci: its checks, rolled up, as GitHub's Commits tab marks each
 // A PR's commits, oldest first (its push points but the force-pushes); a rebase gives them one time, so then in the
 // PR's own order.
+const ROLLUP: Record<string, Check['state']> = { SUCCESS: 'success', FAILURE: 'failure', ERROR: 'failure', PENDING: 'pending', EXPECTED: 'pending' };
 export const prCommits = (points: PushPoint[]) => points.filter((p) => !p.force).toReversed().toSorted((a, b) => a.at.localeCompare(b.at));
 export async function getPushPoints(repo: string, n: number): Promise<PushPoint[]> {
   if (isLab(repo)) return lab.getLabPushPoints(repo, n);
@@ -1150,13 +1151,13 @@ export async function getPushPoints(repo: string, n: number): Promise<PushPoint[
   const d = await graphql(
     `query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){
       timelineItems(last:100,itemTypes:[PULL_REQUEST_COMMIT,HEAD_REF_FORCE_PUSHED_EVENT]){nodes{__typename
-        ... on PullRequestCommit{commit{oid messageHeadline committedDate}}
+        ... on PullRequestCommit{commit{oid messageHeadline committedDate statusCheckRollup{state}}}
         ... on HeadRefForcePushedEvent{createdAt beforeCommit{oid}}}}}}}`,
     { owner, name, n },
   );
   return d.repository.pullRequest.timelineItems.nodes
     .map((x: any): PushPoint | null =>
-      x.commit ? { sha: x.commit.oid, label: x.commit.messageHeadline, at: x.commit.committedDate }
+      x.commit ? { sha: x.commit.oid, label: x.commit.messageHeadline, at: x.commit.committedDate, ci: ROLLUP[x.commit.statusCheckRollup?.state] }
       : x.beforeCommit ? { sha: x.beforeCommit.oid, label: 'Before the force-push', at: x.createdAt, force: true }
       : null,
     )

@@ -647,10 +647,17 @@ export async function getLabCompare(repo: string, base: string, head: string): P
 // force-push: a version whose head isn't among the commits now), newest first.
 const versions = (repo: string, n: number) => pages<any>(split(repo).host, `/projects/${pid(repo)}/merge_requests/${n}/versions?per_page=100`);
 export async function getLabPushPoints(repo: string, n: number): Promise<PushPoint[]> {
-  const [commits, vs] = await Promise.all([pages<any>(split(repo).host, `/projects/${pid(repo)}/merge_requests/${n}/commits?per_page=100`), versions(repo, n)]);
+  const [commits, vs, runs] = await Promise.all([
+    pages<any>(split(repo).host, `/projects/${pid(repo)}/merge_requests/${n}/commits?per_page=100`),
+    versions(repo, n),
+    // Each commit's pipeline, as the MR's Commits tab marks it: the newest per commit (the list is newest first).
+    pages<any>(split(repo).host, `/projects/${pid(repo)}/merge_requests/${n}/pipelines?per_page=100`).catch(() => []),
+  ]);
+  const ci = new Map<string, Check['state']>();
+  for (const p of runs) if (!ci.has(p.sha)) ci.set(p.sha, JOB_STATE[String(p.status).toUpperCase()] ?? 'pending'); // running, pending, created: as its jobs
   const ids = new Set(commits.map((c) => c.id));
   return [
-    ...commits.map((c): PushPoint => ({ sha: c.id, label: c.title, at: c.committed_date })),
+    ...commits.map((c): PushPoint => ({ sha: c.id, label: c.title, at: c.committed_date, ci: ci.get(c.id) })),
     ...vs.filter((v) => !ids.has(v.head_commit_sha)).map((v): PushPoint => ({ sha: v.head_commit_sha, label: 'Before the force-push', at: v.created_at, force: true })),
   ].sort((a, b) => b.at.localeCompare(a.at));
 }

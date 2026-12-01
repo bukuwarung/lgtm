@@ -46,7 +46,7 @@ import { SymbolNav } from './symbolnav.tsx';
 import { codeIndex, docSnippet, isDoc, peekLines, refTo, specRefs, type CodeIndex, type SpecRef } from './specrefs.ts';
 import { createPortal } from 'preact/compat';
 import { Resizer } from './resizer.tsx';
-import { OnBase, below, firstBox, jumpTo, noteJump, ModuleIcon, FileIcon, ShortcutIndex, threadOrder, type File, FileName } from './shortcuts.tsx';
+import { OnBase, below, firstBox, jumpTo, noteJump, ModuleIcon, FileIcon, ShortcutIndex, threadOrder, type File, type FileFilter, FileName } from './shortcuts.tsx';
 
 type Side = 'LEFT' | 'RIGHT';
 // Where the (single) open comment form is. No line = file-level; editId = the draft being edited;
@@ -890,6 +890,10 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   const [showArchived, setShowArchived] = useState(false);
   const [owned, setOwned] = useState<Set<string>>(new Set()); // the PR's files CODEOWNERS gives me
   const [onlyOwned, setOnlyOwned] = useState(false);
+  // The files filter (the index): names containing the words, extensions not unticked. Per PR, as on GitHub.
+  const [fileQ, setFileQ] = useState('');
+  const [offExts, setOffExts] = useState<Set<string>>(new Set());
+  useEffect(() => (setFileQ(''), setOffExts(new Set())), [repo, n]);
   const [foldImports] = useStoredFlag('foldImports', true);
   // Feature switches (Settings → Diff).
   const { bots } = useBots();
@@ -2308,7 +2312,18 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
 
   // Only the files I own, when asked (the pill, o), and I own some but not all; the rest of the page still knows them all.
   const ownSome = owned.size > 0 && files.some((f) => !owned.has(f.filename));
-  const viewFiles = onlyOwned && ownSome ? files.filter((f) => owned.has(f.filename)) : files;
+  const words = fileQ.toLowerCase().split(/\s+/).filter(Boolean);
+  const viewFiles = (onlyOwned && ownSome ? files.filter((f) => owned.has(f.filename)) : files)
+    .filter((f) => !offExts.has(extOf(f.filename)) && words.every((w) => f.filename.toLowerCase().includes(w)));
+  const fileFilter: FileFilter = {
+    q: fileQ,
+    setQ: setFileQ,
+    exts: [...Map.groupBy(files, (f) => extOf(f.filename))].map(([x, fs]) => [x, fs.length] as [string, number]).sort((a, b) => b[1] - a[1]),
+    off: offExts,
+    toggle: (x: string | null) => setOffExts((s) => (x === null ? new Set() : ((t) => (t.has(x) ? t.delete(x) : t.add(x), t))(new Set(s)))),
+    total: files.length,
+    matched: viewFiles.length,
+  };
   // With whitespace ignored, files whose every change is whitespace wait behind one row too.
   const wsOnlySet = new Set(
     ignoreWs ? viewFiles.filter((f) => !f.generated && !f.noDiff && whitespaceOnly(f)).map((f) => f.filename) : [],
@@ -2494,6 +2509,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       toastAction: () => {}, // main.tsx, which has the message
       copyLineLink: () => void commentAtCurrentLine(true),
       artifacts: () => details('artifacts'),
+      filterFiles: () => details('filterFiles'),
       nextFile: () => sections[Math.min(cur + 1, sections.length - 1)]?.scrollIntoView(),
       prevFile: () => sections[Math.max(cur - 1, 0)]?.scrollIntoView(),
       // The next file not marked viewed (after the last, the first one left).
@@ -2758,6 +2774,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
         <aside class={`side tree${showIndex ? '' : ' collapsed'}${narrowIx && showIndex ? ' over' : ''}`} aria-hidden={!showIndex} onClick={(e) => narrowIx && (e.target as Element).closest('.ix-item, .tree-file, .ix-hidden-row') && setIxOver(false)}>
           <div class="side-scroll">
             <ShortcutIndex
+              filter={fileFilter}
               commits={commits}
               atCommit={commitView ? toSha : null}
               fromCommit={commitView ? firstSha : null}
@@ -4928,6 +4945,8 @@ function stepPR(by: 1 | -1) {
 
 // To a changed file, at its new-side line when that's on show (not folded away), else its top. old: a removed line, by
 // its old number.
+// A file's extension as GitHub's filter lists it (".kt"), or "No extension".
+const extOf = (path: string) => path.split('/').at(-1)!.match(/.(\.[^.]+)$/)?.[1].toLowerCase() ?? 'No extension';
 // A link into a PR not open yet (main.tsx), for it to follow once it's open.
 let laterLink: string | null = null;
 export const linkLater = (url: string) => void (laterLink = url);

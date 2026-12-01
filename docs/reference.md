@@ -25,6 +25,7 @@ On a PR's page each action is ⌥ and a key, so a letter touched by accident doe
 | `⌘K` | Go to a PR (the ones you opened lately first), file, thread or check |
 | `⌘F` | Find in every file |
 | `⌘+` / `⌘−` / `⌘0` | Bigger / smaller / default text |
+| `⌥/` | Filter the changed files by name or extension |
 | `⌥⇧3` (`⌥#`) | Copy a link to the line under the mouse |
 | `⌥⇧2` (`⌥@`) | The PR's CI artifacts (APKs, reports), to download one |
 | `⌥↵` | The button on the message at the bottom (Undo, Resolve with…), anywhere |

@@ -72,6 +72,7 @@ export const ACTIONS = [
   ['prevPR', words('Previous PR in the list'), 'K'],
   ['skip', words('Skip to the next PR (review mode)'), 'N'],
   ['copyLineLink', words('Copy a link to the line under the mouse (on GitHub, at this commit)'), '#'],
+  ['filterFiles', words('Filter the changed files by name or extension (the index)'), '/'],
   ['artifacts', words("The PR's CI artifacts (APKs, reports) to download (the index)"), '@'],
   ['toastAction', 'The button on the message at the bottom of the window (Undo, Resolve with…)', 'Enter'],
   ['help', 'Keyboard shortcuts', '?'],
