@@ -312,7 +312,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .pr-group { margin-bottom: 4px; }
 .pr-group > summary { padding: 4px; font-weight: 600; font-size: calc(12px * var(--ts)); cursor: pointer; }
 .gdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin: 0 2px; }
-.pr-tabs { display: flex; margin-bottom: 8px; border-bottom: 1px solid var(--border); }
+.pr-tabs { position: sticky; top: -8px; z-index: 3; display: flex; margin: -8px -8px 8px; padding: 8px 8px 0; background: var(--bg); border-bottom: 1px solid var(--border); } /* pinned atop the list as it scrolls (-8px: over the list's own padding) */
 .pr-tabs button { flex: 1 1 auto; min-width: 0; gap: 4px; display: flex; justify-content: center; align-items: center; white-space: nowrap; /* a narrow sidebar or large text: "Review…" with its count whole, not a word broken over two lines, nor Browse pushed out; the name in full on hover */ padding: 6px 4px; border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; font-weight: 600; font-size: calc(12px * var(--ts)); color: var(--muted); cursor: pointer; }
 .pr-tabs .tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pr-tabs .count { flex-shrink: 0; margin: 0; } /* each tab as wide as its words (equal thirds cut "Reviewing" while Browse had room), its count close by */
