@@ -393,6 +393,9 @@ const slackFace = (login: string) => {
   const p = personOf(login);
   return p?.plain ? p.slackFace : undefined;
 };
+// Someone's picture where the data has GitHub's (or GitLab's) own URL for it: their Slack one still stands in for
+// GitHub's generated one, as faceOf has it.
+export const pictureOf = (login: string, src?: string) => slackFace(login) ?? src ?? faceOf(login);
 // A login as lgtm shows it: the person's name (Real names), else the login (Shorter logins). With "@" when a login.
 export const shownName = (login: string, repo = '') => realName(login, repo) ?? shortLogin(login);
 export const shownAt = (login: string, repo = '') => realName(login, repo) ?? `@${shortLogin(login)}`;

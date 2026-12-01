@@ -3,7 +3,7 @@ import { AGENTS, type AgentId } from './agents.ts';
 
 import { OCTICONS } from './octicons.ts';
 import { useAppDark } from './mdthemes.ts';
-import { ago, copyText, useStoredFlag, faceOf, shownName } from './platform.ts';
+import { ago, copyText, useStoredFlag, faceOf, pictureOf, shownName } from './platform.ts';
 import { useState } from 'preact/hooks';
 import type { Thread } from './github.ts';
 import { commonIndent, parsePatch, type Line } from './diff.ts';
@@ -110,7 +110,7 @@ export const DECISION: Record<string, [string, string]> = {
 // A GitHub login with its avatar, wherever a person is named in a line of text.
 export const Who = ({ login, src }: { login: string; src?: string }) => (
   <span class="who" title={shownName(login) !== login ? `@${login}` : undefined}>
-    <img class="who-av" src={src ?? faceOf(login)} alt="" loading="lazy" />
+    <img class="who-av" src={pictureOf(login, src)} alt="" loading="lazy" />
     {shownName(login)}
     <BotMark login={login} />
   </span>
