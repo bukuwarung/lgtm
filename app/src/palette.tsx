@@ -6,6 +6,7 @@ import type { QueueItem } from './github.ts';
 import { composing, faceOf, recentPRs, repoLabel, shownName, term, useRecentPRs } from './platform.ts';
 import { Octicon } from './tags.tsx';
 import { ACTIONS, keyLabel, readBindings } from './keys.ts';
+import { isPerson, toPerson } from './person.tsx';
 
 // The words of the site on show: GitHub's PRs and teams, or GitLab's MRs and groups (the avatar's menu; switching reloads).
 const T = term();
@@ -31,6 +32,12 @@ function entries(queue: QueueItem[]): Entry[] {
     sub: `${repoLabel(i.repo)}#${i.number} · ${shownName(i.author, i.repo)}`,
     run: () => (location.hash = `/${i.repo}/pull/${i.number}`),
   }));
+  // People: whoever opened, is assigned, asked or reviewed a PR in your queue or one you opened lately: their page.
+  const people = new Map<string, Entry>();
+  const person = (login: string, repo: string) =>
+    isPerson(login) && !people.has(login) && ((name) => people.set(login, { kind: 'Person', label: name === login ? `@${login}` : name, sub: name === login ? '' : `@${login}`, run: () => toPerson(login, repo)(new Event('go')) }))(shownName(login, repo));
+  for (const i of queue) for (const l of [i.author, ...i.assignees, ...i.pendingReviewers, ...(i.reviewedBy ?? [])]) person(l, i.repo);
+  for (const r of recentPRs()) person(r.author, r.repo);
   // The index's rows, by their words: a row that starts with an avatar or an icon has its name further in (its first
   // text alone left people and checks blank). A row with no words isn't one to go to.
   const text = (e?: Element | null) => e?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
@@ -58,11 +65,11 @@ function entries(queue: QueueItem[]): Entry[] {
     sub: keys[a] ? keyLabel(keys[a]) : '',
     run: () => dispatchEvent(onPR ? new CustomEvent('lgtm:act', { detail: a }) : new Event('lgtm:browse')),
   }));
-  return [...pushed, ...recent.slice(0, 8), ...files, ...index, ...recent.slice(8), ...prs, ...actions]; // the latest few first, as a browser's box has them
+  return [...pushed, ...recent.slice(0, 8), ...files, ...index, ...recent.slice(8), ...prs, ...people.values(), ...actions]; // the latest few first, as a browser's box has them
 }
 
 // A row's kind as an icon (its name on hover): a file, a PR, an action, a section of the index…
-const KIND_ICON: Record<string, string> = { File: 'file', Recent: 'history', Action: 'command-palette', Open: 'link-external', Reviewers: 'person', Assignees: 'person', Conversation: 'comment-discussion', Checks: 'dot-fill', Files: 'file', Labels: 'tag', Milestone: 'milestone', Commits: 'git-commit' };
+const KIND_ICON: Record<string, string> = { File: 'file', Recent: 'history', Action: 'command-palette', Open: 'link-external', Person: 'person', Reviewers: 'person', Assignees: 'person', Conversation: 'comment-discussion', Checks: 'dot-fill', Files: 'file', Labels: 'tag', Milestone: 'milestone', Commits: 'git-commit' };
 const kindIcon = (k: string) => KIND_ICON[k] ?? (/^New /.test(k) ? 'plus' : /^(PR|MR)$/.test(k) ? 'git-pull-request' : 'dot-fill');
 
 // Every word of the query, in any order, somewhere in the entry.
@@ -119,6 +126,8 @@ export function CommandBar({ queue, parse, end }: { queue: () => QueueItem[]; pa
     ? []
     : [
         ...(!atHere && gistId(q) ? [{ kind: 'Open', label: 'Gist', sub: gistId(q)!.slice(0, 8), run: () => (location.hash = `/gist/${gistId(q)}`) }] : []),
+        // @login: their page, for someone not among the people above.
+        ...(!atHere && ((l) => l && !list.some((e) => e.kind === 'Person' && (e.sub || e.label).toLowerCase() === q.trim().toLowerCase()))(q.trim().match(/^@([\w.-]+)$/)?.[1]) ? [{ kind: 'Person', label: `${q.trim()}'s page`, sub: `Their open ${T.PR}s and reviews`, run: () => toPerson(q.trim().slice(1))(new Event('go')) }] : []),
         ...(pr ? [{ kind: 'Open', label: `${repoLabel(pr.repo)}${numRef(pr.repo, pr.n)}`, sub: `${term(pr.repo).PR} from the link`, run: () => (location.hash = `/${pr.repo}/pull/${pr.n}`) }] : []),
         ...(pr || (!atHere && gistId(q)) ? [] : list.filter((e) => atHere || matches(q, `${e.kind} ${e.label} ${e.sub}`)).slice(0, 50)),
       ];
