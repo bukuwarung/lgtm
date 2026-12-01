@@ -893,7 +893,13 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   // The files filter (the index): names containing the words, extensions not unticked. Per PR, as on GitHub.
   const [fileQ, setFileQ] = useState('');
   const [offExts, setOffExts] = useState<Set<string>>(new Set());
-  useEffect(() => (setFileQ(''), setOffExts(new Set())), [repo, n]);
+  // Viewed files left out: the ones viewed when it was switched off, so a file marked on scrolling past doesn't pull
+  // the page from under you. ponytail: switch it again to leave out ones viewed since.
+  const [hideViewed, setHideViewed] = useState<Set<string> | null>(null);
+  const [hideDeleted, setHideDeletedFiles] = useState(false);
+  // Files folded away by their chevron (viewed ones fold by themselves, `expanded` opening them).
+  const [folded, setFolded] = useState<Set<string>>(new Set());
+  useEffect(() => (setFileQ(''), setOffExts(new Set()), setHideViewed(null), setHideDeletedFiles(false), setFolded(new Set())), [repo, n]);
   const [foldImports] = useStoredFlag('foldImports', true);
   // Feature switches (Settings → Diff).
   const { bots } = useBots();
@@ -2314,7 +2320,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   const ownSome = owned.size > 0 && files.some((f) => !owned.has(f.filename));
   const words = fileQ.toLowerCase().split(/\s+/).filter(Boolean);
   const viewFiles = (onlyOwned && ownSome ? files.filter((f) => owned.has(f.filename)) : files)
-    .filter((f) => !offExts.has(extOf(f.filename)) && words.every((w) => f.filename.toLowerCase().includes(w)));
+    .filter((f) => !offExts.has(extOf(f.filename)) && words.every((w) => f.filename.toLowerCase().includes(w)) && !hideViewed?.has(f.filename) && !(hideDeleted && f.status === 'removed'));
   const fileFilter: FileFilter = {
     q: fileQ,
     setQ: setFileQ,
@@ -2323,6 +2329,10 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
     toggle: (x: string | null) => setOffExts((s) => (x === null ? new Set() : ((t) => (t.has(x) ? t.delete(x) : t.add(x), t))(new Set(s)))),
     total: files.length,
     matched: viewFiles.length,
+    hide: new Set([...(hideViewed ? ['viewed' as const] : []), ...(hideDeleted ? ['deleted' as const] : [])]),
+    toggleHide: (k) => (k === 'viewed' ? setHideViewed((h) => (h ? null : new Set(viewed))) : setHideDeletedFiles((d) => !d)),
+    viewed: files.filter((f) => viewed.has(f.filename)).length,
+    deleted: files.filter((f) => f.status === 'removed').length,
   };
   // With whitespace ignored, files whose every change is whitespace wait behind one row too.
   const wsOnlySet = new Set(
@@ -2404,6 +2414,11 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   const shownModules = new Map(shown.map((f) => [f.filename, modules.get(f.filename) ?? '']));
   const view = byModule ? moduleView(shownModules) : 'none';
   ctx.modules = view === 'all' ? shownModules : undefined;
+  // Fold (or open) files, as GitHub's chevron does; ⌥-click: every file. Opening a viewed one keeps it marked.
+  function foldFiles(paths: string[], fold: boolean) {
+    setFolded((s) => ((x) => (paths.forEach((p) => (fold ? x.add(p) : x.delete(p))), x))(new Set(s)));
+    if (!fold) setExpanded((s) => new Set([...s, ...paths]));
+  }
   const section = (f: File) => (
     <FileSection
       key={f.filename}
@@ -2412,10 +2427,11 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       threads={byPath.get(f.filename) ?? []}
       drafts={commitView ? [] : drafts.filter((d) => d.path === f.filename)}
       viewed={seen.has(f.filename)}
-      collapsed={seen.has(f.filename) && !expanded.has(f.filename)}
+      collapsed={folded.has(f.filename) || (seen.has(f.filename) && !expanded.has(f.filename))}
       changed={changedSinceVisit.has(f.filename)}
       onToggleViewed={() => toggleViewed(f.filename)}
-      onExpand={() => setExpanded((s) => new Set(s).add(f.filename))}
+      onExpand={() => (setFolded((s) => ((x) => (x.delete(f.filename), x))(new Set(s))), setExpanded((s) => new Set(s).add(f.filename)))}
+      onFold={(all) => foldFiles(all ? shown.map((x) => x.filename) : [f.filename], !(folded.has(f.filename) || (seen.has(f.filename) && !expanded.has(f.filename))))}
     />
   );
 
@@ -2510,6 +2526,9 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       copyLineLink: () => void commentAtCurrentLine(true),
       artifacts: () => details('artifacts'),
       filterFiles: () => details('filterFiles'),
+      foldFile: () => path && foldFiles([path], !(folded.has(path) || (seen.has(path) && !expanded.has(path)))),
+      foldAll: () => ((open) => foldFiles(shown.map((f) => f.filename), !open))(shown.every((f) => folded.has(f.filename) || (seen.has(f.filename) && !expanded.has(f.filename)))),
+      commitChecks: () => details('commitChecks'),
       nextFile: () => sections[Math.min(cur + 1, sections.length - 1)]?.scrollIntoView(),
       prevFile: () => sections[Math.max(cur - 1, 0)]?.scrollIntoView(),
       // The next file not marked viewed (after the last, the first one left).
@@ -3774,12 +3793,13 @@ type SectionProps = {
   drafts: Draft[];
   viewed: boolean;
   collapsed: boolean;
+  onFold: (all: boolean) => void; // the chevron: fold or open it, ⌥: every file
   onToggleViewed: () => void;
   onExpand: () => void;
   changed: boolean; // changed since my last visit
 };
 
-function FileSection({ file, ctx, threads, drafts, viewed, collapsed, onToggleViewed, onExpand, changed }: SectionProps) {
+function FileSection({ file, ctx, threads, drafts, viewed, collapsed, onToggleViewed, onExpand, onFold, changed }: SectionProps) {
   // Right-click on the header (in the app): what its buttons do, in one menu.
   const fileMenu = async (e: MouseEvent) => {
     if (!isDesktop || getSelection()?.toString()) return;
@@ -3865,6 +3885,9 @@ function FileSection({ file, ctx, threads, drafts, viewed, collapsed, onToggleVi
   return (
     <section class={viewed ? 'file viewed' : 'file'} id={'f-' + path} ref={ref} style={{ containIntrinsicSize: placeholder }}>
       <header class="file-h" onContextMenu={(e) => void fileMenu(e)}>
+        <button class="icon-btn file-fold" aria-expanded={!collapsed} aria-label={collapsed ? 'Open this file' : 'Fold this file'} title={`${collapsed ? 'Open' : 'Fold'} this file${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').foldFile)}; ⌥-click: every file${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').foldAll)}`} onClick={(e) => onFold(e.altKey)}>
+          <Octicon name={collapsed ? 'chevron-right' : 'chevron-down'} />
+        </button>
         {file.status !== 'modified' && <span class={`st s-${file.status}`}><Tg i={file.status} t={file.status} /></span>}{/* modified: the usual, untagged */}
         {/* The file's name, prominent; its Gradle module, if known; its folder small beside them (within the module, below
             src/), cut from the left (the nearest folders stay); the full path on hover. */}
@@ -3916,7 +3939,7 @@ function FileSection({ file, ctx, threads, drafts, viewed, collapsed, onToggleVi
       </header>
       {collapsed ? (
         <button class="collapsed-row" onClick={onExpand}>
-          Viewed. <span class="collapsed-show">Show {file.additions + file.deletions} changed line{file.additions + file.deletions === 1 ? '' : 's'}</span>
+          {viewed ? 'Viewed.' : 'Folded.'} <span class="collapsed-show">Show {file.additions + file.deletions} changed line{file.additions + file.deletions === 1 ? '' : 's'}</span>
         </button>
       ) : (
         <>

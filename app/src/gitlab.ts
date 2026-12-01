@@ -653,11 +653,11 @@ export async function getLabPushPoints(repo: string, n: number): Promise<PushPoi
     // Each commit's pipeline, as the MR's Commits tab marks it: the newest per commit (the list is newest first).
     pages<any>(split(repo).host, `/projects/${pid(repo)}/merge_requests/${n}/pipelines?per_page=100`).catch(() => []),
   ]);
-  const ci = new Map<string, Check['state']>();
-  for (const p of runs) if (!ci.has(p.sha)) ci.set(p.sha, JOB_STATE[String(p.status).toUpperCase()] ?? 'pending'); // running, pending, created: as its jobs
+  const ci = new Map<string, { state: Check['state']; run: string }>();
+  for (const p of runs) if (!ci.has(p.sha)) ci.set(p.sha, { state: JOB_STATE[String(p.status).toUpperCase()] ?? 'pending', run: String(p.id) }); // running, pending, created: as its jobs
   const ids = new Set(commits.map((c) => c.id));
   return [
-    ...commits.map((c): PushPoint => ({ sha: c.id, label: c.title, at: c.committed_date, ci: ci.get(c.id) })),
+    ...commits.map((c): PushPoint => ({ sha: c.id, label: c.title, at: c.committed_date, ci: ci.get(c.id)?.state, run: ci.get(c.id)?.run })),
     ...vs.filter((v) => !ids.has(v.head_commit_sha)).map((v): PushPoint => ({ sha: v.head_commit_sha, label: 'Before the force-push', at: v.created_at, force: true })),
   ].sort((a, b) => b.at.localeCompare(a.at));
 }
@@ -690,6 +690,17 @@ export async function commitLabSuggestions(repo: string, branch: string, head: s
 
 const JOB_STATE: Record<string, Check['state']> = { SUCCESS: 'success', FAILED: 'failure', CANCELED: 'neutral', CANCELING: 'neutral', SKIPPED: 'neutral', MANUAL: 'neutral', SCHEDULED: 'neutral' };
 const ORDER = ['failure', 'pending', 'success', 'neutral'];
+// A pipeline's jobs (a commit's, from the MR's Commits list), as getLabChecks has the head's.
+export async function getLabPipelineJobs(repo: string, run: string): Promise<Check[]> {
+  const jobs = await pages<any>(split(repo).host, `/projects/${pid(repo)}/pipelines/${run}/jobs?per_page=100`);
+  return jobs
+    .map((j): Check => {
+      const raw = JOB_STATE[String(j.status).toUpperCase()] ?? 'pending';
+      const allowed = raw === 'failure' && j.allow_failure;
+      return { name: `${j.stage ? `${j.stage} / ` : ''}${j.name}`, state: allowed ? 'neutral' : raw, url: j.web_url ?? null, summary: allowed ? 'failed (allowed to fail)' : String(j.status).replace(/_/g, ' '), jobId: j.id, run };
+    })
+    .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || a.name.localeCompare(b.name));
+}
 // The head pipeline's jobs (latest try of each), failures first; "stage / job" as GitHub's are "workflow / job".
 export async function getLabChecks(repo: string, n: number): Promise<Check[]> {
   const { host } = split(repo);

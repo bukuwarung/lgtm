@@ -1140,7 +1140,7 @@ export async function getStatus(repo: string, n: number): Promise<{ reviewDecisi
 
 // Points in a PR's history to show changes after: each of its commits, and each force-push (from what was there
 // before it), newest first.
-export type PushPoint = { sha: string; label: string; at: string; force?: boolean; ci?: Check['state'] }; // ci: its checks, rolled up, as GitHub's Commits tab marks each
+export type PushPoint = { sha: string; label: string; at: string; force?: boolean; ci?: Check['state']; run?: string }; // run: GitLab's pipeline of it // ci: its checks, rolled up, as GitHub's Commits tab marks each
 // A PR's commits, oldest first (its push points but the force-pushes); a rebase gives them one time, so then in the
 // PR's own order.
 const ROLLUP: Record<string, Check['state']> = { SUCCESS: 'success', FAILURE: 'failure', ERROR: 'failure', PENDING: 'pending', EXPECTED: 'pending' };
@@ -1535,9 +1535,10 @@ export async function getThreads(repo: string, n: number): Promise<Thread[]> {
 export type Check = { name: string; state: 'failure' | 'pending' | 'success' | 'neutral'; url: string | null; summary: string; jobId?: number; run?: string; manual?: boolean; onBase?: Check['state'] | null; required?: boolean }; // required: the base branch's rules need it to pass (GitHub's isRequired; unset on GitLab, whose allowed-to-fail jobs are neutral) // run: a GitLab job's pipeline; manual: a GitLab job waiting to be started, that I may start // onBase: the same check on the base branch's latest commit (a failing one only)
 
 // isRequired: GitHub's own word on whether the base branch's rules (protection or rulesets) need it to pass for this PR.
-const checkFields = (n: string) => `nodes{commit{statusCheckRollup{contexts(first:100){nodes{__typename
+const rollupFields = (n: string) => `statusCheckRollup{contexts(first:100){nodes{__typename
     ... on CheckRun{databaseId name status conclusion startedAt detailsUrl title isRequired(pullRequestNumber:${n}) checkSuite{app{slug} workflowRun{workflow{name}}}}
-    ... on StatusContext{context state targetUrl description isRequired(pullRequestNumber:${n})}}}}}}`;
+    ... on StatusContext{context state targetUrl description isRequired(pullRequestNumber:${n})}}}}`;
+const checkFields = (n: string) => `nodes{commit{${rollupFields(n)}}}`;
 
 const RUN_STATE: Record<string, Check['state']> = {
   SUCCESS: 'success', FAILURE: 'failure', TIMED_OUT: 'failure', ACTION_REQUIRED: 'failure', STARTUP_FAILURE: 'failure',
@@ -1549,7 +1550,16 @@ const CHECK_ORDER = ['failure', 'pending', 'success', 'neutral'];
 // CI checks (GitHub Actions runs and commit statuses) on the PR's head commit, failures first.
 export async function getChecks(repo: string, n: number): Promise<Check[]> {
   if (isLab(repo)) return lab.getLabChecks(repo, n);
-  const nodes = (await prPart(repo, n, 'checks')).commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? [];
+  return toChecks((await prPart(repo, n, 'checks')).commits.nodes[0]?.commit.statusCheckRollup?.contexts.nodes ?? []);
+}
+// One commit's checks, as GitHub's Commits tab lists them under its mark (GitLab: its pipeline's jobs).
+export async function getCommitChecks(repo: string, n: number, p: PushPoint): Promise<Check[]> {
+  if (isLab(repo)) return p.run ? lab.getLabPipelineJobs(repo, p.run) : [];
+  const [owner, name] = repo.split('/');
+  const d = await graphql(`query($owner:String!,$name:String!,$sha:GitObjectID!,$n:Int!){repository(owner:$owner,name:$name){object(oid:$sha){... on Commit{${rollupFields('$n')}}}}}`, { owner, name, sha: p.sha, n });
+  return toChecks(d.repository.object?.statusCheckRollup?.contexts.nodes ?? []);
+}
+function toChecks(nodes: any[]): Check[] {
   // A workflow can run several times on one commit (each PR edit or label change re-triggers it): latest run first, so
   // each check keeps only its newest result below.
   nodes.sort((a: any, b: any) => (b.startedAt ?? '').localeCompare(a.startedAt ?? ''));

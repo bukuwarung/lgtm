@@ -7,9 +7,9 @@ import { codeWithoutTests, inTests, moduleLabel, moduleName, stepIcon, type Plan
 import { AgentMark, BotMark, CheckMark, JiraMark, Octicon, Tg, Who, Lines, Retry, Fold, Time } from './tags.tsx';
 import { AGENTS, useAgents, type AgentId } from './agents.ts';
 import { fileIcon, folderIcon, iconOf } from './fileicons.ts';
-import type { ComponentChildren } from 'preact';
+import { Fragment, type ComponentChildren } from 'preact';
 import { jiraKeys, withKey, withoutKey } from './jira.ts';
-import { type Artifact, getArtifacts, artifactUrl, site, prProjects, addToProject, setProjectStatus, removeFromProject, type ProjectInfo, linkedIssues, parseLinkRef, forgetLinked, closesIn, withoutCloses, updatePR, type LinkedIssue, repoLabels, setLabel, type Label, getPrMeta, getAssignable, getMilestones, setAssignees, setMilestone, setSubscribed, setLocked, type PrMeta, type Milestone, type PushPoint, agentSays, awaitsMe, earlierVerdicts, repeatedFindings, jobLog, playJob, rerunFailedJobs, rerunJob, runOf, rerunRun, cancelRun, waitingRuns, approveRun, reviewDeployment, isLab, type WaitingRun, threadTiers, type Check, type ConversationItem, type Draft, type PR, type PRFile, type Thread } from './github.ts';
+import { type Artifact, getArtifacts, artifactUrl, getCommitChecks, site, prProjects, addToProject, setProjectStatus, removeFromProject, type ProjectInfo, linkedIssues, parseLinkRef, forgetLinked, closesIn, withoutCloses, updatePR, type LinkedIssue, repoLabels, setLabel, type Label, getPrMeta, getAssignable, getMilestones, setAssignees, setMilestone, setSubscribed, setLocked, type PrMeta, type Milestone, type PushPoint, agentSays, awaitsMe, earlierVerdicts, repeatedFindings, jobLog, playJob, rerunFailedJobs, rerunJob, runOf, rerunRun, cancelRun, waitingRuns, approveRun, reviewDeployment, isLab, type WaitingRun, threadTiers, type Check, type ConversationItem, type Draft, type PR, type PRFile, type Thread } from './github.ts';
 
 // noDiff: renamed/copied/mode-changed with no content change, or an empty file added or deleted: nothing to review.
 export type File = PRFile & { generated: boolean; noDiff: boolean; untested?: boolean; lfs?: boolean }; // lfs: .gitattributes puts it in Git LFS
@@ -835,25 +835,43 @@ function CheckEntry({ c, repo, onRefresh, base }: { c: Check; repo: string; onRe
   );
 }
 
+// One commit's checks, under it in the commit list: each as in the Checks section (its log, run it again).
+function CommitChecks({ repo, n, p, base }: { repo: string; n: number; p: PushPoint; base: string }) {
+  const [list, setList] = useState<Check[] | null>(null);
+  const [err, setErr] = useState('');
+  const load = () => (setErr(''), getCommitChecks(repo, n, p).then(setList, (e: Error) => setErr(e.message)));
+  useEffect(() => void load(), [repo, n, p.sha]);
+  return (
+    <div class="ix-commit-checks">
+      {err ? <p class="error ix-pad">Couldn't load its checks: {err} <Retry onClick={load} /></p>
+        : !list ? <div class="ix-pad"><Lines /></div>
+        : !list.length ? <p class="note ix-pad">No checks ran on this commit.</p>
+        : list.map((c) => <CheckEntry key={c.name} c={c} repo={repo} onRefresh={load} base={base} />)}
+    </div>
+  );
+}
 const CI_SAID: Record<Check['state'], string> = { success: 'Its checks passed', failure: 'Its checks failed', pending: 'Its checks are running', neutral: 'Its checks were skipped or cancelled' };
 
 // The files filter, as GitHub's file tree's: names containing the words, and the extensions ticked.
-export type FileFilter = { q: string; setQ: (q: string) => void; exts: [string, number][]; off: Set<string>; toggle: (ext: string | null) => void; total: number; matched: number };
+export type FileFilter = { q: string; setQ: (q: string) => void; exts: [string, number][]; off: Set<string>; toggle: (ext: string | null) => void; total: number; matched: number; hide: Set<'viewed' | 'deleted'>; toggleHide: (k: 'viewed' | 'deleted') => void; viewed: number; deleted: number };
 function FilterFiles({ f }: { f: FileFilter }) {
   const ref = useRef<HTMLInputElement>(null);
   useDetailsKey('filterFiles', () => (ref.current?.focus(), ref.current?.select()));
   const [extsOpen, setExtsOpen] = useState(false);
   useDismiss(extsOpen, () => setExtsOpen(false), '.ix-exts'); // a click away or Esc closes it
-  const on = !!f.q || f.off.size > 0;
+  const on = !!f.q || f.off.size > 0 || f.hide.size > 0;
   return (
     <div class="ix-filter">
       <div class="ix-filter-row">
         <input ref={ref} type="search" placeholder="Filter changed files" aria-label="Filter changed files by name" value={f.q} onInput={(e) => f.setQ(e.currentTarget.value)}
           onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), f.q ? f.setQ('') : e.currentTarget.blur())} />
-        {f.exts.length > 1 && (
+        {(
           <details class="ix-exts" open={extsOpen} onToggle={(e) => setExtsOpen(e.currentTarget.open)}>
-            <summary title="File extensions to show" class={f.off.size ? 'on' : ''}><Octicon name="filter" /></summary>
-            <div class="ix-exts-list" role="group" aria-label="File extensions">
+            <summary title="Which files to show: viewed, deleted, by extension" class={f.off.size || f.hide.size ? 'on' : ''}><Octicon name="filter" /></summary>
+            <div class="ix-exts-list" role="group" aria-label="Which files to show">
+              <label title="Off: the files viewed now leave the diff and the index"><input type="checkbox" checked={!f.hide.has('viewed')} onChange={() => f.toggleHide('viewed')} /> Viewed files <span class="ix-meta">{f.viewed}</span></label>
+              <label><input type="checkbox" checked={!f.hide.has('deleted')} onChange={() => f.toggleHide('deleted')} /> Deleted files <span class="ix-meta">{f.deleted}</span></label>
+              <hr />
               <label><input type="checkbox" checked={!f.off.size} onChange={() => f.toggle(null)} /> All extensions</label>
               {f.exts.map(([x, k]) => (
                 <label key={x}><input type="checkbox" checked={!f.off.has(x)} onChange={() => f.toggle(x)} /> {x} <span class="ix-meta">{k}</span></label>
@@ -862,7 +880,7 @@ function FilterFiles({ f }: { f: FileFilter }) {
           </details>
         )}
       </div>
-      {on && <p class="note ix-pad">{f.matched} of {f.total} changed files match <button class="link" onClick={() => (f.setQ(''), f.toggle(null))}>Clear</button></p>}
+      {on && <p class="note ix-pad">{f.matched} of {f.total} changed files match <button class="link" onClick={() => (f.setQ(''), f.toggle(null), f.hide.forEach(f.toggleHide))}>Clear</button></p>}
     </div>
   );
 }
@@ -1027,6 +1045,9 @@ export function ShortcutIndex({ filter, commits = [], atCommit, fromCommit, read
   const keys = readBindings(localStorage.getItem('shortcuts') ?? '{}');
   // The Files section's commit picker (with more than one): open or not.
   const [pickOpen, setPickOpen] = useState(false);
+  const [checksOf, setChecksOf] = useState<string | null>(null); // the commit whose checks are listed under it
+  // Its key: the checks of the commit on show (from all changes, the last one), the list open at it.
+  useDetailsKey('commitChecks', () => ((c) => c && (setPickOpen(true), setChecksOf(checksOf === c.sha ? null : c.sha), setTimeout(() => document.querySelector('.ix-commit-checks')?.scrollIntoView({ block: 'nearest' }), 50)))(commits.find((c) => c.sha === atCommit) ?? commits.at(-1)));
   const many = commits.length > 1;
   const onShow = [commits.findIndex((c) => c.sha === (fromCommit ?? atCommit)), commits.findIndex((c) => c.sha === atCommit)];
   const unread = commits.filter((c) => !readCommits?.has(c.sha)).length;
@@ -1243,14 +1264,24 @@ export function ShortcutIndex({ filter, commits = [], atCommit, fromCommit, read
                   : <><code>{atCommit.slice(0, 7)}</code> {commits[onShow[1]]?.label}</>}
               </span>
             </summary>
-            <div class="ix-commit-list" onClick={(e) => (e.target as Element).closest('button') && !(e as MouseEvent).shiftKey && setPickOpen(false)}>
+            <div class="ix-commit-list" onClick={(e) => (e.target as Element).closest('button:not(.ix-ck-btn, .ix-commit-checks button)') && !(e as MouseEvent).shiftKey && setPickOpen(false)}>
           {newFrom >= 0 && <Entry label={<><Octicon name="history" /> {commits.length - newFrom} new since your last review, together{hint(keys.newCommits)}</>} onClick={() => onNew?.()} />}
           {unread > 0 && unread < commits.length && <p class="note ix-pad">{unread} not opened yet: Next{hint(keys.nextCommit)} goes to them.</p>}
           {atCommit && <Entry label="All changes" onClick={() => onCommit?.(null)} />}
           {commits.map((c, i) => (
+            <Fragment key={c.sha}>
+            <div class="ix-commit-row">
+            {c.ci && (
+              <button class="ix-ck-btn" aria-expanded={checksOf === c.sha} title={`${CI_SAID[c.ci]}: ${checksOf === c.sha ? 'hide' : 'show'} its checks${hint(keys.commitChecks)}`} onClick={() => setChecksOf(checksOf === c.sha ? null : c.sha)}>
+                <CheckMark state={c.ci} />
+              </button>
+            )}
             <button class={`ix-item ix-commit${readCommits?.has(c.sha) ? ' read' : ''}${newFrom >= 0 && i >= newFrom ? ' new' : ''}`} aria-current={(i >= onShow[0] && i <= onShow[1]) || undefined} onClick={(e) => onCommit?.(c.sha, e.shiftKey)} title={`${c.sha}\n${c.label}${readCommits?.has(c.sha) ? '\nOpened' : ''}\nShift-click: from the commit on show to this one`}>
-              <span class="ix-label">{c.ci ? <CheckMark state={c.ci} title={CI_SAID[c.ci]} /> : <Octicon name="git-commit" />} <code>{c.sha.slice(0, 7)}</code> {c.label} <span class="ix-meta"><Time at={c.at} /></span></span>
+              <span class="ix-label">{!c.ci && <Octicon name="git-commit" />} <code>{c.sha.slice(0, 7)}</code> {c.label} <span class="ix-meta"><Time at={c.at} /></span></span>
             </button>
+            </div>
+            {checksOf === c.sha && <CommitChecks repo={repo} n={pr.number} p={c} base={pr.base.ref} />}
+            </Fragment>
           ))}
             </div>
           </details>

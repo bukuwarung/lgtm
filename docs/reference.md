@@ -26,6 +26,8 @@ On a PR's page each action is ⌥ and a key, so a letter touched by accident doe
 | `⌘F` | Find in every file |
 | `⌘+` / `⌘−` / `⌘0` | Bigger / smaller / default text |
 | `⌥/` | Filter the changed files by name or extension |
+| `⌥-` / `⌥⇧-` | Fold or open the current file / every file (the chevron; ⌥-click it: every file) |
+| `⌥⇧8` (`⌥*`) | The checks of the commit on show, in the commit list |
 | `⌥⇧3` (`⌥#`) | Copy a link to the line under the mouse |
 | `⌥⇧2` (`⌥@`) | The PR's CI artifacts (APKs, reports), to download one |
 | `⌥↵` | The button on the message at the bottom (Undo, Resolve with…), anywhere |
