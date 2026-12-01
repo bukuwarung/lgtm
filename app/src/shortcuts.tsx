@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { hint, readBindings } from './keys.ts';
-import { ask, askText, composing, isDesktop, openExternal, reportError, useDismiss, useFoldBots, usePresence, useStoredFlag, faceOf, pageTerm, shortLogin } from './platform.ts';
+import { ask, askChoice, askText, composing, isDesktop, openExternal, reportError, useDismiss, useFoldBots, usePresence, useStoredFlag, faceOf, pageTerm, shortLogin } from './platform.ts';
 import { isAway, lateFor, statusText } from './slackmsg.ts';
 import { StatusMark } from './emojibox.tsx';
 import { codeWithoutTests, inTests, moduleLabel, moduleName, stepIcon, type PlanStep, fileLabel } from './files.ts';
@@ -408,8 +408,11 @@ function ConvToggles({ repo, n, prNode, canEdit, threads }: { repo: string; n: n
   const subscribe = () => meta && meta.subscribed != null && change({ ...meta, subscribed: !meta.subscribed }, () => setSubscribed(repo, n, prNode, !meta.subscribed), meta.subscribed ? `Unsubscribed: no notifications about this ${T.PR} unless you're mentioned` : `Subscribed to this ${T.PR}'s notifications`);
   const lock = async () => {
     if (!meta || !canEdit) return;
-    if (!meta.locked && !(await ask(`Lock the conversation? Only people with write access can comment.`, 'Lock'))) return;
-    change({ ...meta, locked: !meta.locked }, () => setLocked(repo, n, !meta.locked), meta.locked ? 'Conversation unlocked' : 'Conversation locked');
+    const q = `Lock the conversation? Only people with write access can comment.`;
+    // GitHub asks why (optional), as its Lock conversation dialog does; GitLab doesn't.
+    const why = meta.locked ? '' : isLab(repo) ? ((await ask(q, 'Lock')) ? '' : null) : await askChoice(q, 'Lock', 'Reason', [['', 'No reason'], ['off-topic', 'Off-topic'], ['too heated', 'Too heated'], ['resolved', 'Resolved'], ['spam', 'Spam']]);
+    if (why == null) return;
+    change({ ...meta, locked: !meta.locked }, () => setLocked(repo, n, !meta.locked, why || undefined), meta.locked ? 'Conversation unlocked' : 'Conversation locked');
   };
   useDetailsKey('subscribe', subscribe);
   useDetailsKey('lock', () => void lock());

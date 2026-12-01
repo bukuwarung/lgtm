@@ -1583,7 +1583,7 @@ dialog.ask > p:first-child { font-weight: 600; } /* the question, as a macOS ale
 dialog.ask.danger button.primary { background: light-dark(#cf222e, #da3633); border-color: light-dark(#cf222e, #da3633); color: #fff; }
 dialog.ask.danger button.primary:hover:not(:disabled) { background: light-dark(#a40e26, #b62324); border-color: light-dark(#a40e26, #b62324); }
 dialog.ask form { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-dialog.ask form > input, dialog.ask form > label { flex: 1 0 100%; margin-bottom: 4px; }
+dialog.ask form > input, dialog.ask form > label, dialog.ask form > select { flex: 1 0 100%; margin-bottom: 4px; }
 dialog.pr-dialog { width: min(480px, calc(100vw - 32px)); }
 dialog.pr-dialog form > :is(textarea, .select, select, small, .error) { flex: 1 0 100%; }
 dialog.pr-dialog textarea { min-height: 120px; resize: vertical; font: inherit; }
@@ -2134,3 +2134,18 @@ dialog.ask.new-pr .new-pr-into input { flex: 1; width: auto; font-family: var(--
 .ix-ck-btn + .ix-commit { padding-left: 4px; }
 .ix-commit-checks { margin-left: 18px; border-left: 2px solid var(--border); }
 .ix-exts-list hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+
+/* GitHub's alerts (> [!NOTE] …), as GitHub draws them: GitHub's own comment HTML and markdown.ts's */
+.markdown-alert { margin: 0 0 16px; padding: 8px 16px; border-left: 0.25em solid var(--alert); color: inherit; }
+.markdown-alert > :first-child { margin-top: 0; }
+.markdown-alert > :last-child { margin-bottom: 0; }
+.markdown-alert .markdown-alert-title { display: flex; align-items: center; margin-bottom: 8px; font-weight: 500; line-height: 1; color: var(--alert); }
+.markdown-alert-title svg { flex: none; margin-right: 8px; fill: currentColor; }
+.markdown-alert-note { --alert: light-dark(#0969da, #4493f8); }
+.markdown-alert-tip { --alert: light-dark(#1a7f37, #3fb950); }
+.markdown-alert-important { --alert: light-dark(#8250df, #ab7df8); }
+.markdown-alert-warning { --alert: light-dark(#9a6700, #d29922); }
+.markdown-alert-caution { --alert: light-dark(#d1242f, #f85149); }
+/* Math (math.ts): a displayed formula on its own line, scrolling sideways when wider than the page */
+.math-tex[data-display], math-renderer.js-display-math { display: block; overflow-x: auto; margin: 0.5em 0; }
+.math-tex merror, math-renderer merror { color: var(--delfg); }

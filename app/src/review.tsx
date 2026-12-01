@@ -22,6 +22,7 @@ import { loadLanguages } from './languages.ts';
 import { isMarkdown, md, onDocClick, renderChunks, tidyDoc, toggleTask } from './markdown.ts';
 import { changePosted, CommentMenu, Edited, ReactPick, Reactions, editUnderMouse, loadSocial, postedNow, menuUnderMouse, commentUnderMouse, reactUnderMouse, useSocial } from './social.tsx';
 import { renderMermaid } from './mermaid.ts';
+import { renderMath } from './math.ts';
 import { Editor, setCodeNames } from './editor.tsx';
 import { StaleActions, MergeBox, MergedActions, mergeOnceApproved } from './merge.tsx';
 import { StackNav } from './stacknav.tsx';
@@ -1674,6 +1675,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
     const main = document.querySelector('main');
     reserveImages(main); // before their addresses are swapped for signed ones
     void renderMermaid(main); // conversation, threads, drafts
+    void renderMath(main);
     signRepoImages(main); // their images from a (private) repo
     // Code blocks in comments, in the language of the file they're on (data-lang); see highlightBlocks.
     main?.querySelectorAll<HTMLElement>('.md[data-lang]').forEach((el) => highlightBlocks(el, el.dataset.lang || undefined));
@@ -5381,6 +5383,7 @@ function ChunkView({ html, placed, before = [] }: { html: string; placed: { line
     });
     place(before, ahead.current, (el, host) => (el.matches('tr') ? row(el, host, 'before') : (el.before(host), host)));
     renderMermaid(ref.current);
+    void renderMath(ref.current);
   });
 
   useEffect(

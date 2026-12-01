@@ -2,6 +2,7 @@ import MarkdownIt from 'markdown-it';
 import { emojiMap } from './emoji.ts';
 import { highlightCode, languageFor, splitLines } from './highlight.ts';
 import { copyText } from './platform.ts';
+import { OCTICONS } from './octicons.ts';
 
 // A fence's language; an unmarked one takes the caller's guess (the commented file's, or the PR's main language).
 // Comments and drafts get theirs afterwards from highlightBlocks, which knows which file they're on.
@@ -41,6 +42,50 @@ const anyIn = (set: Set<number>, s: number, e: number) => {
   return false;
 };
 
+// GitHub's alerts: a quote whose first line is [!NOTE], [!TIP], [!IMPORTANT], [!WARNING] or [!CAUTION], drawn as GitHub
+// draws it (its octicon and title, in its colour) and as GitHub's own HTML for comments has it (.markdown-alert).
+const ALERTS: Record<string, string> = { note: 'info', tip: 'light-bulb', important: 'report', warning: 'alert', caution: 'stop' };
+const svg = (name: string) => `<svg class="octicon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">${OCTICONS[name].map((d) => `<path d="${d}"></path>`).join('')}</svg>`;
+md.core.ruler.after('block', 'alerts', (state) => {
+  const ts = state.tokens;
+  for (let i = 0; i < ts.length - 2; i++) {
+    if (ts[i].type !== 'blockquote_open' || ts[i + 1].type !== 'paragraph_open') continue;
+    const inline = ts[i + 2];
+    const m = inline.content.match(/^\[!(note|tip|important|warning|caution)\][ \t]*(?:\n|$)/i);
+    if (!m) continue;
+    const rest = inline.content.slice(m[0].length);
+    if (!rest.trim() && ts[i + 4]?.type === 'blockquote_close') continue; // nothing in it: GitHub leaves it a quote
+    let j = i + 1;
+    while (!(ts[j].type === 'blockquote_close' && ts[j].level === ts[i].level)) j++;
+    ts[i].tag = ts[j].tag = 'div';
+    ts[i].attrJoin('class', `markdown-alert markdown-alert-${m[1].toLowerCase()}`);
+    const title = Object.assign(new state.Token('alert_title', '', 0), { meta: m[1].toLowerCase() });
+    inline.content = rest;
+    if (rest.trim()) ts.splice(i + 1, 0, title);
+    else ts.splice(i + 1, 3, title); // the marker was the whole paragraph
+  }
+});
+md.renderer.rules.alert_title = (tokens, i) => ((k) => `<p class="markdown-alert-title">${svg(ALERTS[k])}${k[0].toUpperCase() + k.slice(1)}</p>\n`)(tokens[i].meta);
+
+// GitHub's math: $…$ (or $`…`$) inline, $$…$$ displayed, and ```math blocks: placeholders math.ts draws, their source
+// showing till then. An inline one starts and ends on a non-space, and isn't followed by a digit ("$5 and $10" is prose).
+const mathTag = (tex: string, display: boolean) =>
+  `<span class="math-tex" data-tex="${md.utils.escapeHtml(tex)}"${display ? ' data-display=""' : ''}>${md.utils.escapeHtml(display ? `$$${tex}$$` : `$${tex}$`)}</span>`;
+md.inline.ruler.after('escape', 'math', (state, silent) => {
+  const s = state.src, p = state.pos;
+  if (s[p] !== '$') return false;
+  const close = (open: string, shut: string) => ((e) => (e > p + open.length ? [s.slice(p + open.length, e), e + shut.length] as const : null))(s.indexOf(shut, p + open.length));
+  let found: readonly [string, number] | null, display = false;
+  if (s.startsWith('$$', p)) (found = close('$$', '$$')), (display = true);
+  else if (s.startsWith('$`', p)) found = close('$`', '`$');
+  else found = ((f) => (f && !/^\s|\s$/.test(f[0]) && !/\d/.test(s[f[1]] ?? '') ? f : null))(close('$', '$'));
+  if (!found) return false;
+  if (!silent) Object.assign(state.push('math_inline', '', 0), { content: found[0], meta: display });
+  state.pos = found[1];
+  return true;
+});
+md.renderer.rules.math_inline = (tokens, i) => mathTag(tokens[i].content, tokens[i].meta);
+
 // When rendering a diffed file, tag every block with its 1-based head line range, whether it has added lines
 // (data-chg), and whether it lies entirely outside the diff (data-nd: shown for context, not commentable, since
 // GitHub only takes line comments on diff lines).
@@ -68,6 +113,7 @@ md.renderer.rules.fence = (tokens, i, opts, env, self) => {
   const diagram = `<div class="mermaid-svg" data-code="${md.utils.escapeHtml(t.content)}"></div>`;
   if (!src || !t.map) {
     if (info === 'mermaid') return diagram;
+    if (info === 'math') return `<div class="math-block">${mathTag(t.content.trim(), true)}</div>\n`;
     // A GitHub suggested change in a pending comment, labelled the way GitHub shows it.
     if (info === 'suggestion') return `<div class="suggestion"><div class="badge">Suggested change</div>${fence(tokens, i, opts, env, self)}</div>`;
     return fence(tokens, i, opts, env, self);
@@ -87,6 +133,7 @@ md.renderer.rules.fence = (tokens, i, opts, env, self) => {
     .join('');
   const cls = info ? ` class="language-${md.utils.escapeHtml(info)}"` : '';
   const chg = (t.attrGet('data-chg') != null ? ' data-chg=""' : '') + (t.attrGet('data-nd') != null ? ' data-nd=""' : '');
+  if (info === 'math') return `<div class="math-block" data-src="${src}"${chg}>${mathTag(t.content.trim(), true)}</div>\n`;
   // A diagram is commentable as a whole; its source stays below (collapsed) for line comments.
   if (info === 'mermaid')
     return `<div class="mermaid-block" data-src="${src}"${chg}>${diagram}<details class="mermaid-source"><summary>Mermaid source</summary><pre><code${cls}>${body}</code></pre></details></div>\n`;

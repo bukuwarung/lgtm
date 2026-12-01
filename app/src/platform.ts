@@ -1510,6 +1510,23 @@ export function askText(text: string, yes: string, placeholder: string, check?: 
   return new Promise((done) => d.addEventListener('close', () => (done(d.returnValue === 'y' ? { text: input.value.trim(), checked: box.checked } : null), d.remove())));
 }
 
+// ask() with a choice (a <select>, the first option picked): the value picked, or null when cancelled.
+export function askChoice(text: string, yes: string, label: string, options: [string, string][]): Promise<string | null> {
+  const d = document.createElement('dialog');
+  d.className = 'ask';
+  d.innerHTML = `<p id="ask-${++askId}"></p><form method="dialog"><select></select><button value="">Cancel</button><button class="primary" value="y"></button></form>`;
+  d.setAttribute('aria-labelledby', `ask-${askId}`);
+  d.querySelector('p')!.textContent = text;
+  d.querySelector('.primary')!.textContent = yes;
+  const sel = d.querySelector('select')!;
+  sel.setAttribute('aria-label', label);
+  for (const [v, l] of options) sel.add(new Option(l, v));
+  document.body.append(d);
+  d.showModal();
+  (d.querySelector('.primary') as HTMLButtonElement).focus();
+  return new Promise((done) => d.addEventListener('close', () => (done(d.returnValue === 'y' ? sel.value : null), d.remove())));
+}
+
 // A key pressed while an input method (Japanese, Chinese, Korean…) is composing: its Enter confirms a character, its
 // arrows pick one, so a box's own Enter or arrow handling must leave it alone. keyCode 229: Safari (the app's WebKit)
 // clears isComposing before the confirming Enter's keydown reaches the page.

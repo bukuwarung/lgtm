@@ -1720,3 +1720,17 @@ test('unlinking: a Jira key out of a title, an issue closing out of a descriptio
   assert.equal(withoutCloses(body, '#12'), 'Adds the export.\n\nFixes #123, and more');
   assert.equal(withoutCloses('Resolves acme/shop#4.', 'acme/shop#4'), '');
 });
+
+test("GitHub's alerts and math in Markdown", () => {
+  const note = md.render('> [!NOTE]\n> Hello **x**\n');
+  assert.match(note, /^<div class="markdown-alert markdown-alert-note">\n<p class="markdown-alert-title"><svg[^>]*>.*<\/svg>Note<\/p>\n<p>Hello <strong>x<\/strong><\/p>\n<\/div>/s);
+  assert.match(md.render('> [!warning] \n> careful\n'), /markdown-alert-warning.*Warning<\/p>\n<p>careful<\/p>/s);
+  assert.match(md.render('> [!NOTE]\n'), /^<blockquote>/); // empty: a plain quote, as on GitHub
+  assert.match(md.render('> [!NOTE] not alone\n'), /^<blockquote>/);
+  assert.match(md.render('Inline $x^2 + y$ here'), /<span class="math-tex" data-tex="x\^2 \+ y">\$x\^2 \+ y\$<\/span>/);
+  assert.match(md.render('$`a<b`$'), /data-tex="a&lt;b"/);
+  assert.match(md.render('$$\n\\frac12\n$$'), /data-tex="\n\\frac12\n" data-display=""/);
+  assert.match(md.render('```math\n\\sqrt{3}\n```\n'), /^<div class="math-block"><span class="math-tex" data-tex="\\sqrt\{3\}" data-display="">/);
+  for (const prose of ['It costs $5 and $10', 'Use $HOME and $PATH ', '`$x$` in code', 'a $ b'])
+    assert.doesNotMatch(md.render(prose), /math-tex/, prose);
+});

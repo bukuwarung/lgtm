@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { getEmojis, renderGfm, siteReplies } from './github.ts';
 import { renderMermaid } from './mermaid.ts';
+import { renderMath } from './math.ts';
 import { composing, own, recentPRs, useSavedReplies } from './platform.ts';
 import { isLab } from './github.ts';
 import { AGENTS, type AgentId } from './agents.ts';
@@ -72,7 +73,7 @@ export function Editor(p: Props) {
     getEmojis(p.repo).then(setEmojis, () => {});
     if (p.autoFocus) area.current?.focus();
   }, []);
-  useEffect(() => void renderMermaid(previewRef.current), [preview]);
+  useEffect(() => void (renderMermaid(previewRef.current), renderMath(previewRef.current)), [preview]);
 
   // Replace the value and put the caret at `caret` (after React-style re-render).
   // The box takes the text and caret at once (not a frame later, when a key typed meanwhile would land where the caret
