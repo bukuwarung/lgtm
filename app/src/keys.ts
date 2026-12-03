@@ -49,7 +49,7 @@ export const ACTIONS = [
   ['label', words('Add a label to the PR (the index)'), 'l'],
   ['milestone', words("Set the PR's milestone (the index)"), 'm'],
   ['editPR', words("Edit the PR's title and description"), 'e'],
-  ['projects', words('Add the PR to a GitHub Project, or set its Status there (the index)'), 'P'],
+  ['projects', words("Set the fields of the GitHub Project the PR is on (Status, priority, iteration…), or add it to one (the index)"), 'P'],
   ['linkIssue', words('Link an issue or a Jira ticket to the PR (the index)'), 'x'],
   ['newIssue', 'A new issue or Jira ticket from the comment under the mouse', 'h'],
   ['copyCheckout', words("Copy the PR's checkout command (gh pr checkout)"), 'Y'],

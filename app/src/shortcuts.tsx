@@ -9,7 +9,7 @@ import { AGENTS, useAgents, type AgentId } from './agents.ts';
 import { fileIcon, folderIcon, iconOf } from './fileicons.ts';
 import { Fragment, type ComponentChildren } from 'preact';
 import { jiraKeys, withKey, withoutKey } from './jira.ts';
-import { type Artifact, getArtifacts, artifactUrl, getCommitChecks, site, prProjects, addToProject, setProjectStatus, removeFromProject, type ProjectInfo, linkedIssues, parseLinkRef, forgetLinked, closesIn, withoutCloses, updatePR, type LinkedIssue, repoLabels, setLabel, type Label, getPrMeta, getAssignable, getMilestones, setAssignees, setMilestone, setSubscribed, setLocked, type PrMeta, type Milestone, type PushPoint, agentSays, awaitsMe, checkReport, earlierVerdicts, repeatedFindings, jobLog, playJob, rerunFailedJobs, rerunJob, runOf, rerunRun, cancelRun, waitingRuns, approveRun, reviewDeployment, isLab, type WaitingRun, threadTiers, type Check, type ConversationItem, type Draft, type PR, type PRFile, type Thread } from './github.ts';
+import { type Artifact, getArtifacts, artifactUrl, getCommitChecks, site, prProjects, addToProject, removeFromProject, setProjectField, type ProjectInfo, linkedIssues, parseLinkRef, forgetLinked, closesIn, withoutCloses, updatePR, type LinkedIssue, repoLabels, setLabel, type Label, getPrMeta, getAssignable, getMilestones, setAssignees, setMilestone, setSubscribed, setLocked, type PrMeta, type Milestone, type PushPoint, agentSays, awaitsMe, checkReport, earlierVerdicts, repeatedFindings, jobLog, playJob, rerunFailedJobs, rerunJob, runOf, rerunRun, cancelRun, waitingRuns, approveRun, reviewDeployment, isLab, type WaitingRun, threadTiers, type Check, type ConversationItem, type Draft, type PR, type PRFile, type Thread } from './github.ts';
 
 // noDiff: renamed/copied/mode-changed with no content change, or an empty file added or deleted: nothing to review.
 export type File = PRFile & { generated: boolean; noDiff: boolean; untested?: boolean; lfs?: boolean }; // lfs: .gitattributes puts it in Git LFS
@@ -244,7 +244,7 @@ function DetailsSec({ repo, pr, canEdit }: { repo: string; pr: PR; canEdit: bool
   const [projErr, setProjErr] = useState('');
   const [issues, setIssues] = useState<LinkedIssue[]>([]);
   const [adding, setAdding] = useState<Adding>(null);
-  const [statusOf, setStatusOf] = useState<string | null>(null);
+  const [fieldOf, setFieldOf] = useState<{ p: string; f?: string } | null>(null); // a Project's fields (GitHub's sidebar's), then one's options
   const [err, setErr] = useState('');
   const keys = readBindings(localStorage.getItem('shortcuts') ?? '{}');
   const loadProjects = () => prProjects(repo, n).then((l) => (setProjects(l), setProjErr('')), (e) => setProjErr(e.message));
@@ -253,7 +253,8 @@ function DetailsSec({ repo, pr, canEdit }: { repo: string; pr: PR; canEdit: bool
   const open = (k: Adding) => canEdit && (k !== 'project' || !lab) && (setAdding(k), toPick('ix-details'));
   useDetailsKey('label', () => open('label'));
   useDetailsKey('milestone', () => open('milestone'));
-  useDetailsKey('projects', () => open('project'));
+  // Its key: the fields of the first Project it's on (which can add it to another), else adding it to one.
+  useDetailsKey('projects', () => (onProjects[0]?.fields.length && canEdit ? (setAdding(null), setFieldOf({ p: onProjects[0].id }), toPick('ix-details')) : open('project')));
   useDetailsKey('linkIssue', () => open('link'));
   const tickets = jiraKeys(pr.title, pr.head.ref);
   const onProjects = projects?.filter((p) => p.item) ?? [];
@@ -330,15 +331,46 @@ function DetailsSec({ repo, pr, canEdit }: { repo: string; pr: PR; canEdit: bool
           onClose={close}
         />
       )}
-      {statusOf && ((p) => p?.status && (
-        <Picker
-          placeholder={`Status on ${p.title}…`}
-          empty="No such status."
-          load={async (q) => p.status!.options.filter((o) => has(q, o.name)).map((o) => ({ key: o.id, label: <>{o.name}{o.name === p.item?.status && <small> · now</small>}</> }))}
-          onPick={(o) => (setStatusOf(null), void project(setProjectStatus(p.id, p.item!.id, p.status!.field, o)))}
-          onClose={() => setStatusOf(null)}
-        />
-      ))(onProjects.find((p) => p.id === statusOf))}
+      {fieldOf && ((p) => {
+        if (!p?.item) return null;
+        const f = p.fields.find((x) => x.id === fieldOf.f);
+        const now = (x: { id: string }) => p.item!.values[x.id];
+        const set = (x: (typeof p.fields)[number], v: string | null) => (setFieldOf(null), void project(setProjectField(p.id, p.item!.id, x, v)));
+        // A text, number or date: typed (empty clears it).
+        const type = async (x: (typeof p.fields)[number]) => {
+          setFieldOf(null);
+          const a = await askText(`${x.name} on ${p.title}${now(x) ? ` (now ${now(x)})` : ''}`, 'Set', x.type === 'DATE' ? 'YYYY-MM-DD (empty clears it)' : x.type === 'NUMBER' ? 'A number (empty clears it)' : 'Text (empty clears it)');
+          if (!a) return;
+          const v = a.text.trim();
+          if (v && x.type === 'DATE' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return setErr('A date is written YYYY-MM-DD');
+          if (v && x.type === 'NUMBER' && !Number.isFinite(Number(v))) return setErr(`${v} isn't a number`);
+          set(x, v || null);
+        };
+        return f ? (
+          <Picker
+            key={f.id}
+            placeholder={`${f.name} on ${p.title}…`}
+            empty="No such option."
+            load={async (q) => [...(f.options ?? []).filter((o) => has(q, o.name)).map((o) => ({ key: o.id, label: <>{o.name}{o.name === now(f) && <small> · now</small>}</> })), ...(now(f) ? [{ key: '\0clear', label: <small>Clear {f.name}</small> }] : [])]}
+            onPick={(o) => set(f, o === '\0clear' ? null : o)}
+            onClose={() => setFieldOf(null)}
+          />
+        ) : (
+          <Picker
+            key="fields"
+            placeholder={`A field on ${p.title}…`}
+            empty="No such field."
+            load={async (q) => [...p.fields.filter((x) => has(q, x.name)).map((x) => ({ key: x.id, label: <>{x.name}<small> · {now(x) ?? '—'}</small></> })), ...(has(q, 'add another project') ? [{ key: '\0add', label: <small>Add it to another Project…</small> }] : [])]}
+            onPick={(id) => {
+              if (id === '\0add') return void (setFieldOf(null), open('project'));
+              const x = p.fields.find((y) => y.id === id)!;
+              if (x.type === 'SINGLE_SELECT' || x.type === 'ITERATION') setFieldOf({ p: p.id, f: x.id });
+              else void type(x);
+            }}
+            onClose={() => setFieldOf(null)}
+          />
+        );
+      })(onProjects.find((p) => p.id === fieldOf.p))}
       {/* Labels, milestone, time, Projects, tickets and issues: one row of chips, wrapping as it needs. */}
       {count > 0 && (
         <div class="ix-labels">
@@ -370,8 +402,8 @@ function DetailsSec({ repo, pr, canEdit }: { repo: string; pr: PR; canEdit: bool
         {onProjects.length > 0 && (
           <>
             {onProjects.map((p) => (
-              <span class="label-chip" title={p.status ? `${p.title}: ${p.item!.status ?? 'no status'}${canEdit ? '. Click to change it' : ''}` : p.title}>
-                <button class="chip-btn" disabled={!canEdit || !p.status} onClick={() => setStatusOf(p.id)}><Octicon name="tasklist" /> {p.title}{p.item!.status && <small> · {p.item!.status}</small>}</button>
+              <span class="label-chip" title={[p.title, ...p.fields.filter((f) => p.item!.values[f.id]).map((f) => `${f.name}: ${p.item!.values[f.id]}`), ...(canEdit && p.fields.length ? ['Click to change its fields'] : [])].join('\n')}>
+                <button class="chip-btn" disabled={!canEdit || !p.fields.length} onClick={() => (setAdding(null), setFieldOf({ p: p.id }))}><Octicon name="tasklist" /> {p.title}{p.item!.status && <small> · {p.item!.status}</small>}</button>
                 {canEdit && <button class="label-x" aria-label={`Take it off ${p.title}`} title={`Take it off ${p.title}`} onClick={() => void project(removeFromProject(p.id, p.item!.id))}>×</button>}
               </span>
             ))}

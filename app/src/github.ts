@@ -2205,20 +2205,38 @@ export const createIssue = async (repo: string, title: string, body: string): Pr
 
 // GitHub Projects the PR can go on (its owner's, newest first), the ones it's on with their Status, and setting it.
 // They need gh's project scope (gh auth refresh -s project): without it GitHub says so, and the error says how.
-export type ProjectInfo = { id: string; title: string; status?: { field: string; options: { id: string; name: string }[] }; item?: { id: string; status?: string } };
+// fields: the ones set per item that GitHub's sidebar edits (Status, single select, text, number, date, iteration); a PR's own
+// (assignees, labels, milestone…) are edited as the PR's. values: by field id, as shown.
+export type ProjectField = { id: string; name: string; type: 'SINGLE_SELECT' | 'TEXT' | 'NUMBER' | 'DATE' | 'ITERATION'; options?: { id: string; name: string }[] };
+export type ProjectInfo = { id: string; title: string; status?: { field: string; options: { id: string; name: string }[] }; fields: ProjectField[]; item?: { id: string; status?: string; values: Record<string, string> } };
+const OWN_FIELDS = new Set(['SINGLE_SELECT', 'TEXT', 'NUMBER', 'DATE', 'ITERATION']);
 const scopeHint = (e: Error) => (/scope|project/i.test(e.message) && /INSUFFICIENT_SCOPES|required scopes|read:project|project/i.test(e.message) ? new Error('Needs gh\'s project permission: run gh auth refresh -s project, then try again') : e);
 export async function prProjects(repo: string, n: number): Promise<ProjectInfo[]> {
   const [o, r] = repo.split('/');
-  const P = `projectsV2(first:30,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{id title closed field(name:"Status"){...on ProjectV2SingleSelectField{id options{id name}}}}}`;
+  const F = '...on ProjectV2FieldCommon{id}';
+  const P = `projectsV2(first:30,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{id title closed field(name:"Status"){...on ProjectV2SingleSelectField{id options{id name}}}
+    fields(first:30){nodes{...on ProjectV2FieldCommon{id name dataType} ...on ProjectV2SingleSelectField{options{id name}} ...on ProjectV2IterationField{configuration{iterations{id title startDate}}}}}}}`;
   const d = await graphql(
     `query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){owner{...on Organization{${P}} ...on User{${P}}}
-      pullRequest(number:$n){projectItems(first:20){nodes{id project{id} fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}`,
+      pullRequest(number:$n){projectItems(first:20){nodes{id project{id} fieldValueByName(name:"Status"){...on ProjectV2ItemFieldSingleSelectValue{name}}
+        fieldValues(first:30){nodes{...on ProjectV2ItemFieldSingleSelectValue{name field{${F}}} ...on ProjectV2ItemFieldTextValue{text field{${F}}} ...on ProjectV2ItemFieldNumberValue{number field{${F}}}
+          ...on ProjectV2ItemFieldDateValue{date field{${F}}} ...on ProjectV2ItemFieldIterationValue{title field{${F}}}}}}}}}}`,
     { o, r, n },
   ).catch((e) => Promise.reject(scopeHint(e)));
-  const items = new Map<string, { id: string; status?: string }>((d.repository.pullRequest.projectItems.nodes as any[]).map((i) => [i.project.id, { id: i.id, status: i.fieldValueByName?.name }]));
+  const shown = (v: any) => v.name ?? v.text ?? (v.number != null ? String(v.number) : undefined) ?? (v.date ? new Date(v.date + 'T00:00').toLocaleDateString() : undefined) ?? v.title;
+  const items = new Map<string, NonNullable<ProjectInfo['item']>>((d.repository.pullRequest.projectItems.nodes as any[]).map((i) => [i.project.id, {
+    id: i.id, status: i.fieldValueByName?.name,
+    values: Object.fromEntries(((i.fieldValues?.nodes ?? []) as any[]).filter((v) => v.field?.id && shown(v) != null).map((v) => [v.field.id, shown(v)])),
+  }]));
   return ((d.repository.owner?.projectsV2?.nodes ?? []) as any[])
     .filter((p) => !p.closed || items.has(p.id))
-    .map((p) => ({ id: p.id, title: p.title, status: p.field?.id ? { field: p.field.id, options: p.field.options } : undefined, item: items.get(p.id) }));
+    .map((p) => ({
+      id: p.id, title: p.title, status: p.field?.id ? { field: p.field.id, options: p.field.options } : undefined, item: items.get(p.id),
+      fields: ((p.fields?.nodes ?? []) as any[]).filter((f) => f.id && OWN_FIELDS.has(f.dataType)).map((f) => ({
+        id: f.id, name: f.name, type: f.dataType,
+        options: f.dataType === 'SINGLE_SELECT' ? f.options : f.dataType === 'ITERATION' ? (f.configuration?.iterations ?? []).map((x: any) => ({ id: x.id, name: x.title })) : undefined,
+      })),
+    }));
 }
 export const addToProject = (projectId: string, contentId: string): Promise<string> =>
   graphql(`mutation($p:ID!,$c:ID!){addProjectV2ItemById(input:{projectId:$p,contentId:$c}){item{id}}}`, { p: projectId, c: contentId }).then((d) => d.addProjectV2ItemById.item.id, (e) => Promise.reject(scopeHint(e)));
@@ -2226,6 +2244,16 @@ export const removeFromProject = (projectId: string, itemId: string) =>
   graphql(`mutation($p:ID!,$i:ID!){deleteProjectV2Item(input:{projectId:$p,itemId:$i}){deletedItemId}}`, { p: projectId, i: itemId }).catch((e) => Promise.reject(scopeHint(e)));
 export const setProjectStatus = (projectId: string, itemId: string, fieldId: string, optionId: string) =>
   graphql(`mutation($p:ID!,$i:ID!,$f:ID!,$o:String!){updateProjectV2ItemFieldValue(input:{projectId:$p,itemId:$i,fieldId:$f,value:{singleSelectOptionId:$o}}){clientMutationId}}`, { p: projectId, i: itemId, f: fieldId, o: optionId }).catch((e) => Promise.reject(scopeHint(e)));
+
+// Any of an item's own fields set (GitHub's sidebar's fields), or cleared (null).
+export function setProjectField(projectId: string, itemId: string, f: ProjectField, v: string | null) {
+  const k = { SINGLE_SELECT: 'singleSelectOptionId', ITERATION: 'iterationId', TEXT: 'text', NUMBER: 'number', DATE: 'date' }[f.type];
+  const value = k === 'number' ? Number(v) : v;
+  return (v == null
+    ? graphql(`mutation($p:ID!,$i:ID!,$f:ID!){clearProjectV2ItemFieldValue(input:{projectId:$p,itemId:$i,fieldId:$f}){clientMutationId}}`, { p: projectId, i: itemId, f: f.id })
+    : graphql(`mutation($p:ID!,$i:ID!,$f:ID!,$v:ProjectV2FieldValue!){updateProjectV2ItemFieldValue(input:{projectId:$p,itemId:$i,fieldId:$f,value:$v}){clientMutationId}}`, { p: projectId, i: itemId, f: f.id, v: { [k]: value } })
+  ).catch((e) => Promise.reject(scopeHint(e)));
+}
 
 export type TicketPR = { repo: string; number: number; title: string; state: 'OPEN' | 'CLOSED' | 'MERGED'; isDraft: boolean; author: string; keys: string[] };
 export async function ticketPRs(repo: string, n: number, keys: string[]): Promise<TicketPR[]> {
