@@ -746,7 +746,9 @@ function App() {
   useEffect(() => {
     if (!rm) return;
     const esc = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || (e.target as Element).closest('input, textarea, [contenteditable]') || document.querySelector('.help, .panel, dialog[open]')) return;
+      // Not while a menu, panel or dialog is open (Esc closes that first); review mode's own Finish review, always there
+      // under the PR (submit-inline), isn't one.
+      if (e.key !== 'Escape' || (e.target as Element).closest('input, textarea, [contenteditable]') || document.querySelector('.help, .panel:not(.submit-inline > .panel), dialog[open]')) return;
       setRm(null);
     };
     const skip = () => r && moveOn(r, 'skipped'); // the skip key (keys.ts), from the PR page
