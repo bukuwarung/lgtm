@@ -14,7 +14,7 @@ import { addedLines, interdiff, hiddenChanges, moveRuns, wholeFromPatch, type Mo
 import { inLfs, isGenerated, parseGeneratedRules } from './gitattributes.ts';
 import {
   getChecks, onlyOptionalFail, readNotifications, doneNotifications, baseChecks, onBaseOf, getStatus, requiredChecks, neverRan, getCompare, requestReview, unrequestReview, ownersToAsk, siteBusy, signRelativeImages, signRepoImages, suggestReviewers, whoWrote, type ReviewerPick, unnamedGroup, getBlobInfo, getConversation, slackRecipients, getEmojis, getFiles, getMyLastReview, getPR, getRaw, listDir, getDownloadUrl, getStack, getThreads, getViewed, getViewer,
-  isStalePush, awaitsMe, commitSuggestions, getBuildRoots, getHead, getActivity, editPosted, deletePosted, commentOnCommit, editCommitComment, deleteCommitComment, getPushPoints, prCommits, revertCommit, deleteFileOnBranch, revokeApproval, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, renderGfm, reply, resolveThread, setViewed, submitReview, suggestionOf, type Suggestion,
+  isStalePush, awaitsMe, commitSuggestions, getBuildRoots, getHead, getActivity, editPosted, deletePosted, commentOnCommit, editCommitComment, deleteCommitComment, getPushPoints, prCommits, revertCommit, deleteFileOnBranch, revokeApproval, runPipeline, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, renderGfm, reply, resolveThread, setViewed, submitReview, suggestionOf, type Suggestion,
   discardReview, deleteReviewComment, editReviewComment, getPendingReview, type PendingReview, type Check, type PRFile, type StackLayer, type ConversationItem, type OnCommit, type Draft, type PR, type ReviewEvent, type Thread,
   ticketPRs, linkedIssues, prDeployments, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, reopenPR, convertToDraft, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
 import { highlightBlocks, highlightCode, highlightHunks, languageFor, majorityLanguage, splitLines } from './highlight.ts';
@@ -579,7 +579,7 @@ function dependabotCommands(title: string): { label: string; cmd: string; ask?: 
   ];
 }
 
-function StateMenu({ askQa, merge, rights, dependabot, revoke, ...p }: { revoke?: () => void; rights: PrRights | null; draft: boolean; acting: StateAct | null; act: (a: StateAct) => void; askQa?: boolean; merge?: boolean; dependabot?: { title: string; say: (cmd: string, ask?: string, label?: string) => void } }) {
+function StateMenu({ askQa, merge, rights, dependabot, revoke, run, ...p }: { revoke?: () => void; run?: () => void; rights: PrRights | null; draft: boolean; acting: StateAct | null; act: (a: StateAct) => void; askQa?: boolean; merge?: boolean; dependabot?: { title: string; say: (cmd: string, ask?: string, label?: string) => void } }) {
   const [open, setOpen] = useState(false);
   const pop = useRef<HTMLDivElement>(null);
   useDismiss(open, () => setOpen(false), '.pr-acts');
@@ -599,6 +599,7 @@ function StateMenu({ askQa, merge, rights, dependabot, revoke, ...p }: { revoke?
           {merge && <button title={`Merge it: its merge panel opens in the bar${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').merge)}`} onClick={() => dispatchEvent(new Event('lgtm:merge'))}><Octicon name="git-merge" /> Merge…</button>}
           {askQa && <button title={`Post a QA request for this ${pageTerm().PR} on Slack (you see it first)${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').askQa)}`} onClick={() => dispatchEvent(new Event('lgtm:ask-qa'))}><Octicon name="beaker" /> Ask QA…</button>}
           {rights && <StateActs rights={rights} {...p} skip={['reopen', 'restore']} />}
+          {run && <button title={`Start a new merge request pipeline, as GitLab's Run pipeline: only the jobs the CI config runs for merge requests${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').runPipeline)}`} onClick={run}><Octicon name="play" /> Run pipeline</button>}
           {revoke && <button title={`Take back your approval, as GitLab's Revoke approval${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').revokeApproval)}`} onClick={revoke}><Octicon name="x" /> Revoke approval</button>}
           {dependabot && (
             <>
@@ -1846,6 +1847,13 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
         (e: Error) => setNotice({ ok: false, text: `Couldn't revoke it: ${e.message}` }),
       )
     : undefined;
+  // Run pipeline (GitLab's): a Developer or up, on an open MR.
+  const newPipeline = rights?.runPipeline
+    ? () => runPipeline(repo, n).then(
+        () => (setNotice({ ok: true, text: 'Pipeline started.' }), setTimeout(() => dispatchEvent(new Event('lgtm:checks')), 3000)),
+        (e: Error) => setNotice({ ok: false, text: `Couldn't run a pipeline: ${e.message}` }),
+      )
+    : undefined;
   // Cherry-pick… (GitLab's; GitHub has none): the commit on show, else a merged MR.
   const canPick = isLab(repo) && commitView && firstSha === toSha;
   const pickShown = () => {
@@ -2610,6 +2618,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       checkReport: () => details('checkReport'),
       filterFiles: () => details('filterFiles'),
       fileComments: () => path && toggleQuiet(path),
+      runPipeline: () => (newPipeline ? void newPipeline() : dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: isLab(repo) ? 'You may not run pipelines here' : 'GitHub has no Run pipeline: a workflow is re-run instead', ms: 3000 } }))),
       revokeApproval: () => (revoke ? void revoke() : dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: isLab(repo) ? "You haven't approved it" : 'GitHub has no revoke: a review is dismissed instead', ms: 3000 } }))),
       deleteFile: () => {
         const f = path && files.find((x) => x.filename === path);
@@ -2876,7 +2885,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
           {prDialog && <NewIssueDialog repo={repo} keys={jiraKeys(pr.title, pr.head.ref)} {...prDialog} onClose={() => setPrDialog(null)} />}
           {submitPanel()}
           {/* ⋯ last, as an overflow menu sits */}
-          {((p) => (askQa || p || dependabot || revoke || (rights && (rights.close || rights.updateBranch || rights.restoreMerged))) && <StateMenu rights={rights} draft={!!pr.draft} acting={acting} act={stateAct} askQa={askQa} merge={p} dependabot={dependabot} revoke={revoke} />)(
+          {((p) => (askQa || p || dependabot || revoke || newPipeline || (rights && (rights.close || rights.updateBranch || rights.restoreMerged))) && <StateMenu rights={rights} draft={!!pr.draft} acting={acting} act={stateAct} askQa={askQa} merge={p} dependabot={dependabot} revoke={revoke} run={newPipeline} />)(
             !mine && !!rights?.merge && pr.state === 'open' && !pr.draft && !(pr.user.type === 'Bot' || bots.has(pr.user.login)),
           )}
         </div>

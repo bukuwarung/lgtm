@@ -100,7 +100,8 @@ async function ask(host: string, path: string, init: RequestInit, renewed = fals
   if (!res.ok && res.status !== 404) {
     const body = await res.clone().json().catch(() => null);
     const raw = body?.message ?? body?.error ?? res.statusText;
-    const msg = typeof raw === 'string' ? raw : JSON.stringify(raw);
+    // Validation errors come keyed by field ({"title":["can't be blank"]}; "base" for the whole thing), read as GitLab's page says them.
+    const msg = typeof raw === 'string' ? raw : raw && typeof raw === 'object' && !Array.isArray(raw) ? Object.entries(raw).map(([k, v]) => `${k === 'base' ? '' : `${k} `}${[v].flat().join(' ')}`).join('; ') : JSON.stringify(raw);
     recordError(`GitLab ${res.status} ${path.split('?')[0]}: ${msg}`);
     throw new Error(`GitLab ${res.status}: ${msg}`);
   }
@@ -564,9 +565,9 @@ export const changeLabBase = (repo: string, n: number, base: string) => (forget(
 export const reopenLab = (repo: string, n: number) => send(split(repo).host, `/projects/${pid(repo)}/merge_requests/${n}`, 'PUT', { state_event: 'reopen' });
 // What you may do to an MR (github.ts prRights): GitLab's update right covers closing, reopening and drafts.
 export async function labPrRights(repo: string, n: number) {
-  const m = await getMR(repo, n, 'state sourceBranch sourceBranchExists sourceProjectId targetProjectId diffHeadSha detailedMergeStatus userPermissions{updateMergeRequest pushToSourceBranch canMerge}');
+  const m = await getMR(repo, n, 'state sourceBranch sourceBranchExists sourceProjectId targetProjectId diffHeadSha detailedMergeStatus userPermissions{updateMergeRequest pushToSourceBranch canMerge} project{userPermissions{createPipeline}}');
   const update = !!m.userPermissions?.updateMergeRequest;
-  return { merge: !!m.userPermissions?.canMerge, push: !!m.userPermissions?.pushToSourceBranch, restoreMerged: update && m.state === 'merged' && !m.sourceBranchExists && m.sourceProjectId === m.targetProjectId && !!m.diffHeadSha, close: update && m.state === 'opened', reopen: update && m.state === 'closed' && !!m.sourceBranchExists, restore: update && m.state === 'closed' && !m.sourceBranchExists && m.sourceProjectId === m.targetProjectId && !!m.diffHeadSha, label: update, updateBranch: m.state === 'opened' && !!m.userPermissions?.pushToSourceBranch && m.detailedMergeStatus === 'NEED_REBASE', rebase: true, update, branch: update && m.sourceProjectId === m.targetProjectId && !/^(main|master|develop|dev|staging|production|release\/|hotfix\/)/.test(m.sourceBranch), headRef: { id: `branch:${m.sourceBranch}` }, headRefName: m.sourceBranch as string, headSha: (m.diffHeadSha ?? '') as string };
+  return { runPipeline: m.state === 'opened' && !!m.project?.userPermissions?.createPipeline, merge: !!m.userPermissions?.canMerge, push: !!m.userPermissions?.pushToSourceBranch, restoreMerged: update && m.state === 'merged' && !m.sourceBranchExists && m.sourceProjectId === m.targetProjectId && !!m.diffHeadSha, close: update && m.state === 'opened', reopen: update && m.state === 'closed' && !!m.sourceBranchExists, restore: update && m.state === 'closed' && !m.sourceBranchExists && m.sourceProjectId === m.targetProjectId && !!m.diffHeadSha, label: update, updateBranch: m.state === 'opened' && !!m.userPermissions?.pushToSourceBranch && m.detailedMergeStatus === 'NEED_REBASE', rebase: true, update, branch: update && m.sourceProjectId === m.targetProjectId && !/^(main|master|develop|dev|staging|production|release\/|hotfix\/)/.test(m.sourceBranch), headRef: { id: `branch:${m.sourceBranch}` }, headRefName: m.sourceBranch as string, headSha: (m.diffHeadSha ?? '') as string };
 }
 export const markLabReady = (id: string) => {
   const { repo, n } = mrOf(id);
@@ -793,6 +794,8 @@ export function labBaseChecks(repo: string, ref: string): Promise<Map<string, Ch
 }
 export const playLabJob = async (repo: string, job: number) => void (await send(split(repo).host, `/projects/${pid(repo)}/jobs/${job}/play`, 'POST'));
 export const retryLabJob = async (repo: string, job: number) => void (await send(split(repo).host, `/projects/${pid(repo)}/jobs/${job}/retry`, 'POST'));
+// Run pipeline (the MR's Pipelines tab): a new merge request pipeline, so only the jobs set to run for MRs.
+export const runLabPipeline = async (repo: string, n: number) => void (await send(split(repo).host, `/projects/${pid(repo)}/merge_requests/${n}/pipelines`, 'POST'));
 export const retryLabPipeline = async (repo: string, pipeline: string) => void (await send(split(repo).host, `/projects/${pid(repo)}/pipelines/${pipeline}/retry`, 'POST'));
 // The end of a job's log as GitLab writes it, colours and its collapsible-section markers taken out.
 export async function labJobLog(repo: string, job: number): Promise<string> {

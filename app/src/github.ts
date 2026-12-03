@@ -1669,6 +1669,7 @@ export const rerunFailedJobs = async (repo: string, runId: string, debug = false
   isLab(repo) ? lab.retryLabPipeline(repo, runId) : void (await ok(await gh(`/repos/${repo}/actions/runs/${runId}/rerun-failed-jobs`, rerunInit(debug))));
 // A whole run: every job again, or stopped while it runs (GitHub Actions; a GitLab pipeline retried or cancelled).
 export const rerunRun = async (repo: string, runId: string, debug = false) => (isLab(repo) ? lab.retryLabPipeline(repo, runId) : void (await ok(await gh(`/repos/${repo}/actions/runs/${runId}/rerun`, rerunInit(debug)))));
+export const runPipeline = (repo: string, n: number) => lab.runLabPipeline(repo, n);
 export const cancelRun = async (repo: string, runId: string) => (isLab(repo) ? lab.cancelLabPipeline(repo, runId) : void (await ok(await gh(`/repos/${repo}/actions/runs/${runId}/cancel`, { method: 'POST' }))));
 // Runs on the PR's head waiting on a person (GitHub only): a first-time or fork contributor's, to approve before they
 // run; and deployments to an environment I'm a required reviewer of, to approve or reject.
@@ -2474,7 +2475,7 @@ export async function unnamedGroup(repo: string, n: number, pr: Pick<PR, 'reques
 // label: may add and remove its labels (triage and up; GitLab's update right).
 // merge: may merge it (write and up; GitLab's own say).
 // push: may commit to its branch (suggestions); restoreMerged: its branch is gone after merging and may be made again.
-export type PrRights = { merge: boolean; push?: boolean; restoreMerged?: boolean; close: boolean; reopen: boolean; restore: boolean; updateBranch: boolean; rebase: boolean; label: boolean; update: boolean; branch: boolean; headRef: { id: string } | null; headRefName: string; headSha: string };
+export type PrRights = { runPipeline?: boolean; merge: boolean; push?: boolean; restoreMerged?: boolean; close: boolean; reopen: boolean; restore: boolean; updateBranch: boolean; rebase: boolean; label: boolean; update: boolean; branch: boolean; headRef: { id: string } | null; headRefName: string; headSha: string };
 export async function prRights(repo: string, n: number): Promise<PrRights> {
   if (isLab(repo)) return lab.labPrRights(repo, n);
   const [o, r] = repo.split('/');
