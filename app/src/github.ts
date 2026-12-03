@@ -61,7 +61,7 @@ export type Thread = {
 };
 export type Draft = { id: string; path: string; body: string; side: 'LEFT' | 'RIGHT'; line?: number; startLine?: number };
 export type ReviewEvent = 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES';
-export type ReviewState = 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED' | 'PENDING';
+export type ReviewState = 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED' | 'PENDING' | 'REVOKED'; // REVOKED: a GitLab approval taken back
 export type QueueItem = {
   approvedAt?: string; // approved: when its latest approval came (GitHub; what Browse's "Approved, not merged" sorts by)
   changesAt?: string; // changes requested: when the latest request came (GitHub; Browse's "Changes requested, not updated")
@@ -117,7 +117,7 @@ export type QueueItem = {
   optionalFailing?: boolean; // its failing checks are all optional (the base branch's rules don't need them): getOptionalFailing
   estimate?: Estimate; // rough time to review (files.ts), filled in after the list loads (getEstimates)
 };
-export type ConversationItem = { id: string; node?: string; body?: string; author: string; avatar?: string; html: string; at: string; url: string; state?: ReviewState; bot: boolean; commit?: string; onCommit?: OnCommit }; // commit: the head a review was of; onCommit: a comment on one of its commits
+export type ConversationItem = { id: string; node?: string; body?: string; author: string; avatar?: string; html: string; at: string; url: string; state?: ReviewState; bot: boolean; commit?: string; onCommit?: OnCommit; internal?: boolean }; // internal: a GitLab internal note (project members only); commit: the head a review was of; onCommit: a comment on one of its commits
 
 export type OnCommit = { sha: string; short: string; path?: string; position?: number }; // position: its line in the commit's diff
 
@@ -1976,8 +1976,8 @@ export async function postAgentFindings(repo: string, n: number, pr: PR, drafts:
 
 // GraphQL rather than REST: only addPullRequestReviewThread supports file-level comments inside a review.
 // `pending`: my review already open on GitHub, to add to and send (never deleted here if something fails).
-export async function submitReview(prId: string, commitOID: string, event: ReviewEvent, body: string, drafts: Draft[], pending?: string) {
-  if (isLabId(prId)) return lab.submitLabReview(prId, commitOID, event, body, drafts);
+export async function submitReview(prId: string, commitOID: string, event: ReviewEvent, body: string, drafts: Draft[], pending?: string, internal = false) {
+  if (isLabId(prId)) return lab.submitLabReview(prId, commitOID, event, body, drafts, internal);
   const reviewId =
     pending ??
     (
@@ -2453,6 +2453,14 @@ export async function prRights(repo: string, n: number): Promise<PrRights> {
   const push = ['WRITE', 'MAINTAIN', 'ADMIN'].includes(d?.viewerPermission);
   return { merge: push, push: push && !p?.isCrossRepository, restoreMerged: !!p?.merged && !p.headRef && !p.isCrossRepository && push, close: !!p?.viewerCanClose, reopen: !!p?.viewerCanReopen && !!p.headRef, restore: !!p?.viewerCanReopen && !p.headRef && !p.isCrossRepository && push, updateBranch: !!p?.viewerCanUpdateBranch, rebase: false, label: ['TRIAGE', 'WRITE', 'MAINTAIN', 'ADMIN'].includes(d?.viewerPermission), update: !!p?.viewerCanUpdate, branch: !!p?.viewerCanUpdate && !p.isCrossRepository && !KEEP.test(p.headRefName), headRef: p?.headRef ?? null, headRefName: p?.headRefName ?? '', headSha: p?.headRefOid ?? '' };
 }
+// Revoke approval (GitLab's; a GitHub approval can only be dismissed).
+export const revokeApproval = (repo: string, n: number) => lab.unapproveLab(repo, n);
+// A file of the PR deleted on its branch, as Files changed → Delete file does: one commit ("Delete <path>", GitHub's
+// words), refused if the branch moved since.
+export const deleteFileOnBranch = (headRepo: string, branch: string, head: string, path: string) =>
+  graphql(`mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid}}}`, {
+    input: { branch: { repositoryNameWithOwner: headRepo, branchName: branch }, expectedHeadOid: head, fileChanges: { deletions: [{ path }] }, message: { headline: `Delete ${path}` } },
+  });
 // Its branch again, at the commit the PR last had (both forges keep it), so it can be reopened.
 export const restoreBranch = (repo: string, r: PrRights) =>
   isLab(repo) ? lab.restoreLabBranch(repo, r.headRefName, r.headSha) : json(`/repos/${repo}/git/refs`, { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${r.headRefName}`, sha: r.headSha }) });

@@ -317,7 +317,7 @@ export async function getLabFiles(repo: string, n: number): Promise<PRFile[]> {
 // The MR's discussions, once per load: threads on the code, and the conversation (comments, and verdicts from
 // GitLab's own notes: "approved this merge request", "requested changes").
 const DISCUSSIONS = `query($p:ID!,$i:String!,$after:String){project(fullPath:$p){mergeRequest(iid:$i){id diffHeadSha awardEmoji{nodes{name user{username}}} discussions(first:100,after:$after){pageInfo{hasNextPage endCursor}
-  nodes{id resolved resolvable userPermissions{resolveNote} truncatedDiffLines{text} notes{nodes{id body bodyHtml system url createdAt author{username avatarUrl bot} awardEmoji{nodes{name user{username}}} userPermissions{adminNote awardEmoji}
+  nodes{id resolved resolvable userPermissions{resolveNote} truncatedDiffLines{text} notes{nodes{id body bodyHtml system internal url createdAt author{username avatarUrl bot} awardEmoji{nodes{name user{username}}} userPermissions{adminNote awardEmoji}
     position{filePath oldPath newPath oldLine newLine positionType diffRefs{headSha}}}}}}}}}`;
 const noteDiscussion = new Map<number, string>(); // note id → its discussion's id, for replies
 const seen = new Map<string, { at: number; p: Promise<{ head: string; nodes: any[]; mr: { id: string; awards: any[] } }> }>();
@@ -407,7 +407,7 @@ export async function getLabThreads(repo: string, n: number): Promise<Thread[]> 
   }
   return threads;
 }
-const VERDICT: [RegExp, ReviewState][] = [[/^approved this merge request/, 'APPROVED'], [/^requested changes/, 'CHANGES_REQUESTED']];
+const VERDICT: [RegExp, ReviewState][] = [[/^approved this merge request/, 'APPROVED'], [/^unapproved this merge request/, 'REVOKED'], [/^requested changes/, 'CHANGES_REQUESTED']];
 // An overview thread's replies come as comments of their own, in time order (lgtm's conversation is flat), each
 // opening with whom it answers and a link to the comment it follows.
 export async function getLabConversation(repo: string, n: number): Promise<ConversationItem[]> {
@@ -424,10 +424,17 @@ export async function getLabConversation(repo: string, n: number): Promise<Conve
         return v ? [{ id: 'r' + num(x.id), ...who, html: '', at: x.createdAt, url: x.url, state: v, bot: isBot(x.author) }] : [];
       }
       const to = x.replyTo ? `<p class="note">↪ In reply to <a href="${esc(x.replyTo.url)}">@${esc(x.replyTo.author?.username ?? 'ghost')}</a></p>` : '';
-      return [{ id: 'c' + num(x.id), node: gid(host, x.id), body: x.body, ...who, html: to + absHtml(host, x.bodyHtml), at: x.createdAt, url: x.url, bot: isBot(x.author) || (agents && agentSays(x.body)) }];
+      return [{ id: 'c' + num(x.id), node: gid(host, x.id), body: x.body, ...who, html: to + absHtml(host, x.bodyHtml), at: x.createdAt, url: x.url, bot: isBot(x.author) || (agents && agentSays(x.body)), ...(x.internal ? { internal: true } : {}) }];
     })
-    .sort((a, b) => a.at.localeCompare(b.at));
+    .sort((a, b) => a.at.localeCompare(b.at))
+    // An approval taken back (Revoke approval) no longer counts: only the revoke shows.
+    .filter((c, i, all) => !(c.state === 'APPROVED' && all.slice(i + 1).some((x) => x.author === c.author && x.state === 'REVOKED')));
 }
+// Revoke approval, as the MR's button: my approval taken back.
+export const unapproveLab = async (repo: string, n: number) => {
+  await send(split(repo).host, `/projects/${pid(repo)}/merge_requests/${n}/unapprove`, 'POST');
+  forget(repo, n);
+};
 
 // Each diff line's place as GitLab names it, old and new (an added line's old place is where it would be, a removed
 // line's new one likewise): what a comment's old_line/new_line and line codes are made of.
@@ -485,7 +492,7 @@ export const deleteLabNote = (id: string) =>
 
 // A review: lgtm's drafts as GitLab draft notes, published together (with any I started on GitLab), then the summary
 // and the verdict.
-export async function submitLabReview(prId: string, commitOID: string, event: ReviewEvent, body: string, drafts: Draft[]) {
+export async function submitLabReview(prId: string, commitOID: string, event: ReviewEvent, body: string, drafts: Draft[], internal = false) {
   const { repo, n } = mrOf(prId);
   const { host } = split(repo);
   const base = `/projects/${pid(repo)}/merge_requests/${n}`;
@@ -499,7 +506,7 @@ export async function submitLabReview(prId: string, commitOID: string, event: Re
     await send(host, `${base}/draft_notes`, 'POST', { note: noteBody(x), position });
   }
   if (drafts.length || (await getLabPending(repo, n))) await send(host, `${base}/draft_notes/bulk_publish`, 'POST');
-  if (body) await send(host, `${base}/notes`, 'POST', { body });
+  if (body) await send(host, `${base}/notes`, 'POST', { body, ...(internal ? { internal: true } : {}) }); // internal: members only
   if (event === 'APPROVE') await send(host, `${base}/approve`, 'POST', { sha: commitOID });
   if (event === 'REQUEST_CHANGES') await mutate(host, `mutation($p:ID!,$i:String!){mergeRequestRequestChanges(input:{projectPath:$p,iid:$i}){errors}}`, { p: split(repo).path, i: String(n) });
   forget(repo, n);

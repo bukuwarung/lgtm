@@ -14,7 +14,7 @@ import { addedLines, interdiff, hiddenChanges, moveRuns, wholeFromPatch, type Mo
 import { inLfs, isGenerated, parseGeneratedRules } from './gitattributes.ts';
 import {
   getChecks, onlyOptionalFail, readNotifications, doneNotifications, baseChecks, onBaseOf, getStatus, requiredChecks, neverRan, getCompare, requestReview, unrequestReview, ownersToAsk, siteBusy, signRelativeImages, signRepoImages, suggestReviewers, whoWrote, type ReviewerPick, unnamedGroup, getBlobInfo, getConversation, slackRecipients, getEmojis, getFiles, getMyLastReview, getPR, getRaw, listDir, getDownloadUrl, getStack, getThreads, getViewed, getViewer,
-  isStalePush, awaitsMe, commitSuggestions, getBuildRoots, getHead, getActivity, editPosted, deletePosted, commentOnCommit, editCommitComment, deleteCommitComment, getPushPoints, prCommits, revertCommit, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, renderGfm, reply, resolveThread, setViewed, submitReview, suggestionOf, type Suggestion,
+  isStalePush, awaitsMe, commitSuggestions, getBuildRoots, getHead, getActivity, editPosted, deletePosted, commentOnCommit, editCommitComment, deleteCommitComment, getPushPoints, prCommits, revertCommit, deleteFileOnBranch, revokeApproval, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, renderGfm, reply, resolveThread, setViewed, submitReview, suggestionOf, type Suggestion,
   discardReview, deleteReviewComment, editReviewComment, getPendingReview, type PendingReview, type Check, type PRFile, type StackLayer, type ConversationItem, type OnCommit, type Draft, type PR, type ReviewEvent, type Thread,
   ticketPRs, linkedIssues, prDeployments, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, reopenPR, convertToDraft, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
 import { highlightBlocks, highlightCode, highlightHunks, languageFor, majorityLanguage, splitLines } from './highlight.ts';
@@ -93,6 +93,7 @@ type Ctx = {
   specRefs: Map<string, SpecRef[]>; // where the specs name each changed file
   secrets: Map<string, Map<number, string>>; // added lines that look like a secret, per file: line → what (secrets.ts)
   hardcoded: Map<string, Map<number, string>>; // added UI text written in code, not strings.xml: line → the text (hardcoded.ts)
+  deleteFile?: (path: string) => void; // Delete File… (GitHub: a PR I may push to), after asking
   flagged: Map<string, Map<number, { bad: boolean; why: string }>>; // other line findings (switched off, protections, focused tests, raw HTML, @Transactional): line → its colour and reason
 };
 type SinceComment = { kind: 'same' | 'gone' | 'unknown' } | { kind: 'changed'; lines: Line[] };
@@ -578,7 +579,7 @@ function dependabotCommands(title: string): { label: string; cmd: string; ask?: 
   ];
 }
 
-function StateMenu({ askQa, merge, rights, dependabot, ...p }: { rights: PrRights | null; draft: boolean; acting: StateAct | null; act: (a: StateAct) => void; askQa?: boolean; merge?: boolean; dependabot?: { title: string; say: (cmd: string, ask?: string, label?: string) => void } }) {
+function StateMenu({ askQa, merge, rights, dependabot, revoke, ...p }: { revoke?: () => void; rights: PrRights | null; draft: boolean; acting: StateAct | null; act: (a: StateAct) => void; askQa?: boolean; merge?: boolean; dependabot?: { title: string; say: (cmd: string, ask?: string, label?: string) => void } }) {
   const [open, setOpen] = useState(false);
   const pop = useRef<HTMLDivElement>(null);
   useDismiss(open, () => setOpen(false), '.pr-acts');
@@ -598,6 +599,7 @@ function StateMenu({ askQa, merge, rights, dependabot, ...p }: { rights: PrRight
           {merge && <button title={`Merge it: its merge panel opens in the bar${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').merge)}`} onClick={() => dispatchEvent(new Event('lgtm:merge'))}><Octicon name="git-merge" /> Merge…</button>}
           {askQa && <button title={`Post a QA request for this ${pageTerm().PR} on Slack (you see it first)${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').askQa)}`} onClick={() => dispatchEvent(new Event('lgtm:ask-qa'))}><Octicon name="beaker" /> Ask QA…</button>}
           {rights && <StateActs rights={rights} {...p} skip={['reopen', 'restore']} />}
+          {revoke && <button title={`Take back your approval, as GitLab's Revoke approval${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').revokeApproval)}`} onClick={revoke}><Octicon name="x" /> Revoke approval</button>}
           {dependabot && (
             <>
               <hr />
@@ -1823,6 +1825,27 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       setNotice({ ok: false, text: `Couldn't revert it: ${(e as Error).message}` });
     }
   };
+  // A file deleted on the branch, as GitHub's Files changed menu does (a PR I may push to), after asking.
+  const deleteFile = !isLab(repo) && pr.state === 'open' && rights?.update
+    ? async (path: string) => {
+        if (!(await ask(`Delete ${path} on ${pr.head.ref}? A new commit removes it.`, 'Delete', true))) return;
+        try {
+          await deleteFileOnBranch(headRepo, pr.head.ref, pr.head.sha, path);
+          setNotice({ ok: true, text: `Deleted ${path} on ${pr.head.ref}.` });
+          dispatchEvent(new Event('lgtm:refresh'));
+        } catch (e) {
+          setNotice({ ok: false, text: `Couldn't delete it: ${(e as Error).message}` });
+        }
+      }
+    : undefined;
+  // Revoke approval (GitLab's): my latest verdict here is an approval, on an open MR.
+  const iApproved = isLab(repo) && pr.state === 'open' && !!me && conversation.filter((c) => c.author === me && (c.state === 'APPROVED' || c.state === 'REVOKED')).at(-1)?.state === 'APPROVED';
+  const revoke = iApproved
+    ? () => revokeApproval(repo, n).then(
+        () => (setNotice({ ok: true, text: 'Approval revoked.' }), dispatchEvent(new Event('lgtm:reload-talk')), dispatchEvent(new Event('lgtm:refresh'))),
+        (e: Error) => setNotice({ ok: false, text: `Couldn't revoke it: ${e.message}` }),
+      )
+    : undefined;
   // Cherry-pick… (GitLab's; GitHub has none): the commit on show, else a merged MR.
   const canPick = isLab(repo) && commitView && firstSha === toSha;
   const pickShown = () => {
@@ -1844,7 +1867,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   // Moving on (the next PR, review mode): the next one opens at once and the review goes in the background; a failure
   // says so, with a way back to it, its comments and summary as they were (they're cleared once it's in).
   // toSession: Finish review's "Send it to its session" (unset, from elsewhere: offered in a toast once it's in).
-  async function submit(event: ReviewEvent, body: string, notify: boolean, next: boolean, step: (s: string) => void = () => {}, merge = false, toSession?: boolean): Promise<boolean | 'sending'> {
+  async function submit(event: ReviewEvent, body: string, notify: boolean, next: boolean, step: (s: string) => void = () => {}, merge = false, toSession?: boolean, internal = false): Promise<boolean | 'sending'> {
     if (practice) return onSubmitted(event), onReviewed(null, event), true;
     // Comments still on their way into the pending review: wait for them, then go by what's here and what's there now.
     const k0 = `${repo}#${n}`;
@@ -1896,7 +1919,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       step('Submitting…');
       try {
         if (!sha) sha = (await getPR(repo, n)).head.sha;
-        await submitReview(pr.node_id, sha, event, body, send, pending?.id);
+        await submitReview(pr.node_id, sha, event, body, send, pending?.id, internal);
       } catch (e: any) {
         // Comments that made it into the review on GitHub are there now: a retry sends only the rest.
         if (e.sent?.length) saveDrafts(drafts.filter((d) => !e.sent.includes(d.id))), setPending((p) => p && { ...p, count: p.count + e.sent.length });
@@ -2121,6 +2144,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
     if (done.length) offerUndo(`${done.length} thread${done.length > 1 ? 's' : ''} resolved`, () => Promise.all(done.map((t) => resolveThread(t.id, false))).then(async () => setThreads(await getThreads(repo, n))));
   };
   const ctx: Ctx = {
+    deleteFile,
     codeIx,
     specRefs: refs,
     secrets: secrets.byPath,
@@ -2586,6 +2610,13 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       checkReport: () => details('checkReport'),
       filterFiles: () => details('filterFiles'),
       fileComments: () => path && toggleQuiet(path),
+      revokeApproval: () => (revoke ? void revoke() : dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: isLab(repo) ? "You haven't approved it" : 'GitHub has no revoke: a review is dismissed instead', ms: 3000 } }))),
+      deleteFile: () => {
+        const f = path && files.find((x) => x.filename === path);
+        if (!f) return;
+        if (!deleteFile || f.status === 'removed') return void dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: f.status === 'removed' ? 'This file is already deleted' : `Only on a ${pageTerm().PR} you may push to (GitHub)`, ms: 3000 } }));
+        void deleteFile(path);
+      },
       foldFile: () => path && foldFiles([path], !(folded.has(path) || (seen.has(path) && !expanded.has(path)))),
       foldAll: () => ((open) => foldFiles(shown.map((f) => f.filename), !open))(shown.every((f) => folded.has(f.filename) || (seen.has(f.filename) && !expanded.has(f.filename)))),
       commitChecks: () => details('commitChecks'),
@@ -2845,7 +2876,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
           {prDialog && <NewIssueDialog repo={repo} keys={jiraKeys(pr.title, pr.head.ref)} {...prDialog} onClose={() => setPrDialog(null)} />}
           {submitPanel()}
           {/* ⋯ last, as an overflow menu sits */}
-          {((p) => (askQa || p || dependabot || (rights && (rights.close || rights.updateBranch || rights.restoreMerged))) && <StateMenu rights={rights} draft={!!pr.draft} acting={acting} act={stateAct} askQa={askQa} merge={p} dependabot={dependabot} />)(
+          {((p) => (askQa || p || dependabot || revoke || (rights && (rights.close || rights.updateBranch || rights.restoreMerged))) && <StateMenu rights={rights} draft={!!pr.draft} acting={acting} act={stateAct} askQa={askQa} merge={p} dependabot={dependabot} revoke={revoke} />)(
             !mine && !!rights?.merge && pr.state === 'open' && !pr.draft && !(pr.user.type === 'Bot' || bots.has(pr.user.login)),
           )}
         </div>
@@ -3398,7 +3429,7 @@ type SubmitProps = {
   slackTo: string[] | null;
   threaded: string[];
   slackNote: string;
-  onSubmit: (e: ReviewEvent, body: string, notify: boolean, next: boolean, step: (s: string) => void, merge: boolean, toSession?: boolean) => Promise<boolean | 'sending'>;
+  onSubmit: (e: ReviewEvent, body: string, notify: boolean, next: boolean, step: (s: string) => void, merge: boolean, toSession?: boolean, internal?: boolean) => Promise<boolean | 'sending'>;
   session?: string; // the PR's linked agent session, by kind ("Claude Code session"): the review sent there, if wanted
   canMerge?: boolean; // I may merge it, and it's open and ready: approving can merge it too
   mergeBlock?: string; // why approving can't end in a merge now (then the option is off, saying so)
@@ -3464,6 +3495,9 @@ function SubmitPanel({ session, unviewed = 0, viewAll, discard, inline = false, 
   }, [open]);
   const [body, setBody] = useState('');
   const [event, setEvent] = useState<ReviewEvent>('COMMENT');
+  // GitLab's Internal note: the summary seen by project members only. Per MR, both forms as one, cleared once sent.
+  const [internalOn, setInternal] = useStoredValue(`internal:${saveAs}`, '');
+  const internal = isLab(repo) && !!internalOn && !!body.trim();
   const [busy, setBusy] = useState(''); // what submitting is doing now
   const [err, setErr] = useState('');
   const labels: Record<ReviewEvent, string> = { COMMENT: 'Comment', APPROVE: 'Approve', REQUEST_CHANGES: 'Request changes' };
@@ -3486,8 +3520,9 @@ function SubmitPanel({ session, unviewed = 0, viewAll, discard, inline = false, 
       // The inline form when it's on screen, else the bar's.
       const end = document.querySelector('.submit-inline')?.getBoundingClientRect();
       if (inline !== (!!end && end.top < innerHeight && end.bottom > 0)) return;
-      const { append: add, event: v } = (e as CustomEvent<{ append?: string; event?: ReviewEvent } | null>).detail ?? {};
+      const { append: add, event: v, internal: inside } = (e as CustomEvent<{ append?: string; event?: ReviewEvent; internal?: boolean } | null>).detail ?? {};
       if (v) want.current = v;
+      if (inside) setInternal('1'); // quoting an internal note keeps the reply internal
       if (add) ((b) => (setBody(b), share(b, latest.current.event)))(latest.current.body.trim() ? `${latest.current.body.trimEnd()}\n\n${add}` : add);
       setOpen(true);
       setTimeout(() => root.current?.querySelector<HTMLTextAreaElement>('.panel textarea')?.focus());
@@ -3548,12 +3583,13 @@ function SubmitPanel({ session, unviewed = 0, viewAll, discard, inline = false, 
     setBusy('Submitting…');
     setErr('');
     try {
-      const done = await onSubmit(event, body, notify, next && !authored, setBusy, merging && event === 'APPROVE', session && event !== 'APPROVE' ? toSession : undefined);
+      const done = await onSubmit(event, body, notify, next && !authored, setBusy, merging && event === 'APPROVE', session && event !== 'APPROVE' ? toSession : undefined, internal);
       if (done) {
         if (viewing) viewAll?.();
         setOpen(false);
         setBody('');
         share('', event);
+        setInternal('');
         kept.current = null;
         if (done === true) void storage.remove(saveAs); // still sending: cleared once it's in
       }
@@ -3582,6 +3618,11 @@ function SubmitPanel({ session, unviewed = 0, viewAll, discard, inline = false, 
             autoFocus={!inline}
             placeholder="Leave a review summary (optional) · ⌘↵ to submit"
           />
+          {isLab(repo) && (
+            <label title="The summary is seen by project members only (Reporter and up), as GitLab's Internal note">
+              <input type="checkbox" checked={!!internalOn} onChange={() => setInternal(internalOn ? '' : '1')} /> Internal note
+            </label>
+          )}
           {!authored && (Object.keys(labels) as ReviewEvent[]).map((v) => (
             <label>
               <input type="radio" name={inline ? "event-end" : "event"} checked={event === v} onChange={() => pick(v)} /> {labels[v]}
@@ -3884,6 +3925,7 @@ function FileSection({ file, ctx, threads: all, drafts, viewed, collapsed, onTog
         { text: 'Comment on This File', action: () => ctx.setTarget({ path: p, side: 'RIGHT' }) },
         ...(all.length ? [{ text: quiet ? 'Show Comments' : 'Hide Comments', action: onQuiet }] : []),
         { text: viewed ? 'Mark as Not Viewed' : 'Mark as Viewed', action: onToggleViewed },
+        ...(ctx.deleteFile && file.status !== 'removed' ? [{ item: 'Separator' as const }, { text: 'Delete File…', action: () => ctx.deleteFile!(p) }] : []),
       ],
     });
     await menu.popup();
@@ -5786,7 +5828,7 @@ function quoteSelection(ctx?: Ctx): boolean {
   const onCommit = where.querySelector<HTMLElement>('[data-commit-reply]')?.dataset.commitReply;
   if (thread) dispatchEvent(new CustomEvent('lgtm:quote', { detail: { thread: thread.id.slice(2), quote } }));
   else if (onCommit) dispatchEvent(new CustomEvent('lgtm:commit-reply', { detail: { id: onCommit, text: quote + '\n\n' } }));
-  else dispatchEvent(new CustomEvent('lgtm:finish', { detail: { append: quote } }));
+  else dispatchEvent(new CustomEvent('lgtm:finish', { detail: { append: quote, internal: !!where.querySelector(':scope > .internal-tag, :scope > summary > .internal-tag') } }));
   return true;
 }
 // My PR: every thread waiting on me whose lines later commits changed, answered at once ("Fixed in …", then resolved,
@@ -7004,7 +7046,7 @@ function EditDescription({ pr, repo, mentions, onDone, onFail, start }: { pr: PR
 }
 
 const STATE_ICON: Record<string, string> = { APPROVED: 'approved', CHANGES_REQUESTED: 'changes', COMMENTED: 'reply' };
-const STATE_LABEL: Record<string, string> = { APPROVED: 'approved', CHANGES_REQUESTED: 'requested changes', COMMENTED: 'reviewed', DISMISSED: 'review dismissed' };
+const STATE_LABEL: Record<string, string> = { APPROVED: 'approved', CHANGES_REQUESTED: 'requested changes', COMMENTED: 'reviewed', DISMISSED: 'review dismissed', REVOKED: 'revoked approval' };
 
 const botExcerpt = (html: string, max = 100) => (new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
@@ -7198,7 +7240,7 @@ function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads
         const c = Array.isArray(u) ? u[0] : u;
         const head = (
           <>
-            <Avatar login={c.author} src={c.avatar} /> <b class="person-link" onClick={toPerson(c.author, repo)} title={`@${c.author}`}>{shownName(c.author, repo)}</b><BotMark login={c.author} /> {c.onCommit && <CommitPlace on={c.onCommit} />}{c.state && <span class={'rstate r-' + c.state}><Tg i={STATE_ICON[c.state] ?? ''} t={STATE_LABEL[c.state] ?? c.state} /></span>}{' '}
+            <Avatar login={c.author} src={c.avatar} /> <b class="person-link" onClick={toPerson(c.author, repo)} title={`@${c.author}`}>{shownName(c.author, repo)}</b><BotMark login={c.author} /> {c.onCommit && <CommitPlace on={c.onCommit} />}{c.internal && <span class="internal-tag" title="Internal note: only project members (Reporter and up) see it"><Octicon name="eye" /> Internal</span>}{c.state && <span class={'rstate r-' + c.state}><Tg i={STATE_ICON[c.state] ?? ''} t={STATE_LABEL[c.state] ?? c.state} /></span>}{' '}
             <a href={c.url} target="_blank" rel="noopener"><Time at={c.at} /></a> <Edited id={c.node} /><CopyLink url={c.url} />
             {c.html && <AgentsMenu repo={repo} prUrl={pr.html_url} prompt={commentPrompt({ author: c.author, text: botExcerpt(c.html, 4000), url: c.url }, pr, repo)} />}
             <ReactPick id={c.node} />

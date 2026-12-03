@@ -77,6 +77,8 @@ export const ACTIONS = [
   ['filterFiles', words('Filter the changed files by name or extension (the index)'), '/'],
   ['foldFile', 'Fold or open the current file (its chevron)', '-'],
   ['foldAll', 'Fold every file, or open them all again', '_'],
+  ['revokeApproval', words('Revoke your approval (GitLab)'), '('],
+  ['deleteFile', words('Delete the current file on the branch, in a new commit (a PR you may push to; asks first)'), ')'],
   ['fileComments', "Hide or show the current file's review threads", '%'],
   ['commitChecks', words("The checks of the commit on show (from all changes: the last commit's), in the commit list"), '*'],
   ['checkReport', words("The report a check wrote (Jenkins, a scanner…), as GitHub's Checks tab shows it: the first failing one's"), '&'],

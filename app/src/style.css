@@ -2160,3 +2160,4 @@ dialog.ask.new-pr .new-pr-into input { flex: 1; width: auto; font-family: var(--
 .commit-place { color: var(--muted); } .commit-place code { font-size: .92em; }
 button.link.commit-reply { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 0; }
 .ix-report :is(h1, h2, h3, h4, h5, h6) { font-size: 1em; margin: 8px 0 4px; }
+.internal-tag { display: inline-flex; align-items: center; gap: 3px; margin-right: 4px; padding: 0 6px; border-radius: 10px; font-size: calc(11px * var(--ts)); color: light-dark(#9a6700, #d29922); background: light-dark(#fff8c5, #3b2e0a); }
