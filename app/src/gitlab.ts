@@ -7,7 +7,7 @@
 // "gl:host|path!iid", so the calls that only get an ID (resolve a thread, mark ready, merge…) know where to go.
 import { cardText, collapseReviews, personText, setOffline, revertOf, STALE_PUSH } from './github.ts';
 import { kept, fetchGlabToken, glabAccounts, knowFace, own, readBots, readSavedReplies, recordError, agentsAsBots, writeSavedReplies, type GlabAccount } from './platform.ts';
-import type { Artifact, MergedPR, Person, Check, Comment, ConversationItem, Draft, MergeMethod, MergeState, PR, PRFile, PushPoint, QueueItem, ReviewEvent, ReviewState, StackLayer, Thread, LayerStatus, TicketPR, LinkedIssue, StaleBranch, MyReview, Social, Pushed } from './github.ts';
+import type { Artifact, Deployment, MergedPR, Person, Check, Comment, ConversationItem, Draft, MergeMethod, MergeState, PR, PRFile, PushPoint, QueueItem, ReviewEvent, ReviewState, StackLayer, Thread, LayerStatus, TicketPR, LinkedIssue, StaleBranch, MyReview, Social, Pushed } from './github.ts';
 
 export const isLab = (repo: string) => repo.slice(0, repo.indexOf('/')).includes('.');
 export const isLabId = (id: string) => id.startsWith('gl:');
@@ -713,23 +713,59 @@ export async function getLabChecks(repo: string, n: number): Promise<Check[]> {
   const { host } = split(repo);
   const p = (await getMR(repo, n, 'headPipeline{id jobs(first:100){nodes{id name status allowFailure webPath retried canPlayJob stage{name} detailedStatus{label}}}}')).headPipeline;
   if (!p) return [];
+  // Its unit test reports (the MR's Test summary): which jobs have one, and how their tests went.
+  const tests = await json(host, `/projects/${pid(repo)}/pipelines/${num(p.id)}/test_report_summary`).catch(() => null);
+  const suiteOf = (id: number) => (tests?.test_suites as any[] | undefined)?.find((s) => s.build_ids?.includes(id) && s.total_count > 0);
   return (p.jobs.nodes as any[])
     .filter((j) => !j.retried)
     .map((j): Check => {
       const raw = JOB_STATE[j.status] ?? 'pending';
       const allowed = raw === 'failure' && j.allowFailure;
+      const suite = suiteOf(num(j.id));
+      const bad = suite ? suite.failed_count + suite.error_count : 0;
       return {
         name: `${j.stage?.name ? `${j.stage.name} / ` : ''}${j.name}`,
         state: allowed ? 'neutral' : raw,
         url: abs(host, j.webPath) ?? null,
-        summary: allowed ? 'failed (allowed to fail)' : j.status === 'MANUAL' ? 'manual: waits to be started' : String(j.detailedStatus?.label ?? j.status).toLowerCase().replace(/_/g, ' '),
+        summary: suite ? `${bad ? `${bad.toLocaleString()} of ` : ''}${suite.total_count.toLocaleString()} tests ${bad ? 'failed' : 'passed'}`
+          : allowed ? 'failed (allowed to fail)' : j.status === 'MANUAL' ? 'manual: waits to be started' : String(j.detailedStatus?.label ?? j.status).toLowerCase().replace(/_/g, ' '),
         jobId: num(j.id),
+        report: suite ? num(j.id) : undefined,
         run: String(num(p.id)),
         // A job waiting for someone to start it (deploy to staging, say), that I may start.
         manual: j.status === 'MANUAL' && !!j.canPlayJob,
       };
     })
     .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || a.name.localeCompare(b.name));
+}
+// Where the MR runs, as its widget's "Deployed to … View app": the head commit's deployments, the latest per environment,
+// with the environment's address and the job's log. GitLab can't ask by commit: the project's latest 50, matched here.
+const DEPLOY_STATE: Record<string, string> = { success: 'success', failed: 'failure', running: 'in_progress', created: 'queued', blocked: 'pending' }; // canceled, skipped: none
+export async function labDeployments(repo: string, sha: string): Promise<Deployment[]> {
+  const { host } = split(repo);
+  const all = (await json(host, `/projects/${pid(repo)}/deployments?order_by=updated_at&sort=desc&per_page=50`)) as any[];
+  const latest = new Map<string, any>();
+  for (const d of all) if (d.sha === sha && d.environment?.name && !latest.has(d.environment.name)) latest.set(d.environment.name, d);
+  return [...latest.values()].flatMap((d) => (DEPLOY_STATE[d.status] ? [{ env: d.environment.name, state: DEPLOY_STATE[d.status], url: d.environment.external_url ?? '', log: d.deployable?.web_url ?? '' }] : []));
+}
+// A job's unit test report, as the MR's Test summary shows it: the count, then each failed test with its error. The
+// pipeline's whole report, asked once per pipeline (every test case is in it).
+const testReports = new Map<string, Promise<any>>();
+export async function labTestReport(repo: string, pipeline: string, job: number): Promise<string> {
+  const { host } = split(repo);
+  const at = `/projects/${pid(repo)}/pipelines/${pipeline}`;
+  const [sum, all] = await Promise.all([
+    json(host, `${at}/test_report_summary`),
+    testReports.get(at) ?? testReports.set(at, json(host, `${at}/test_report`).catch((e) => (testReports.delete(at), Promise.reject(e)))).get(at)!,
+  ]);
+  const name = (sum.test_suites as any[]).find((s) => s.build_ids?.includes(job))?.name;
+  const suite = (all.test_suites as any[]).find((s) => s.name === name);
+  if (!suite) return '';
+  const failed = (suite.test_cases as any[]).filter((t) => t.status === 'failed' || t.status === 'error');
+  const head = `<p><b>${failed.length ? `${failed.length.toLocaleString()} of ${suite.total_count.toLocaleString()} tests failed` : `All ${suite.total_count.toLocaleString()} tests passed`}</b>${suite.skipped_count ? ` · ${suite.skipped_count.toLocaleString()} skipped` : ''}</p>`;
+  const err = suite.suite_error ? `<p>${esc(suite.suite_error)}</p>` : '';
+  const list = failed.slice(0, 50).map((t) => `<li><b>${esc(t.name ?? '')}</b>${t.classname ? ` <code>${esc(t.classname)}</code>` : ''}${t.system_output ? `<pre>${esc(String(t.system_output).slice(0, 1500))}</pre>` : ''}</li>`).join('');
+  return head + err + (list ? `<ul>${list}</ul>` : '') + (failed.length > 50 ? `<p>And ${failed.length - 50} more.</p>` : '');
 }
 // The head pipeline's artifacts: each job's archive (what it keeps for download), by the job's name.
 export async function getLabArtifacts(repo: string, n: number): Promise<Artifact[]> {

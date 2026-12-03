@@ -773,7 +773,7 @@ function CheckEntry({ c, repo, onRefresh, base }: { c: Check; repo: string; onRe
   const [report, setReport] = useState<string | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportErr, setReportErr] = useState('');
-  const loadReport = () => (setReportErr(''), checkReport(repo, c.report!).then(setReport, (e) => setReportErr(e.message)));
+  const loadReport = () => (setReportErr(''), checkReport(repo, c.report!, c.run).then(setReport, (e) => setReportErr(e.message)));
   const toggleReport = () => (setReportOpen(!reportOpen), report === null && loadReport());
   const [logErr, setLogErr] = useState('');
   const loadLog = () => (setLogErr(''), jobLog(repo, c.jobId!).then(setLog, (e) => setLogErr(e.message)));
@@ -793,7 +793,7 @@ function CheckEntry({ c, repo, onRefresh, base }: { c: Check; repo: string; onRe
           {c.onBase && c.onBase !== 'neutral' && <span class="ix-sub"><OnBase c={c} branch={base} /></span>}
         </a>
         {c.report && (
-          <button class={reportOpen ? 'ix-icon-btn ix-report-btn on' : 'ix-icon-btn ix-report-btn'} title={reportOpen ? 'Hide its report' : `Show the report ${c.name} wrote (GitHub's Checks tab)`} aria-label="Report" aria-pressed={reportOpen} onClick={toggleReport}>
+          <button class={reportOpen ? 'ix-icon-btn ix-report-btn on' : 'ix-icon-btn ix-report-btn'} title={reportOpen ? 'Hide its report' : isLab(repo) ? `Show ${c.name}'s unit test report (GitLab's Test summary)` : `Show the report ${c.name} wrote (GitHub's Checks tab)`} aria-label="Report" aria-pressed={reportOpen} onClick={toggleReport}>
             <Icon name="file" />
           </button>
         )}

@@ -7183,7 +7183,12 @@ function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads
             {k ? ', ' : ' · assigned to '}
             <span class="person-link" onClick={toPerson(a.login, repo)} title={`@${a.login}`}>{shownName(a.login, repo)}</span>
           </span>
-        ))}{' '}
+        ))}
+        {/* Where it goes, as GitHub's "wants to merge into base from head" (a fork's branch with its owner); click copies. */}
+        <span class="pr-branches" title={`${pr.merged ? 'Merged' : 'To merge'} into ${pr.base.ref}, from ${pr.head.ref}`}>
+          {' · into '}<CopyCode>{pr.base.ref}</CopyCode>{' from '}
+          <CopyCode text={pr.head.ref}>{pr.head.repo && pr.head.repo.full_name !== repo ? `${pr.head.repo.owner.login}:${pr.head.ref}` : pr.head.ref}</CopyCode>
+        </span>{' '}
         <Edited id={pr.node_id} /><CopyLink url={pr.html_url} />
         <ReactPick id={pr.node_id} />
         {(canEdit || me === pr.user.login) && !editing && (

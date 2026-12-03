@@ -1575,7 +1575,7 @@ export async function getThreads(repo: string, n: number): Promise<Thread[]> {
 }
 
 // jobId: the GitHub Actions job, whose log the local server can fetch.
-export type Check = { name: string; state: 'failure' | 'pending' | 'success' | 'neutral'; url: string | null; summary: string; jobId?: number; run?: string; manual?: boolean; onBase?: Check['state'] | null; required?: boolean; report?: number }; // report: the check run whose app (Jenkins, a scanner…) wrote a report, GitHub's Checks tab's (checkReport) // required: the base branch's rules need it to pass (GitHub's isRequired; unset on GitLab, whose allowed-to-fail jobs are neutral) // run: a GitLab job's pipeline; manual: a GitLab job waiting to be started, that I may start // onBase: the same check on the base branch's latest commit (a failing one only)
+export type Check = { name: string; state: 'failure' | 'pending' | 'success' | 'neutral'; url: string | null; summary: string; jobId?: number; run?: string; manual?: boolean; onBase?: Check['state'] | null; required?: boolean; report?: number }; // report: the check run whose app (Jenkins, a scanner…) wrote a report, GitHub's Checks tab's (checkReport); on GitLab, the job with a unit test report // required: the base branch's rules need it to pass (GitHub's isRequired; unset on GitLab, whose allowed-to-fail jobs are neutral) // run: a GitLab job's pipeline; manual: a GitLab job waiting to be started, that I may start // onBase: the same check on the base branch's latest commit (a failing one only)
 
 // isRequired: GitHub's own word on whether the base branch's rules (protection or rulesets) need it to pass for this PR.
 const rollupFields = (n: string) => `statusCheckRollup{contexts(first:100){nodes{__typename
@@ -1652,7 +1652,8 @@ export function baseChecks(repo: string, ref: string): Promise<Map<string, Check
 export const onBaseOf = (base: Map<string, Check['state']>, c: Check) => base.get(c.name) ?? base.get(c.name.split(' / ').pop()!) ?? null;
 
 // A check run's report as GitHub's Checks tab shows it: its summary and details, rendered by GitHub ('' for none).
-export async function checkReport(repo: string, id: number): Promise<string> {
+export async function checkReport(repo: string, id: number, run?: string): Promise<string> {
+  if (isLab(repo)) return lab.labTestReport(repo, run!, id); // a GitLab job's unit test report
   const { output } = await json(`/repos/${repo}/check-runs/${id}`);
   const text = [output?.summary, output?.text].filter((x) => x?.trim()).join('\n\n');
   return text ? (await renderGfm(text, repo)).replace(/<a href="http/g, '<a target="_blank" rel="noopener" href="http') : '';
@@ -2182,10 +2183,11 @@ async function fetchLinked(repo: string, n: number): Promise<{ issues: LinkedIss
 }
 
 // Where the PR runs: its head commit's deployments, the latest per environment, with its status's link (GitHub's
-// environment_url, what its "View deployment" opens) or its log. GitHub only: GitLab's environments are their own thing.
+// environment_url, what its "View deployment" opens) or its log. GitLab: its environments' (gitlab.ts labDeployments).
 export type Deployment = { env: string; state: string; url: string; log: string };
 export async function prDeployments(repo: string, sha: string): Promise<Deployment[]> {
-  if (isLab(repo) || !sha) return [];
+  if (!sha) return [];
+  if (isLab(repo)) return lab.labDeployments(repo, sha);
   const latest = new Map<string, any>();
   for (const d of (await json(`/repos/${repo}/deployments?sha=${sha}&per_page=20`)) as any[]) if (!latest.has(d.environment)) latest.set(d.environment, d); // newest first
   const out = await Promise.all(
