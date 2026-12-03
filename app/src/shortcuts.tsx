@@ -597,6 +597,26 @@ function RerunFailed({ repo, checks, onRefresh }: { repo: string; checks: Check[
   );
 }
 
+// Every running GitHub Actions run (GitLab pipeline) on it stopped, as GitHub's Cancel workflow; the Checks header's, and its key.
+function CancelRunning({ repo, runs, onRefresh }: { repo: string; runs: string[]; onRefresh: () => void }) {
+  const [state, setState] = useState<'' | 'asking' | 'done' | string>('');
+  const run = () => {
+    setState('asking');
+    Promise.all(runs.map((r) => cancelRun(repo, r))).then(() => (setState('done'), setTimeout(onRefresh, 3000)), (err) => setState(`couldn't: ${err.message}`));
+  };
+  useDetailsKey('cancelChecks', run);
+  return (
+    <button
+      class={`ix-rerun${state === 'asking' ? ' busy' : state === 'done' ? ' done' : state ? ' failed' : ''}`}
+      disabled={state === 'asking' || state === 'done'}
+      title={state === 'done' ? 'Cancelled' : state.startsWith('couldn') ? `${state}; click to try again` : `Stop the ${runs.length} running workflow run${runs.length > 1 ? 's' : ''}${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').cancelChecks)}`}
+      onClick={(e) => (e.preventDefault(), e.stopPropagation(), run())}
+    >
+      {state === 'asking' ? 'Cancelling…' : state === 'done' ? 'Cancelled' : 'Cancel'}
+    </button>
+  );
+}
+
 // Every job of every GitHub Actions run on it again (the header's, when none failed: a flaky pass to confirm, say).
 function RerunAll({ repo, runs, onRefresh }: { repo: string; runs: string[]; onRefresh: () => void }) {
   const [state, setState] = useState<'' | 'asking' | 'queued' | string>('');
@@ -1198,6 +1218,7 @@ export function ShortcutIndex({ filter, commits = [], atCommit, fromCommit, read
             {rerunnable.length > 0 && <RerunFailed repo={repo} checks={rerunnable} onRefresh={onRefreshChecks} />}
             {!failing && !pending && ((runs) => runs.length > 0 && <RerunAll repo={repo} runs={runs} onRefresh={onRefreshChecks} />)([...new Set((checks ?? []).filter((c) => c.jobId).map(runOf).filter((r): r is string => !!r))])}
             {pending > 0 && <span class="ck-sum ck-pending">{pending} running</span>}
+            {((runs) => runs.length > 0 && <CancelRunning repo={repo} runs={runs} onRefresh={onRefreshChecks} />)([...new Set((checks ?? []).filter((c) => c.state === 'pending' && c.jobId && !c.manual).map(runOf).filter((r): r is string => !!r))])}
             <span
               class="ix-refresh"
               role="button"

@@ -26,6 +26,8 @@ On a PR's page each action is ⌥ and a key, so a letter touched by accident doe
 | `⌘F` | Find in every file |
 | `⌘+` / `⌘−` / `⌘0` | Bigger / smaller / default text |
 | `⌥/` | Filter the changed files by name or extension |
+| `⌥⇧6` (`⌥^`) | Cancel the PR's running checks |
+| `⌥⇧4` (`⌥$`) | Ask Dependabot to rebase its PR |
 | `⌥⇧5` (`⌥%`) | Hide or show the current file's review threads |
 | `⌥-` / `⌥⇧-` | Fold or open the current file / every file (the chevron; ⌥-click it: every file) |
 | `⌥⇧8` (`⌥*`) | The checks of the commit on show, in the commit list |

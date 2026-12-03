@@ -16,7 +16,7 @@ import {
   getChecks, onlyOptionalFail, readNotifications, doneNotifications, baseChecks, onBaseOf, getStatus, requiredChecks, neverRan, getCompare, requestReview, unrequestReview, ownersToAsk, siteBusy, signRelativeImages, signRepoImages, suggestReviewers, whoWrote, type ReviewerPick, unnamedGroup, getBlobInfo, getConversation, slackRecipients, getEmojis, getFiles, getMyLastReview, getPR, getRaw, listDir, getDownloadUrl, getStack, getThreads, getViewed, getViewer,
   isStalePush, awaitsMe, commitSuggestions, getBuildRoots, getHead, getActivity, editPosted, deletePosted, getPushPoints, prCommits, revertCommit, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, renderGfm, reply, resolveThread, setViewed, submitReview, suggestionOf, type Suggestion,
   discardReview, deleteReviewComment, editReviewComment, getPendingReview, type PendingReview, type Check, type PRFile, type StackLayer, type ConversationItem, type Draft, type PR, type ReviewEvent, type Thread,
-  ticketPRs, linkedIssues, prDeployments, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, reopenPR, convertToDraft, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
+  ticketPRs, linkedIssues, prDeployments, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, reopenPR, convertToDraft, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
 import { highlightBlocks, highlightCode, highlightHunks, languageFor, majorityLanguage, splitLines } from './highlight.ts';
 import { loadLanguages } from './languages.ts';
 import { isMarkdown, md, onDocClick, renderChunks, tidyDoc, toggleTask } from './markdown.ts';
@@ -562,7 +562,23 @@ function BranchDialog({ repo, title, skip, busyWord, option, act, onClose }: { r
 
 // The bar's ⋯ (X): StateActs in a menu, its button like Agents'. merge: Merge… for a PR I may merge whose Merge button
 // isn't in the bar (someone else's): the same panel, as m opens it.
-function StateMenu({ askQa, merge, rights, ...p }: { rights: PrRights | null; draft: boolean; acting: StateAct | null; act: (a: StateAct) => void; askQa?: boolean; merge?: boolean }) {
+// Dependabot's comment commands for a PR of its (one dependency's; a group's take others), as GitHub's docs list them: each
+// posted as a comment, Dependabot reacting 👍 and acting within minutes. The ignores close the PR, so they ask first.
+function dependabotCommands(title: string): { label: string; cmd: string; ask?: string }[] {
+  const dep = title.match(/\b(?:Bump|Update)\s+(\S+)\s+(?:from|to)\b/i)?.[1];
+  const closes = (what: string) => `Ask Dependabot to ${what}? It closes this PR and won't open another for it, unless you reopen this one.`;
+  return [
+    { label: 'Rebase', cmd: '@dependabot rebase' },
+    { label: 'Recreate', cmd: '@dependabot recreate', ask: 'Ask Dependabot to recreate this PR? Any edits made to it are overwritten.' },
+    { label: 'Ignore this patch version', cmd: '@dependabot ignore this patch version', ask: closes('ignore this patch version') },
+    { label: 'Ignore this minor version', cmd: '@dependabot ignore this minor version', ask: closes('ignore this minor version') },
+    { label: 'Ignore this major version', cmd: '@dependabot ignore this major version', ask: closes('ignore this major version') },
+    { label: 'Ignore this dependency', cmd: '@dependabot ignore this dependency', ask: closes('ignore this dependency') },
+    ...(dep ? [{ label: `Show ${dep}'s ignore conditions`, cmd: `@dependabot show ${dep} ignore conditions` }] : []),
+  ];
+}
+
+function StateMenu({ askQa, merge, rights, dependabot, ...p }: { rights: PrRights | null; draft: boolean; acting: StateAct | null; act: (a: StateAct) => void; askQa?: boolean; merge?: boolean; dependabot?: { title: string; say: (cmd: string, ask?: string, label?: string) => void } }) {
   const [open, setOpen] = useState(false);
   const pop = useRef<HTMLDivElement>(null);
   useDismiss(open, () => setOpen(false), '.pr-acts');
@@ -582,6 +598,16 @@ function StateMenu({ askQa, merge, rights, ...p }: { rights: PrRights | null; dr
           {merge && <button title={`Merge it: its merge panel opens in the bar${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').merge)}`} onClick={() => dispatchEvent(new Event('lgtm:merge'))}><Octicon name="git-merge" /> Merge…</button>}
           {askQa && <button title={`Post a QA request for this ${pageTerm().PR} on Slack (you see it first)${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').askQa)}`} onClick={() => dispatchEvent(new Event('lgtm:ask-qa'))}><Octicon name="beaker" /> Ask QA…</button>}
           {rights && <StateActs rights={rights} {...p} skip={['reopen', 'restore']} />}
+          {dependabot && (
+            <>
+              <hr />
+              {dependabotCommands(dependabot.title).map((c) => (
+                <button title={`Comment “${c.cmd}”${c.cmd === '@dependabot rebase' ? hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').dependabotRebase) : ''}`} onClick={() => dependabot.say(c.cmd, c.ask, c.label)}>
+                  <Octicon name="dependabot" /> {c.label}
+                </button>
+              ))}
+            </>
+          )}
 
         </div>
       )}
@@ -1207,6 +1233,22 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   }, [data, listed]);
   // Opened to review it (my review asked): 👀 on the GitHub app's post for it on Slack (Settings → Slack).
   useEffect(() => void (toReview && !practice && slackSeen(`${repo}#${n}`, 'eyes')), [toReview, repo, n]);
+  // A Dependabot PR (one dependency's) that's open: its comment commands in the ⋯ menu, posted for you.
+  const dependabot = data && data.pr.user.login === 'dependabot[bot]' && data.pr.state === 'open' && !/\bgroup\b/i.test(data.pr.title)
+    ? {
+        title: data.pr.title,
+        say: async (cmd: string, q?: string, label = 'Send') => {
+          if (q && !(await ask(q, label, true))) return;
+          try {
+            await commentOnPR(repo, n, cmd);
+            setNotice({ ok: true, text: `Asked Dependabot: ${cmd}. It reacts 👍 and acts within a few minutes.` });
+            dispatchEvent(new Event('lgtm:refresh'));
+          } catch (e) {
+            setNotice({ ok: false, text: `Couldn't comment: ${(e as Error).message}` });
+          }
+        },
+      }
+    : undefined;
   const [stale, setStale] = useState<number | null>(null); // showing the copy loaded at this time, while refreshing
   const [early, setEarly] = useState<PR | null>(null); // the PR, before its files (PRSkeleton shows its title)
   const threadCursor = useRef(-1);
@@ -2624,6 +2666,8 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       merge: () => dispatchEvent(new Event('lgtm:merge')),
       stack: () => dispatchEvent(new Event('lgtm:stack')),
       agents: () => dispatchEvent(new Event('lgtm:agents-menu')), // the PR bar's Agents (AgentsMenu)
+      dependabotRebase: () => (dependabot ? void dependabot.say('@dependabot rebase') : setNotice({ ok: true, text: "It's not an open Dependabot PR." })),
+      cancelChecks: () => details('cancelChecks'), // the Checks header's Cancel
       rerun: () => dispatchEvent(new CustomEvent('lgtm:rerun', { detail: { debug: false } })), // the Checks section's Re-run failed or all
       rerunDebug: () => dispatchEvent(new CustomEvent('lgtm:rerun', { detail: { debug: true } })),
       // The file in view on github.dev, at the first line showing below the bars.
@@ -2800,7 +2844,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
           {prDialog && <NewIssueDialog repo={repo} keys={jiraKeys(pr.title, pr.head.ref)} {...prDialog} onClose={() => setPrDialog(null)} />}
           {submitPanel()}
           {/* ⋯ last, as an overflow menu sits */}
-          {((p) => (askQa || p || (rights && (rights.close || rights.updateBranch || rights.restoreMerged))) && <StateMenu rights={rights} draft={!!pr.draft} acting={acting} act={stateAct} askQa={askQa} merge={p} />)(
+          {((p) => (askQa || p || dependabot || (rights && (rights.close || rights.updateBranch || rights.restoreMerged))) && <StateMenu rights={rights} draft={!!pr.draft} acting={acting} act={stateAct} askQa={askQa} merge={p} dependabot={dependabot} />)(
             !mine && !!rights?.merge && pr.state === 'open' && !pr.draft && !(pr.user.type === 'Bot' || bots.has(pr.user.login)),
           )}
         </div>

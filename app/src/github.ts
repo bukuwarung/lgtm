@@ -664,6 +664,26 @@ export const orgMembers = (org: string): Promise<string[]> =>
     return (await paginate<{ login: string }>(path)).map((m) => m.login).sort();
   });
 
+// The repo's issues and PRs for "#" in a comment box, as GitHub's box suggests them: the one with that number, or up to 8
+// with the words in their title. Kept for the session per query.
+export type RefHit = { n: number; title: string; kind: 'issue' | 'pr'; state: string };
+const refHits = new Map<string, Promise<RefHit[]>>();
+export function searchRefs(repo: string, q: string): Promise<RefHit[]> {
+  const key = `${repo} ${q}`;
+  if (!refHits.has(key))
+    refHits.set(key, (async () => {
+      const [o, r] = repo.split('/');
+      const node = 'number title state __typename';
+      const byNumber = /^\d+$/.test(q);
+      const d = byNumber
+        ? await graphql(`query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issueOrPullRequest(number:$n){...on Issue{${node}} ...on PullRequest{${node}}}}}`, { o, r, n: Number(q) })
+        : await graphql(`query($q:String!){search(query:$q,type:ISSUE,first:8){nodes{...on Issue{${node}} ...on PullRequest{${node}}}}}`, { q: `repo:${repo} in:title ${q}` });
+      const nodes: any[] = byNumber ? [d.repository?.issueOrPullRequest] : d.search.nodes;
+      return nodes.filter((x) => x?.number).map((x) => ({ n: x.number, title: x.title, kind: x.__typename === 'Issue' ? 'issue' : 'pr', state: String(x.state).toLowerCase() }) as RefHit);
+    })().catch(() => []));
+  return refHits.get(key)!;
+}
+
 // PRs in these orgs with these words (the search box's "Search GitHub for…", as GitHub's search with is:pr): open, closed
 // and merged, GitHub's best match first.
 export type FoundPR = { repo: string; n: number; title: string; state: 'open' | 'draft' | 'closed' | 'merged'; author: string };

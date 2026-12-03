@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { getEmojis, renderGfm, siteReplies } from './github.ts';
+import { getEmojis, renderGfm, searchRefs, siteReplies } from './github.ts';
 import { renderMermaid } from './mermaid.ts';
 import { renderMath } from './math.ts';
 import { composing, own, recentPRs, useSavedReplies } from './platform.ts';
@@ -116,7 +116,10 @@ export function Editor(p: Props) {
     const items = replies.filter((r) => r.title.toLowerCase().includes(q.toLowerCase())).map((r) => ({ name: r.title, body: r.body }));
     setAc(items.length ? { kind: '/', start, items, i: 0 } : null);
   };
+  const refAsk = useRef<{ q: string; t?: number } | null>(null); // the "#" words being asked of GitHub
   const complete = (v: string, caret: number) => {
+    clearTimeout(refAsk.current?.t);
+    refAsk.current = null;
     const r = v.slice(0, caret).match(/(?:^|\n)\/([\w-]*)$/);
     if (r) return offerReplies(r[1], caret - r[1].length - 1);
     const ref = isLab(p.repo) ? '!' : '#';
@@ -127,7 +130,20 @@ export function Editor(p: Props) {
         .filter((x) => String(x.n).startsWith(q) || x.title.toLowerCase().includes(q))
         .sort((a, b) => +!String(a.n).startsWith(q) - +!String(b.n).startsWith(q) || b.n - a.n)
         .slice(0, 8);
-      return setAc(items.length ? { kind: '#', start: caret - h[1].length - 1, items: items.map((x) => ({ name: `${ref}${x.n}`, body: x.title })), i: 0 } : null);
+      const start = caret - h[1].length - 1;
+      const local = items.map((x) => ({ name: `${ref}${x.n}`, body: x.title }));
+      setAc(local.length ? { kind: '#', start, items: local, i: 0 } : null);
+      // Past the PRs lgtm has seen: GitHub's issues and PRs (GitHub only), a moment after you stop typing.
+      if (!isLab(p.repo) && (/^\d+$/.test(h[1]) || h[1].length > 1)) {
+        const asked = { q: h[1], t: 0 };
+        refAsk.current = asked;
+        asked.t = setTimeout(() => void searchRefs(p.repo, h[1]).then((hits) => {
+          if (refAsk.current !== asked || !hits.length) return;
+          const more = hits.filter((x) => !local.some((l) => l.name === `#${x.n}`)).map((x) => ({ name: `#${x.n}`, body: `${x.title} · ${x.kind === 'issue' ? 'issue' : 'PR'}, ${x.state}` }));
+          setAc({ kind: '#', start, items: [...local, ...more].slice(0, 8), i: 0 });
+        }), 250) as unknown as number;
+      }
+      return;
     }
     const j = v.slice(0, caret).match(/(?:^|[\s(])([A-Z][A-Z0-9]{1,9}-\d*)$/);
     if (j) {
