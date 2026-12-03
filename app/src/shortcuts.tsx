@@ -61,6 +61,7 @@ export function jumpTo(id: string, near?: string, noted = false) {
   const go = () => {
     const el = document.getElementById(id);
     if (!el) {
+      if (!tries) dispatchEvent(new CustomEvent('lgtm:missing', { detail: id })); // a file's hidden threads come back
       if (tries++ < 40) setTimeout(go, 50);
       return;
     }

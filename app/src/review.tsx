@@ -900,7 +900,16 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   const [hideDeleted, setHideDeletedFiles] = useState(false);
   // Files folded away by their chevron (viewed ones fold by themselves, `expanded` opening them).
   const [folded, setFolded] = useState<Set<string>>(new Set());
-  useEffect(() => (setFileQ(''), setOffExts(new Set()), setHideViewed(null), setHideDeletedFiles(false), setFolded(new Set())), [repo, n]);
+  // Files whose review threads are hidden (GitHub's file menu: Show comments, off), per visit; a jump to one of them
+  // (the index, n/p, a link) shows them again (shortcuts.tsx jumpTo: lgtm:missing).
+  const [quietFiles, setQuiet] = useState<Set<string>>(new Set());
+  const toggleQuiet = (p: string) => setQuiet((s) => ((x) => (x.has(p) ? x.delete(p) : x.add(p), x))(new Set(s)));
+  useEffect(() => {
+    const show = () => setQuiet((s) => (s.size ? new Set() : s));
+    addEventListener('lgtm:missing', show);
+    return () => removeEventListener('lgtm:missing', show);
+  }, []);
+  useEffect(() => (setFileQ(''), setOffExts(new Set()), setHideViewed(null), setHideDeletedFiles(false), setFolded(new Set()), setQuiet(new Set())), [repo, n]);
   const [foldImports] = useStoredFlag('foldImports', true);
   // Feature switches (Settings → Diff).
   const { bots } = useBots();
@@ -2431,6 +2440,8 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       viewed={seen.has(f.filename)}
       collapsed={folded.has(f.filename) || (seen.has(f.filename) && !expanded.has(f.filename))}
       changed={changedSinceVisit.has(f.filename)}
+      quiet={quietFiles.has(f.filename)}
+      onQuiet={() => toggleQuiet(f.filename)}
       onToggleViewed={() => toggleViewed(f.filename)}
       onExpand={() => (setFolded((s) => ((x) => (x.delete(f.filename), x))(new Set(s))), setExpanded((s) => new Set(s).add(f.filename)))}
       onFold={(all) => foldFiles(all ? shown.map((x) => x.filename) : [f.filename], !(folded.has(f.filename) || (seen.has(f.filename) && !expanded.has(f.filename))))}
@@ -2528,6 +2539,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       copyLineLink: () => void commentAtCurrentLine(true),
       artifacts: () => details('artifacts'),
       filterFiles: () => details('filterFiles'),
+      fileComments: () => path && toggleQuiet(path),
       foldFile: () => path && foldFiles([path], !(folded.has(path) || (seen.has(path) && !expanded.has(path)))),
       foldAll: () => ((open) => foldFiles(shown.map((f) => f.filename), !open))(shown.every((f) => folded.has(f.filename) || (seen.has(f.filename) && !expanded.has(f.filename)))),
       commitChecks: () => details('commitChecks'),
@@ -3799,9 +3811,12 @@ type SectionProps = {
   onToggleViewed: () => void;
   onExpand: () => void;
   changed: boolean; // changed since my last visit
+  quiet: boolean; // its review threads hidden
+  onQuiet: () => void;
 };
 
-function FileSection({ file, ctx, threads, drafts, viewed, collapsed, onToggleViewed, onExpand, onFold, changed }: SectionProps) {
+function FileSection({ file, ctx, threads: all, drafts, viewed, collapsed, onToggleViewed, onExpand, onFold, changed, quiet, onQuiet }: SectionProps) {
+  const threads = quiet ? [] : all;
   // Right-click on the header (in the app): what its buttons do, in one menu.
   const fileMenu = async (e: MouseEvent) => {
     if (!isDesktop || getSelection()?.toString()) return;
@@ -3814,6 +3829,7 @@ function FileSection({ file, ctx, threads, drafts, viewed, collapsed, onToggleVi
         { text: 'Copy File Name', action: () => void copyText(p.slice(p.lastIndexOf('/') + 1)) },
         { text: `Open on ${site(ctx.repo)}`, action: () => void openExternal(file.blob_url) },
         { text: 'Comment on This File', action: () => ctx.setTarget({ path: p, side: 'RIGHT' }) },
+        ...(all.length ? [{ text: quiet ? 'Show Comments' : 'Hide Comments', action: onQuiet }] : []),
         { text: viewed ? 'Mark as Not Viewed' : 'Mark as Viewed', action: onToggleViewed },
       ],
     });
@@ -3926,7 +3942,11 @@ function FileSection({ file, ctx, threads, drafts, viewed, collapsed, onToggleVi
           <b class="a">+{num(file.additions)}</b> <b class="d">−{num(file.deletions)}</b>
         </span>
         <SpecChips refs={ctx.specRefs.get(path)} ix={ctx.codeIx} />
-        {threads.length > 0 && <span class="badge" title="Review threads"><Octicon name="comment" /> {threads.length}</span>}
+        {all.length > 0 && (
+          <button class={`badge thread-toggle${quiet ? ' off' : ''}`} aria-pressed={!quiet} title={`${quiet ? `${all.length} review thread${all.length > 1 ? 's' : ''} hidden. Show them` : "Hide this file's review threads"}${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').fileComments)}`} onClick={onQuiet}>
+            <Octicon name="comment" /> {all.length}
+          </button>
+        )}
         {changed && <span class="new-b" title={`This file changed since you last opened this ${pageTerm().PR}`}>new since your last visit</span>}
         {canRich && <DiffMode rich={rich} set={setRich} />}
         {canStrings && <DiffMode rich={strings} set={setStrings} />}

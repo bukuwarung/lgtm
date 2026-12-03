@@ -75,6 +75,7 @@ export const ACTIONS = [
   ['filterFiles', words('Filter the changed files by name or extension (the index)'), '/'],
   ['foldFile', 'Fold or open the current file (its chevron)', '-'],
   ['foldAll', 'Fold every file, or open them all again', '_'],
+  ['fileComments', "Hide or show the current file's review threads", '%'],
   ['commitChecks', words("The checks of the commit on show (from all changes: the last commit's), in the commit list"), '*'],
   ['artifacts', words("The PR's CI artifacts (APKs, reports) to download (the index)"), '@'],
   ['toastAction', 'The button on the message at the bottom of the window (Undo, Resolve with…)', 'Enter'],

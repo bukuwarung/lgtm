@@ -664,6 +664,20 @@ export const orgMembers = (org: string): Promise<string[]> =>
     return (await paginate<{ login: string }>(path)).map((m) => m.login).sort();
   });
 
+// PRs in these orgs with these words (the search box's "Search GitHub for…", as GitHub's search with is:pr): open, closed
+// and merged, GitHub's best match first.
+export type FoundPR = { repo: string; n: number; title: string; state: 'open' | 'draft' | 'closed' | 'merged'; author: string };
+export async function searchPRs(q: string, orgs: string[]): Promise<FoundPR[]> {
+  const d = await graphql(`query($q:String!){search(query:$q,type:ISSUE,first:30){nodes{...on PullRequest{number title state isDraft repository{nameWithOwner} author{login}}}}}`, { q: `is:pr ${q} ${orgs.map((o) => 'org:' + o).join(' ')}` });
+  return (d.search.nodes as any[]).filter((p) => p?.number).map((p) => ({
+    repo: p.repository.nameWithOwner,
+    n: p.number,
+    title: p.title,
+    state: p.state === 'MERGED' ? 'merged' : p.state === 'CLOSED' ? 'closed' : p.isDraft ? 'draft' : 'open',
+    author: p.author?.login ?? 'ghost',
+  }));
+}
+
 // Repos whose name has `q`, in these orgs (the switcher's search, past the repos lgtm has seen): up to 10. GitLab: its
 // projects you're a member of.
 export async function searchRepos(q: string, orgs: string[]): Promise<string[]> {

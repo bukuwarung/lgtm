@@ -2149,3 +2149,8 @@ dialog.ask.new-pr .new-pr-into input { flex: 1; width: auto; font-family: var(--
 /* Math (math.ts): a displayed formula on its own line, scrolling sideways when wider than the page */
 .math-tex[data-display], math-renderer.js-display-math { display: block; overflow-x: auto; margin: 0.5em 0; }
 .math-tex merror, math-renderer merror { color: var(--delfg); }
+
+/* A file's thread count, a switch: its threads hidden (GitHub's Show comments, off) or shown */
+.thread-toggle { display: inline-flex; align-items: center; gap: 3px; padding: 1px 4px; border: none; border-radius: 4px; background: none; font: inherit; color: var(--muted); cursor: pointer; }
+.thread-toggle:hover { background: var(--hover, var(--soft)); color: var(--fg); }
+.thread-toggle.off { text-decoration: line-through; opacity: 0.6; }

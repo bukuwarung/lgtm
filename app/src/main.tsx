@@ -1938,12 +1938,14 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
     };
     // Browse This Repository (a PR's menu): that repo, picked.
     const browseRepo = (e: Event) => (pickGroupRef.current?.('repo:' + (e as CustomEvent<string>).detail), setTab('team'));
+    const browsePick = (e: Event) => (pickGroupRef.current?.((e as CustomEvent<string>).detail), setTab('team')); // the search box: a team or repo ("repo:…")
     const toTab = (e: Event) => setTab((e as CustomEvent<string>).detail); // the menu bar menu's headings
     addEventListener('lgtm:browse', browse);
     addEventListener('lgtm:browse-repo', browseRepo);
+    addEventListener('lgtm:browse-pick', browsePick);
     addEventListener('lgtm:list-tab', toTab);
     addEventListener('keydown', key);
-    return () => (removeEventListener('lgtm:browse', browse), removeEventListener('lgtm:browse-repo', browseRepo), removeEventListener('lgtm:list-tab', toTab), removeEventListener('keydown', key));
+    return () => (removeEventListener('lgtm:browse', browse), removeEventListener('lgtm:browse-repo', browseRepo), removeEventListener('lgtm:browse-pick', browsePick), removeEventListener('lgtm:list-tab', toTab), removeEventListener('keydown', key));
   }, []);
   const tab = tabValue as Tab;
   const tabRef = useRef(tab); // the refresh timer closes over the first render

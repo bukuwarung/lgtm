@@ -1,9 +1,9 @@
 import type { ComponentChildren } from 'preact';
-import { gistId, numRef, prWebUrl, pushedNow } from './github.ts';
+import { browseOrgs, getMyTeams, gistId, numRef, prWebUrl, pushedNow, searchPRs } from './github.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { fileLabel } from './files.ts';
 import type { QueueItem } from './github.ts';
-import { composing, faceOf, recentPRs, repoLabel, shownName, term, useRecentPRs } from './platform.ts';
+import { composing, faceOf, knownRepos, recentPRs, repoLabel, shownName, teamLabel, term, useRecentPRs, viewAs } from './platform.ts';
 import { Octicon } from './tags.tsx';
 import { ACTIONS, keyLabel, readBindings } from './keys.ts';
 import { isPerson, toPerson } from './person.tsx';
@@ -13,7 +13,10 @@ const T = term();
 
 // Go to: a PR in your queue, or within the open PR a file or anything in its index (comments, checks, threads).
 // Index entries are read from the page and clicked, so they jump exactly like the index does.
-type Entry = { kind: string; label: string; sub: string; run: () => void };
+type Entry = { kind: string; label: string; sub: string; run: () => void; keep?: boolean }; // keep: the list stays open
+// Your teams (Browse's), asked once the box first opens (github.ts keeps them a day).
+let myTeams: string[] = [];
+const browse = (pick: string) => dispatchEvent(new CustomEvent('lgtm:browse-pick', { detail: pick })); // main.tsx: the Browse tab on it
 
 function entries(queue: QueueItem[]): Entry[] {
   const here = location.hash.slice(1);
@@ -38,6 +41,9 @@ function entries(queue: QueueItem[]): Entry[] {
     isPerson(login) && !people.has(login) && ((name) => people.set(login, { kind: 'Person', label: name === login ? `@${login}` : name, sub: name === login ? '' : `@${login}`, run: () => toPerson(login, repo)(new Event('go')) }))(shownName(login, repo));
   for (const i of queue) for (const l of [i.author, ...i.assignees, ...i.pendingReviewers, ...(i.reviewedBy ?? [])]) person(l, i.repo);
   for (const r of recentPRs()) person(r.author, r.repo);
+  // Repos lgtm has seen and your teams: the Browse tab on them, as its switcher does.
+  const repos = knownRepos().map((r) => ({ kind: 'Repo', label: repoLabel(r), sub: `Browse ${r}`, run: () => browse('repo:' + r) }));
+  const teams = myTeams.map((t) => ({ kind: T.Team, label: teamLabel(t, myTeams), sub: `Browse ${t}`, run: () => browse(t) }));
   // The index's rows, by their words: a row that starts with an avatar or an icon has its name further in (its first
   // text alone left people and checks blank). A row with no words isn't one to go to.
   const text = (e?: Element | null) => e?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
@@ -65,11 +71,11 @@ function entries(queue: QueueItem[]): Entry[] {
     sub: keys[a] ? keyLabel(keys[a]) : '',
     run: () => dispatchEvent(onPR ? new CustomEvent('lgtm:act', { detail: a }) : new Event('lgtm:browse')),
   }));
-  return [...pushed, ...recent.slice(0, 8), ...files, ...index, ...recent.slice(8), ...prs, ...people.values(), ...actions]; // the latest few first, as a browser's box has them
+  return [...pushed, ...recent.slice(0, 8), ...files, ...index, ...recent.slice(8), ...prs, ...people.values(), ...teams, ...repos, ...actions]; // the latest few first, as a browser's box has them
 }
 
 // A row's kind as an icon (its name on hover): a file, a PR, an action, a section of the index…
-const KIND_ICON: Record<string, string> = { File: 'file', Recent: 'history', Action: 'command-palette', Open: 'link-external', Person: 'person', Reviewers: 'person', Assignees: 'person', Conversation: 'comment-discussion', Checks: 'dot-fill', Files: 'file', Labels: 'tag', Milestone: 'milestone', Commits: 'git-commit' };
+const KIND_ICON: Record<string, string> = { Repo: 'repo', Team: 'people', Group: 'people', Search: 'search', Open_: 'git-pull-request', Draft: 'git-pull-request-draft', Closed: 'git-pull-request-closed', Merged: 'git-merge', File: 'file', Recent: 'history', Action: 'command-palette', Open: 'link-external', Person: 'person', Reviewers: 'person', Assignees: 'person', Conversation: 'comment-discussion', Checks: 'dot-fill', Files: 'file', Labels: 'tag', Milestone: 'milestone', Commits: 'git-commit' };
 const kindIcon = (k: string) => KIND_ICON[k] ?? (/^New /.test(k) ? 'plus' : /^(PR|MR)$/.test(k) ? 'git-pull-request' : 'dot-fill');
 
 // Every word of the query, in any order, somewhere in the entry.
@@ -96,7 +102,18 @@ export function CommandBar({ queue, parse, end }: { queue: () => QueueItem[]; pa
   const atHere = !!url && q === url; // the link on show, not a search
   // Its author's face where Safari shows the site's icon (the PR mark until lgtm has the PR).
   const author = useRecentPRs().find((r) => here && r.repo === here.repo && r.n === here.n)?.author;
+  // GitHub's PRs with the words typed (Search GitHub for…): null till asked, 'busy' while asking, a message when it failed.
+  const [hits, setHits] = useState<{ q: string; list: Entry[] | 'busy' | string } | null>(null);
+  const searchGitHub = (words: string) => {
+    setHits({ q: words, list: 'busy' });
+    setSel(0);
+    searchPRs(words, browseOrgs()).then(
+      (l) => setHits((h) => h?.q === words ? { q: words, list: l.map((p) => ({ kind: p.state === 'open' ? 'Open_' : p.state[0].toUpperCase() + p.state.slice(1), label: p.title, sub: `${repoLabel(p.repo)}#${p.n} · ${shownName(p.author, p.repo)}`, run: () => (location.hash = `/${p.repo}/pull/${p.n}`) })) } : h),
+      (e) => setHits((h) => h?.q === words ? { q: words, list: `Couldn't search GitHub: ${e.message}` } : h),
+    );
+  };
   const open = () => {
+    if (!myTeams.length) getMyTeams().then((t) => ((myTeams = t), setList((l) => l && entries(queue()))), () => {}); // the list again, with them
     setList(entries(queue()));
     setSel(0);
     if (url && !q) {
@@ -130,10 +147,16 @@ export function CommandBar({ queue, parse, end }: { queue: () => QueueItem[]; pa
         ...(!atHere && ((l) => l && !list.some((e) => e.kind === 'Person' && (e.sub || e.label).toLowerCase() === q.trim().toLowerCase()))(q.trim().match(/^@([\w.-]+)$/)?.[1]) ? [{ kind: 'Person', label: `${q.trim()}'s page`, sub: `Their open ${T.PR}s and reviews`, run: () => toPerson(q.trim().slice(1))(new Event('go')) }] : []),
         ...(pr ? [{ kind: 'Open', label: `${repoLabel(pr.repo)}${numRef(pr.repo, pr.n)}`, sub: `${term(pr.repo).PR} from the link`, run: () => (location.hash = `/${pr.repo}/pull/${pr.n}`) }] : []),
         ...(pr || (!atHere && gistId(q)) ? [] : list.filter((e) => atHere || matches(q, `${e.kind} ${e.label} ${e.sub}`)).slice(0, 50)),
+        // Past what lgtm has: GitHub's PRs with these words, open or not, in the orgs lgtm knows (GitHub only).
+        ...(!atHere && !pr && !viewAs() && q.trim().length > 1 && !q.trim().startsWith('@') && browseOrgs().length
+          ? [{ kind: 'Search', label: `Search GitHub for “${q.trim()}”`, sub: `Open, closed and merged ${T.PR}s`, keep: true, run: () => searchGitHub(q.trim()) }]
+          : []),
       ];
+  const found = hits && hits.q === q.trim() ? hits.list : null;
+  const rows: Entry[] = Array.isArray(found) ? found : found ? [] : shown;
   const go = (e?: Entry) => {
     if (!e) return;
-    close();
+    if (!e.keep) close();
     e.run();
   };
   return (
@@ -155,8 +178,8 @@ export function CommandBar({ queue, parse, end }: { queue: () => QueueItem[]; pa
           if (composing(e)) return;
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault();
-            setSel((s) => (s + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % Math.max(shown.length, 1));
-          } else if (e.key === 'Enter') go(shown[sel]);
+            setSel((s) => (s + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % Math.max(rows.length, 1));
+          } else if (e.key === 'Enter') go(rows[sel]);
           else if (e.key === 'Escape') close();
         }}
       />
@@ -171,7 +194,7 @@ export function CommandBar({ queue, parse, end }: { queue: () => QueueItem[]; pa
       {end && <span class="cmd-end">{end}</span>}
       {list && (
         <ul class="cmd-list" role="listbox">
-          {shown.map((e, k) => (
+          {rows.map((e, k) => (
             <li
               key={k}
               class={k === sel ? 'on' : ''}
@@ -179,12 +202,12 @@ export function CommandBar({ queue, parse, end }: { queue: () => QueueItem[]; pa
               onMouseDown={(ev) => (ev.preventDefault(), go(e))}
               ref={(el) => void (k === sel && el?.scrollIntoView({ block: 'nearest' }))}
             >
-              <span class="pal-kind" title={e.kind} aria-label={e.kind}><Octicon name={kindIcon(e.kind)} /></span>
+              <span class="pal-kind" title={e.kind.replace(/_$/, '')} aria-label={e.kind.replace(/_$/, '')}><Octicon name={kindIcon(e.kind)} /></span>
               <span class="pal-label">{e.label}</span>
               {e.kind === 'Action' ? e.sub && <kbd class="pal-key">{e.sub}</kbd> : e.sub && <span class="pal-sub">{e.sub}</span>}
             </li>
           ))}
-          {!shown.length && <li class="pal-none">{q ? 'Nothing matches' : 'Nothing to go to yet'}</li>}
+          {typeof found === 'string' ? <li class="pal-none">{found === 'busy' ? 'Searching GitHub…' : found}</li> : !rows.length && <li class="pal-none">{found ? `No ${T.PR}s on GitHub match` : q ? 'Nothing matches' : 'Nothing to go to yet'}</li>}
         </ul>
       )}
     </div>
