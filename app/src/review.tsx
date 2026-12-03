@@ -3487,7 +3487,7 @@ function SubmitPanel({ session, unviewed = 0, viewAll, discard, inline = false, 
       if (inline !== (!!end && end.top < innerHeight && end.bottom > 0)) return;
       const { append: add, event: v } = (e as CustomEvent<{ append?: string; event?: ReviewEvent } | null>).detail ?? {};
       if (v) want.current = v;
-      if (add) setBody((b) => (b.trim() ? `${b.trimEnd()}\n\n${add}` : add));
+      if (add) ((b) => (setBody(b), share(b, latest.current.event)))(latest.current.body.trim() ? `${latest.current.body.trimEnd()}\n\n${add}` : add);
       setOpen(true);
       setTimeout(() => root.current?.querySelector<HTMLTextAreaElement>('.panel textarea')?.focus());
     };
@@ -3505,11 +3505,12 @@ function SubmitPanel({ session, unviewed = 0, viewAll, discard, inline = false, 
   }, [saveAs]);
   // The two forms (bar, page's end) are one: what's written or picked in either shows in the other.
   const self = useRef(Symbol());
-  const mounted = useRef(false);
-  useEffect(() => {
-    if (!mounted.current) return void (mounted.current = true); // a form appearing doesn't blank the other
-    dispatchEvent(new CustomEvent('lgtm:summary', { detail: { saveAs, from: self.current, body, event } }));
-  }, [body, event]);
+  // Told to the other form when you change it here (typing, a verdict, an agent's answer, sending), never from an effect:
+  // effects left from earlier renders (Preact runs them late while you type fast) sent older text back, and the two forms
+  // swapped "h", "he", "hel" for ever, the page busy and keys lost.
+  const latest = useRef({ body, event });
+  latest.current = { body, event };
+  const share = (b: string, v: ReviewEvent) => dispatchEvent(new CustomEvent('lgtm:summary', { detail: { saveAs, from: self.current, body: b, event: v } }));
   useEffect(() => {
     const sync = (e: Event) => {
       const d = (e as CustomEvent<{ saveAs: string; from: symbol; body: string; event: ReviewEvent }>).detail;
@@ -3533,10 +3534,13 @@ function SubmitPanel({ session, unviewed = 0, viewAll, discard, inline = false, 
   const pick = (v: ReviewEvent) => {
     setEvent(v);
     if (kept.current) keep(body, v);
-    if (v === 'APPROVE' && count && !body.trim()) setBody(APPROVE_NOTE);
-    else if (v === 'REQUEST_CHANGES' && !count && mySummary && (!body.trim() || body === APPROVE_NOTE)) setBody(mySummary);
-    else if (v !== 'APPROVE' && body === APPROVE_NOTE) setBody('');
-    else if (v !== 'REQUEST_CHANGES' && body === mySummary) setBody('');
+    const b =
+      v === 'APPROVE' && count && !body.trim() ? APPROVE_NOTE
+      : v === 'REQUEST_CHANGES' && !count && mySummary && (!body.trim() || body === APPROVE_NOTE) ? mySummary
+      : (v !== 'APPROVE' && body === APPROVE_NOTE) || (v !== 'REQUEST_CHANGES' && body === mySummary) ? ''
+      : body;
+    setBody(b);
+    share(b, v);
   };
 
   async function go() {
@@ -3548,6 +3552,7 @@ function SubmitPanel({ session, unviewed = 0, viewAll, discard, inline = false, 
         if (viewing) viewAll?.();
         setOpen(false);
         setBody('');
+        share('', event);
         kept.current = null;
         if (done === true) void storage.remove(saveAs); // still sending: cleared once it's in
       }
@@ -3568,7 +3573,7 @@ function SubmitPanel({ session, unviewed = 0, viewAll, discard, inline = false, 
           {inline && inFlight && <p class="note"><span class="btn-spin" aria-hidden="true" />Sending your review…</p>}
           <Editor
             value={body}
-            onInput={(b: string) => (setBody(b), keep(b, event), (kept.current = b.trim() ? { body: b, event } : null))}
+            onInput={(b: string) => (setBody(b), share(b, event), keep(b, event), (kept.current = b.trim() ? { body: b, event } : null))}
             onSubmit={() => !busy && go()}
             onCancel={() => !inline && (setOpen(false), setTimeout(() => root.current?.querySelector<HTMLElement>(':scope > button')?.focus()))} // Escape: back on Finish review
             repo={repo}
