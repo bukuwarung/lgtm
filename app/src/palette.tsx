@@ -71,7 +71,8 @@ function entries(queue: QueueItem[]): Entry[] {
     sub: keys[a] ? keyLabel(keys[a]) : '',
     run: () => dispatchEvent(onPR ? new CustomEvent('lgtm:act', { detail: a }) : new Event('lgtm:browse')),
   }));
-  return [...pushed, ...recent.slice(0, 8), ...files, ...index, ...recent.slice(8), ...prs, ...people.values(), ...teams, ...repos, ...actions]; // the latest few first, as a browser's box has them
+  const home = { kind: 'Action', label: 'Home', sub: '⇧⌘H', run: () => dispatchEvent(new CustomEvent('lgtm:menu', { detail: 'home' })) }; // the start page
+  return [...pushed, ...recent.slice(0, 8), home, ...files, ...index, ...recent.slice(8), ...prs, ...people.values(), ...teams, ...repos, ...actions]; // the latest few first, as a browser's box has them
 }
 
 // A row's kind as an icon (its name on hover): a file, a PR, an action, a section of the index…

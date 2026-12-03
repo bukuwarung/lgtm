@@ -119,6 +119,7 @@ fn menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> 
                 "View",
                 true,
                 &[
+                    &item("home", "Home", Some("CmdOrCtrl+Shift+H"))?,
                     &item("back", "Back", Some("CmdOrCtrl+["))?,
                     &item("forward", "Forward", Some("CmdOrCtrl+]"))?,
                     &item("recent", "Recently Viewed", Some("CmdOrCtrl+Y"))?,
@@ -201,7 +202,7 @@ fn menu_symbols() {
     use objc2_foundation::{MainThreadMarker, NSString};
     const SYMBOLS: &[(&str, &str)] = &[
         ("Settings…", "gearshape"), ("Go to…", "text.magnifyingglass"), ("Start Review Mode", "play.circle"), ("Find…", "magnifyingglass"),
-        ("Back", "chevron.backward"), ("Forward", "chevron.forward"), ("Recently Viewed", "clock.arrow.circlepath"),
+        ("Home", "house"), ("Back", "chevron.backward"), ("Forward", "chevron.forward"), ("Recently Viewed", "clock.arrow.circlepath"),
         ("Refresh", "arrow.clockwise"), ("Reload LGTM", "arrow.clockwise.circle"), ("Inbox", "tray"),
         ("Show or Hide the List", "sidebar.left"), ("Approved, Not Merged", "checkmark.seal"), ("Changes Requested, Not Updated", "exclamationmark.bubble"), ("Show or Hide the Index", "list.bullet.indent"), ("Ignore Whitespace", "space"),
         ("Show or Hide Threads", "text.bubble"), ("Your Threads", "person.bubble"), ("Only Files You Own", "person.crop.square"),

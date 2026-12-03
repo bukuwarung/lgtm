@@ -857,7 +857,8 @@ function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
-      const id = e.key === '=' || e.key === '+' ? 'text-bigger' : e.key === '-' ? 'text-smaller' : e.key === '0' ? 'text-reset' : isDesktop && e.key === 'l' ? 'open-url' : '';
+      // ⇧⌘H: Home (the app's menu takes it first; this is the browser's).
+      const id = e.key === '=' || e.key === '+' ? 'text-bigger' : e.key === '-' ? 'text-smaller' : e.key === '0' ? 'text-reset' : isDesktop && e.key === 'l' ? 'open-url' : !isDesktop && e.shiftKey && e.key.toLowerCase() === 'h' ? 'home' : '';
       if (!id) return;
       e.preventDefault();
       onMenu.current(id);
@@ -897,6 +898,7 @@ function App() {
     else if (id.startsWith('key:')) {
       dispatchEvent(new CustomEvent('lgtm:act', { detail: id.slice(4) as Action })); // the page runs it by name (review.tsx)
     }
+    else if (id === 'home') (setRm(null), (location.hash = '')); // the start page (review mode left)
     else if (id === 'back') history.back();
     else if (id === 'forward') history.forward();
     else if (id === 'toggle-prs') togglePRs();

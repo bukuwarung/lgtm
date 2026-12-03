@@ -24,6 +24,7 @@ On a PR's page each action is ⌥ and a key, so a letter touched by accident doe
 | `⌘↵` | Finish review |
 | `⌘K` | Go to a PR (the ones you opened lately first), file, thread or check |
 | `⌘F` | Find in every file |
+| `⇧⌘H` | Home: the start page |
 | `⌘+` / `⌘−` / `⌘0` | Bigger / smaller / default text |
 | `⌥/` | Filter the changed files by name or extension |
 | `⌥⇧6` (`⌥^`) | Cancel the PR's running checks |
