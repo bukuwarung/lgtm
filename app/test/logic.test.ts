@@ -230,6 +230,12 @@ test('ownRoot reads the project package from a source path', () => {
   assert.equal(ownRoot('build.gradle.kts'), null);
 });
 
+test('a hunk starting inside a block comment reads it as one', () => {
+  const [lines] = highlightHunks(parsePatch("@@ -1,3 +1,3 @@\n  * the tracker's \"link\").\n  */\n-fun a() {\n+fun b() {"), 'A.kt')!;
+  assert.match(lines[0], /^<span class="hljs-comment">/);
+  assert.match(lines[3], /hljs-keyword">fun</);
+  assert.doesNotMatch(lines[3], /hljs-(string|comment)/);
+});
 test('Kotlin highlighting marks properties, named args, it, constants; types and annotations get Kotlin-only classes', () => {
   const html = highlightHunks(parsePatch('@@ -0,0 +1,2 @@\n+@Inject val n: Int = repo.items.size + MAX_SIZE\n+f(id = 1).let { it }'), 'A.kt')![0].join('\n');
   assert.match(highlightCode('fun run(block: suspend () -> Unit) {}', 'kotlin'), /hljs-keyword">suspend</);

@@ -193,8 +193,15 @@ export function highlightHunks(hunks: Hunk[], path: string): string[][] | null {
   const lang = languageFor(path);
   if (!lang) return null;
   return hunks.map((h) => {
-    const side = (kind: '+' | '-') =>
-      splitLines(highlightCode(h.lines.filter((l) => l.kind !== kind).map((l) => l.text).join('\n'), lang));
+    const side = (kind: '+' | '-') => {
+      const text = h.lines.filter((l) => l.kind !== kind).map((l) => l.text).join('\n');
+      // A hunk can start inside a block comment (a KDoc's `* …` lines): it closes one before opening any, so read it
+      // as one, or an apostrophe there opens a string that colours the code below.
+      const close = text.indexOf('*/'), open = text.indexOf('/*');
+      return /^\s*\*/.test(text) && close >= 0 && (open < 0 || close < open)
+        ? splitLines(highlightCode('/*\n' + text, lang)).slice(1)
+        : splitLines(highlightCode(text, lang));
+    };
     const head = side('-'), base = side('+');
     let hi = 0, bi = 0;
     return h.lines.map((l) => {
