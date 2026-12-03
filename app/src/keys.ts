@@ -59,6 +59,7 @@ export const ACTIONS = [
   ['rebaseUpdate', words('Update the branch with rebase (GitHub)'), 'I'],
   ['subscribe', words("Subscribe to or unsubscribe from the PR's notifications"), 'S'],
   ['lock', words("Lock or unlock the PR's conversation"), 'O'],
+  ['todo', words('Add the PR to your To-Do List, or mark it done (GitLab)'), '{'],
   ['ownFiles', 'Only the files you own (CODEOWNERS), or all files again', 'o'],
   ['finish', words('Open Finish review (Comment, on your own PRs)'), 'f'],
   ['approve', words('Open Finish review with Approve picked'), 'A'],

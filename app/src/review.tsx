@@ -2698,6 +2698,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       rebaseUpdate: () => (rights?.updateBranch && !rights.rebase ? void stateAct('rebaseUpdate') : setNotice({ ok: true, text: "It's up to date with its base, or you can't update it." })),
       subscribe: () => details('subscribe'),
       lock: () => details('lock'),
+      todo: () => details('todo'),
       prevCommit: () => stepCommit(-1),
       nextCommit: () => stepCommit(1),
       newCommits: () => newFrom >= 0 && showCommit(commits[newFrom].sha, commits.at(-1)!.sha),

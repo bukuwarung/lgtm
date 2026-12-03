@@ -1262,6 +1262,9 @@ export const createLabIssue = async (repo: string, title: string, description: s
 // --- the PR list ---
 
 // A mention's GitLab to-do marked done (from the inbox's Done), or back to pending (its Undo).
+// The MR on my To-Do List, as its page's Add to To-Do List (back: the to-do's id), and off it, as Mark as done.
+export const addLabTodo = async (repo: string, n: number): Promise<number> => (await send(split(repo).host, `/projects/${pid(repo)}/merge_requests/${n}/todo`, 'POST')).id;
+export const doneLabTodo = (repo: string, id: number) => send(split(repo).host, `/todos/${id}/mark_as_done`, 'POST').then(() => {});
 export async function syncLabTodo(c: Comment, done: boolean) {
   const host = unId(c.id!).host, todo = todoOfNote.get(c.databaseId);
   if (!todo) return;
@@ -1523,8 +1526,14 @@ export async function getLabPerson(key: string, days = 30): Promise<Person> {
 
 // An MR's labels, assignees, milestone, lock and my subscription (github.ts getPrMeta), and the choices for each.
 export async function getLabMeta(repo: string, n: number) {
-  const m = await json(split(repo).host, `/projects/${pid(repo)}/merge_requests/${n}?with_labels_details=true`);
+  const { host, path } = split(repo);
+  const [m, t] = await Promise.all([
+    json(host, `/projects/${pid(repo)}/merge_requests/${n}?with_labels_details=true`),
+    gql(host, `query($p:ID!,$i:String!){project(fullPath:$p){mergeRequest(iid:$i){currentUserTodos(state:pending){nodes{id}}}}}`, { p: path, i: String(n) }).catch(() => null),
+  ]);
+  const todo = t?.project?.mergeRequest?.currentUserTodos?.nodes?.[0]?.id;
   return {
+    todo: t ? (todo ? Number(String(todo).split('/').pop()) : null) : undefined,
     labels: (m.labels ?? []).map((l: any) => ({ name: l.name, color: (l.color ?? '#888').replace('#', ''), description: l.description ?? undefined })),
     assignees: (m.assignees ?? []).map((a: any) => a.username as string),
     milestone: m.milestone ? { id: m.milestone.id as number, title: m.milestone.title as string, due: m.milestone.due_date ?? null } : null,

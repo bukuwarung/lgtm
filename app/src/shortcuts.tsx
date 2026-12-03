@@ -9,7 +9,7 @@ import { AGENTS, useAgents, type AgentId } from './agents.ts';
 import { fileIcon, folderIcon, iconOf } from './fileicons.ts';
 import { Fragment, type ComponentChildren } from 'preact';
 import { jiraKeys, withKey, withoutKey } from './jira.ts';
-import { type Artifact, getArtifacts, artifactUrl, getCommitChecks, site, prProjects, addToProject, removeFromProject, setProjectField, type ProjectInfo, linkedIssues, parseLinkRef, forgetLinked, closesIn, withoutCloses, updatePR, type LinkedIssue, repoLabels, setLabel, type Label, getPrMeta, getAssignable, getMilestones, setAssignees, setMilestone, setSubscribed, setLocked, type PrMeta, type Milestone, type PushPoint, agentSays, awaitsMe, checkReport, earlierVerdicts, repeatedFindings, jobLog, playJob, rerunFailedJobs, rerunJob, runOf, rerunRun, cancelRun, waitingRuns, approveRun, reviewDeployment, isLab, type WaitingRun, threadTiers, type Check, type ConversationItem, type Draft, type PR, type PRFile, type Thread } from './github.ts';
+import { type Artifact, getArtifacts, artifactUrl, getCommitChecks, site, prProjects, addToProject, removeFromProject, setProjectField, type ProjectInfo, linkedIssues, parseLinkRef, forgetLinked, closesIn, withoutCloses, updatePR, type LinkedIssue, repoLabels, setLabel, type Label, getPrMeta, getAssignable, getMilestones, setAssignees, setMilestone, setSubscribed, setLocked, addTodo, doneTodo, type PrMeta, type Milestone, type PushPoint, agentSays, awaitsMe, checkReport, earlierVerdicts, repeatedFindings, jobLog, playJob, rerunFailedJobs, rerunJob, runOf, rerunRun, cancelRun, waitingRuns, approveRun, reviewDeployment, isLab, type WaitingRun, threadTiers, type Check, type ConversationItem, type Draft, type PR, type PRFile, type Thread } from './github.ts';
 
 // noDiff: renamed/copied/mode-changed with no content change, or an empty file added or deleted: nothing to review.
 export type File = PRFile & { generated: boolean; noDiff: boolean; untested?: boolean; lfs?: boolean }; // lfs: .gitattributes puts it in Git LFS
@@ -447,7 +447,16 @@ function ConvToggles({ repo, n, prNode, canEdit, threads }: { repo: string; n: n
     if (why == null) return;
     change({ ...meta, locked: !meta.locked }, () => setLocked(repo, n, !meta.locked, why || undefined), meta.locked ? 'Conversation unlocked' : 'Conversation locked');
   };
+  // GitLab's To-Do List: on it (the page's Add to To-Do List), or done (Mark as done).
+  const todo = () => {
+    if (!meta) return;
+    if (meta.todo === undefined) return void dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: isLab(repo) ? "Couldn't read your To-Do List" : 'GitHub has no to-do list: the bell subscribes you instead', ms: 3000 } }));
+    const k = `${repo}#${n}`;
+    if (meta.todo) change({ ...meta, todo: null }, () => doneTodo(repo, meta.todo!), 'Marked as done on your To-Do List');
+    else change({ ...meta, todo: -1 }, () => addTodo(repo, n).then((id) => (metas.set(k, { ...metas.get(k)!, todo: id }), dispatchEvent(new Event('lgtm:prmeta')))), 'Added to your To-Do List');
+  };
   useDetailsKey('subscribe', subscribe);
+  useDetailsKey('todo', todo);
   useDetailsKey('lock', () => void lock());
   if (!meta) return null;
   return (
@@ -455,6 +464,7 @@ function ConvToggles({ repo, n, prNode, canEdit, threads }: { repo: string; n: n
       {threads && <HeadBtn icon="comment-discussion" label={`Your threads on their own, each with its code and what changed since${hint(keys.myThreads)}`} run={() => dispatchEvent(new CustomEvent('lgtm:act', { detail: 'myThreads' }))} />}
       {meta.locked && !canEdit && <span class="ix-head-btn" title="Locked: only people with write access can comment"><Octicon name="lock" /></span>}
       {canEdit && <HeadBtn icon={meta.locked ? 'lock' : 'unlock'} on={meta.locked} label={`${meta.locked ? 'Locked: only people with write access can comment. Unlock' : 'Lock the conversation'}${hint(keys.lock)}`} run={() => void lock()} />}
+      {meta.todo !== undefined && <HeadBtn icon={meta.todo ? 'check' : 'tasklist'} on={!!meta.todo} label={`${meta.todo ? 'On your To-Do List. Mark as done' : 'Add to your To-Do List'}${hint(keys.todo)}`} run={todo} />}
       {meta.subscribed != null && <HeadBtn icon={meta.subscribed ? 'bell' : 'bell-slash'} on={meta.subscribed} label={`${meta.subscribed ? 'Subscribed to its notifications. Unsubscribe' : 'Not subscribed. Subscribe to its notifications'}${hint(keys.subscribe)}`} run={subscribe} />}
     </span>
   );

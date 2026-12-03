@@ -46,7 +46,7 @@ export async function mergeOnceApproved(repo: string, n: number, wait = (ms: num
   if (next === CANT_MERGE_YET) {
     const why = blockers(s, await getChecks(repo, n).catch(() => null)).filter((b) => b !== 'Blocked by branch rules').join(', ').toLowerCase();
     next = !why ? `${site(repo)} doesn't say what's blocking it`
-      : s.mergeStateStatus === 'BLOCKED' && !s.viewerCanEnableAutoMerge ? `${why}, and auto-merge isn't turned on for this repo` : why;
+      : s.mergeStateStatus === 'BLOCKED' && !s.viewerCanEnableAutoMerge ? `${why}, and ${s.stack ? "GitHub's stacked PRs can't auto-merge" : "auto-merge isn't turned on for this repo"}` : why;
   }
   const m = s.methods[0];
   if (next === 'merge' || next === 'auto') await mergePR(s, m, s.message[m].title, s.message[m].body, next === 'auto');

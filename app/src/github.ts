@@ -334,8 +334,8 @@ async function graphqlFull(query: string, variables: Record<string, unknown>, ag
   if (r.errors?.some((e: GqlError) => e.type === 'RATE_LIMITED') && (limited.get('graphql')?.until ?? 0) > Date.now()) throw limitError('graphql');
   // Logged, but not what lgtm expects and handles: a bot or app asked for as a user (it comes back empty), a scope
   // gh's login lacks (lookups go without it; Settings → Accounts names it), and GitHub's subscriptions service down
-  // (getPrMeta goes on without the bell's state).
-  const real = r.errors?.filter((e: GqlError) => e.type !== 'INSUFFICIENT_SCOPES' && !/^Subscriptions are currently unavailable|^Could not resolve to a User with the login|^Could not resolve to an issue or pull request|^Could not resolve head ref|^Could not resolve to a node with the global id/.test(e.message)); // …a node: a comment deleted since the page loaded (getSocial reloads the talk) // a pushed branch since deleted (getPushedBranches)
+  // (getPrMeta goes on without the bell's state), and Update branch refused for conflicts (offerConflictFix says so).
+  const real = r.errors?.filter((e: GqlError) => e.type !== 'INSUFFICIENT_SCOPES' && !/^Subscriptions are currently unavailable|^merge conflict between base and head|^Could not resolve to a User with the login|^Could not resolve to an issue or pull request|^Could not resolve head ref|^Could not resolve to a node with the global id/.test(e.message)); // …a node: a comment deleted since the page loaded (getSocial reloads the talk) // a pushed branch since deleted (getPushedBranches)
   if (real?.length) recordError(`GitHub GraphQL: ${real[0].message}`);
   return r;
 }
@@ -419,7 +419,7 @@ const QUEUE = `query{viewer{login}
   authored:search(query:"is:open is:pr archived:false author:@me",type:ISSUE,first:100){nodes{...on PullRequest{id}}}
   assigned:search(query:"is:open is:pr archived:false assignee:@me",type:ISSUE,first:100){nodes{...on PullRequest{id}}}
   mentioned:search(query:"is:open is:pr archived:false mentions:@me -author:@me",type:ISSUE,first:50){nodes{...on PullRequest{id}}}}`;
-const PR_F = `fragment F on PullRequest{id number title updatedAt isDraft labels(first:10){nodes{name}} closingIssuesReferences(first:5){nodes{labels(first:10){nodes{name}}}} reviewDecision mergeStateStatus autoMergeRequest{enabledAt} viewerCanEnableAutoMerge mergeQueueEntry{position state} author{__typename login avatarUrl} assignees(first:5){nodes{login}}
+const PR_F = `fragment F on PullRequest{id number title updatedAt isDraft labels(first:10){nodes{name}} closingIssuesReferences(first:5){nodes{labels(first:10){nodes{name}}}} reviewDecision mergeStateStatus autoMergeRequest{enabledAt} viewerCanEnableAutoMerge stack{id} mergeQueueEntry{position state} author{__typename login avatarUrl} assignees(first:5){nodes{login}}
   additions deletions changedFiles commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}} recent:commits(last:20){nodes{commit{authoredDate parents{totalCount}}}} repository{nameWithOwner}
   headRefName headRefOid baseRefName headRepository{nameWithOwner} createdAt
   reviewRequests(first:20){nodes{requestedReviewer{... on User{login} ... on Team{slug}}}}
@@ -524,7 +524,7 @@ const toItem = (p: any): QueueItem => (p.author?.__typename === 'Bot' && p.autho
       deletions: p.deletions,
       files: p.changedFiles,
       autoMerge: !!p.autoMergeRequest,
-      canAutoMerge: !!p.viewerCanEnableAutoMerge,
+      canAutoMerge: !!p.viewerCanEnableAutoMerge && !p.stack,
       queue: p.mergeQueueEntry ?? null,
       waitingSince: [p.createdAt, p.timelineItems?.nodes[0]?.createdAt].filter(Boolean).sort().at(-1),
       myPending: p.myPending?.nodes[0]?.comments.totalCount ?? 0,
@@ -2020,6 +2020,7 @@ export type MergeState = {
   headRefOid: string;
   mergedBy: { login: string } | null;
   autoMergeRequest: { mergeMethod: MergeMethod; enabledBy: { login: string } | null } | null;
+  stack?: { id: string } | null; // in one of GitHub's stacks, where auto-merge is refused ("not supported for stacked pull requests")
   viewerCanMergeAsAdmin: boolean;
   viewerCanEnableAutoMerge: boolean;
   viewerCanDisableAutoMerge: boolean;
@@ -2273,7 +2274,7 @@ const MERGE_STATE = `query($owner:String!,$name:String!,$n:Int!){repository(owne
   pullRequest(number:$n){id state isDraft mergeable mergeStateStatus reviewDecision headRefOid mergedBy{login}
     title labels(first:20){nodes{name}} commits(last:1){nodes{commit{messageHeadline}}}
     isCrossRepository viewerCanDeleteHeadRef headRefName baseRefName headRef{id}
-    autoMergeRequest{mergeMethod enabledBy{login}}
+    autoMergeRequest{mergeMethod enabledBy{login}} stack{id}
     viewerCanMergeAsAdmin viewerCanEnableAutoMerge viewerCanDisableAutoMerge viewerCanUpdateBranch
     mt:viewerMergeHeadlineText(mergeType:MERGE) mb:viewerMergeBodyText(mergeType:MERGE)
     st:viewerMergeHeadlineText(mergeType:SQUASH) sb:viewerMergeBodyText(mergeType:SQUASH)
@@ -2289,6 +2290,7 @@ export async function getMergeState(repo: string, n: number): Promise<MergeState
   const allowed = (['MERGE', 'SQUASH', 'REBASE'] as const).filter((m) => r[`${m.toLowerCase()}${m === 'MERGE' ? 'Commit' : 'Merge'}Allowed`]);
   return {
     ...pr,
+    viewerCanEnableAutoMerge: pr.viewerCanEnableAutoMerge && !pr.stack, // GitHub says yes, then refuses a stacked PR
     deleteBranchOnMerge: r.deleteBranchOnMerge,
     holds: holdSigns(title, labels.nodes.map((l: { name: string }) => l.name), commits.nodes[0]?.commit.messageHeadline ?? ''),
     methods: allowed.sort((a, b) => +(b === r.viewerDefaultMergeMethod) - +(a === r.viewerDefaultMergeMethod)),
@@ -2846,7 +2848,7 @@ export const dismissReview = (id: string, message: string) =>
 // A PR's labels, assignees, milestone, whether its conversation is locked, and whether I'm subscribed (null: I can't
 // be); the choices for each; and changing them. GitLab's MRs have the same (gitlab.ts).
 export type Milestone = { id: number; title: string; due?: string | null }; // id: GitHub's milestone number, GitLab's id
-export type PrMeta = { labels: Label[]; assignees: string[]; milestone: Milestone | null; locked: boolean; subscribed: boolean | null; time?: { spent: string | null; estimate: string | null } | null }; // time: GitLab's time tracking, when any
+export type PrMeta = { labels: Label[]; assignees: string[]; milestone: Milestone | null; locked: boolean; subscribed: boolean | null; todo?: number | null; time?: { spent: string | null; estimate: string | null } | null }; // time: GitLab's time tracking, when any
 export async function getPrMeta(repo: string, n: number): Promise<PrMeta> {
   if (isLab(repo)) return lab.getLabMeta(repo, n);
   const [o, r] = repo.split('/');
@@ -2882,6 +2884,8 @@ export const setAssignees = (repo: string, n: number, was: string[], now: string
 // Locked: only people with write access can comment (GitHub's reasons: off-topic, too heated, resolved, spam).
 export const setLocked = (repo: string, n: number, on: boolean, reason?: string) =>
   isLab(repo) ? lab.setLabLocked(repo, n, on) : issueCall(repo, n, '/lock', on ? 'PUT' : 'DELETE', on && reason ? { lock_reason: reason } : undefined);
+export const addTodo = (repo: string, n: number) => lab.addLabTodo(repo, n); // GitLab's To-Do List (GitHub has none)
+export const doneTodo = (repo: string, id: number) => lab.doneLabTodo(repo, id);
 export const setSubscribed = (repo: string, n: number, prNode: string, on: boolean) =>
   isLab(repo) ? lab.setLabSubscribed(repo, n, on) : graphql(`mutation($id:ID!,$s:SubscriptionState!){updateSubscription(input:{subscribableId:$id,state:$s}){clientMutationId}}`, { id: prNode, s: on ? 'SUBSCRIBED' : 'UNSUBSCRIBED' });
 
