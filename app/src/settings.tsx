@@ -657,6 +657,7 @@ export function Settings() {
         <h3>Slack</h3>
         <Flag k="slackNotify" initial={true} label="Message the author and assignees after a review" hint="Untick it per review."  demo />
           <Flag k="slackDone" initial={false} label="✅ on review requests" hint={`On the author's channel posts linking a ${T.PR} you approve; on yours when you merge.`} demo />
+          {T.site === 'GitHub' && <Flag k="slackSeen" initial={false} label="Mark the GitHub app's posts" hint={`👀 on its post for a ${T.PR} you open to review, ✅ once you approve, 📝 once you ask for changes; its channels marked read once nothing waits for your review.`} demo />}
           <Flag k="reviewAsk" initial={false} label="Ask for review in a channel" hint={`A button on your ${T.PRs}. Tags each reviewer asked, by name; you read it first.`} demo>
             <SlackChannel k="reviewChannel" initial="" label="Review channel" />
           </Flag>

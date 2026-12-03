@@ -28,6 +28,8 @@
     "allow-slack-notify",
     "allow-slack-post",
     "allow-slack-done",
+    "allow-slack-seen",
+    "allow-slack-mark-read",
     "allow-slack-delete",
     "allow-agent-session",
     "allow-slack-request",

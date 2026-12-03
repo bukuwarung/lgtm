@@ -409,6 +409,58 @@ async function markDone(b) {
   }
   return { done: [...done] };
 }
+// The GitHub app's posts for a PR in its channels (the thread it starts: "Pull request opened by…"), found once a run per
+// PR: the PR's link searched among the GitHub app's posts, then only the threads whose first post is that PR's (another
+// PR's post can link it too). GitHub's only.
+const appThreads = new Map();
+async function githubAppThreads(pr) {
+  if (appThreads.has(pr)) return appThreads.get(pr);
+  const [repo, n] = pr.split('#');
+  const page = prPage(repo, n);
+  const own = new RegExp(`${page.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\d)`);
+  const r = await slackcli(['search', 'messages', `"${page}"`, '--json', '--limit', '40']);
+  const roots = new Map();
+  for (const m of (r.ok && parseJson(r.stdout)?.matches) || []) {
+    if (m.username !== 'github' || !m.channel?.id || m.channel.is_im) continue;
+    const ts = m.permalink?.match(/thread_ts=(\d+\.\d+)/)?.[1] ?? m.ts;
+    roots.set(`${m.channel.id} ${ts}`, { channel: m.channel.id, ts });
+  }
+  const out = [];
+  for (const t of roots.values()) {
+    const x = await slackcli(['conversations', 'read', t.channel, '--thread-ts', t.ts, '--limit', '1', '--json']);
+    const first = parseJson(x.stdout)?.messages?.[0];
+    if (first?.ts === t.ts && (first.attachments ?? []).some((a) => own.test(a.title ?? '') && /^Pull request /.test(a.pretext ?? ''))) out.push(t);
+  }
+  if (out.length) appThreads.set(pr, out);
+  return out;
+}
+// 👀 on them when you open the PR to review it, ✅ once you approve, 📝 once you ask for changes (the others taken off):
+// Settings → Slack. Back: the channels they're in (marked read once nothing waits for your review: markRead).
+const SEEN_EMOJI = { eyes: 'eyes', approved: 'white_check_mark', changes: 'memo' };
+async function markSeen({ pr, mark }) {
+  if (typeof pr !== 'string' || !PR_REF.test(pr) || pr.split('/')[0].includes('.') || !Object.hasOwn(SEEN_EMOJI, mark)) throw new Error('Bad Slack request');
+  const dry = DRY_RUN ? ['--dry-run'] : [];
+  const channels = new Set();
+  for (const t of await githubAppThreads(pr)) {
+    const at = [`--channel-id=${t.channel}`, `--timestamp=${t.ts}`];
+    for (const [k, e] of Object.entries(SEEN_EMOJI)) if (k !== mark) await slackcli(['messages', 'unreact', ...at, '--emoji', e, '--json', ...dry]);
+    const x = await slackcli(['messages', 'react', ...at, '--emoji', SEEN_EMOJI[mark], '--json', ...dry]);
+    if (x.ok || /already_reacted/.test(x.error)) channels.add(t.channel);
+  }
+  return { channels: [...channels] };
+}
+// These channels read up to their latest message (slackcli conversations mark-read): nothing waits for your review.
+async function markRead({ channels }) {
+  if (!Array.isArray(channels) || channels.length > 50 || !channels.every((c) => typeof c === 'string' && /^[CG][A-Z0-9]+$/.test(c))) throw new Error('Bad Slack request');
+  const read = [];
+  for (const c of channels) {
+    const last = parseJson((await slackcli(['conversations', 'read', c, '--limit', '1', '--json'])).stdout)?.messages?.[0]?.ts;
+    if (!last) continue;
+    const x = await slackcli(['conversations', 'mark-read', c, '--ts', last, '--yes', '--json', ...(DRY_RUN ? ['--dry-run'] : [])]);
+    if (x.ok) read.push(c);
+  }
+  return { read };
+}
 // The PR's review request (the latest of those markDone finds): where it is, with replies its link and the times of
 // replies from others, or with text, a reply in its thread (a revert, said where the PR was asked about).
 async function requestReply({ pr, author, text, replies }) {
@@ -1130,7 +1182,7 @@ const server = createServer(async (req, res) => {
   if (path === '/lgtm') return res.end(`lgtm ${VERSION}`);
   // /token, /slack, /job-log and /jira act with your credentials: only our own page may call them
   // (browsers set Sec-Fetch-Site on every request, so other sites' requests and form posts are refused).
-  if (['/token', '/slack', '/job-log', '/jira', '/integrations', '/slack-people', '/claude-sessions', '/agent-text', '/agent-skill', '/agent-mod', '/agent-outbox', '/agent-archive', '/claude-session', '/gh-accounts', '/glab-accounts', '/glab-token', '/agents', '/slack-emoji', '/slack-post', '/slack-done', '/slack-delete', '/agent-session', '/slack-request', '/slack-asked', '/slack-reply', '/slack-sent', '/slack-channel', '/slack-qa', '/slack-threads', '/jira-move', '/jira-statuses', '/jira-priorities', '/jira-create', '/slack-presence'].includes(path) && req.headers['sec-fetch-site'] !== 'same-origin') return res.writeHead(403).end();
+  if (['/token', '/slack', '/job-log', '/jira', '/integrations', '/slack-people', '/claude-sessions', '/agent-text', '/agent-skill', '/agent-mod', '/agent-outbox', '/agent-archive', '/claude-session', '/gh-accounts', '/glab-accounts', '/glab-token', '/agents', '/slack-emoji', '/slack-post', '/slack-done', '/slack-seen', '/slack-mark-read', '/slack-delete', '/agent-session', '/slack-request', '/slack-asked', '/slack-reply', '/slack-sent', '/slack-channel', '/slack-qa', '/slack-threads', '/jira-move', '/jira-statuses', '/jira-priorities', '/jira-create', '/slack-presence'].includes(path) && req.headers['sec-fetch-site'] !== 'same-origin') return res.writeHead(403).end();
   if (path === '/agent-text' && req.method === 'POST') {
     // A line of JSON per piece of the answer ({d}), then the whole of it ({text}) or why not ({error}).
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
@@ -1212,6 +1264,8 @@ const server = createServer(async (req, res) => {
   if (path === '/slack-asked') return slackAsked(new URL(req.url ?? '/', ORIGIN).searchParams.get('lab') === '1').then((r) => json(res, 200, r), (e) => json(res, 500, { error: e.message }));
   if (path === '/slack-request' && req.method === 'POST') return readJson(req).then(requestReply).then((r) => json(res, 200, r), (e) => json(res, 500, { error: e.message }));
   if (path === '/slack-done' && req.method === 'POST') return readJson(req).then(markDone).then((r) => json(res, 200, r), (e) => json(res, 500, { error: e.message }));
+  if (path === '/slack-seen' && req.method === 'POST') return readJson(req).then(markSeen).then((r) => json(res, 200, r), (e) => json(res, 500, { error: e.message }));
+  if (path === '/slack-mark-read' && req.method === 'POST') return readJson(req).then(markRead).then((r) => json(res, 200, r), (e) => json(res, 500, { error: e.message }));
   if (path === '/slack-post' && req.method === 'POST') return readJson(req).then(postToChannel).then((r) => json(res, 200, r), (e) => json(res, 500, { error: e.message }));
   if (path === '/agent-session' && req.method === 'POST') return readJson(req).then(openAgentSession).then(() => json(res, 200, { ok: true }), (e) => json(res, 500, { error: e.message }));
   if (path === '/slack-delete') {

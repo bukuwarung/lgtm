@@ -567,6 +567,101 @@ fn posted_in(m: &Value) -> String {
     if m["channel"]["is_mpim"] == json!(true) { "a group message".to_string() } else { format!("#{}", m["channel"]["name"].as_str().unwrap_or("")) }
 }
 
+/// The GitHub app's posts for a PR in its channels (the thread it starts: "Pull request opened by…"), found once a run
+/// per PR: the PR's link searched among the GitHub app's posts, then only the threads whose first post is that PR's
+/// (another PR's post can link it too). The server's githubAppThreads().
+static APP_THREADS: OnceLock<Mutex<HashMap<String, Vec<(String, String)>>>> = OnceLock::new();
+fn github_app_threads(pr: &str) -> Vec<(String, String)> {
+    if let Some(t) = APP_THREADS.get_or_init(Default::default).lock().unwrap().get(pr) {
+        return t.clone();
+    }
+    let (repo, n) = pr.split_once('#').unwrap_or((pr, ""));
+    let page = pr_page(repo, n);
+    let own = re(&format!(r"{}(\D|$)", regex::escape(&page)));
+    let quoted = format!("\"{page}\"");
+    let r = slackcli(&["search", "messages", quoted.as_str(), "--json", "--limit", "40"], None);
+    let matches = if r.ok { parse_json(&r.stdout).and_then(|v| v["matches"].as_array().cloned()).unwrap_or_default() } else { vec![] };
+    let mut roots: Vec<(String, String)> = vec![];
+    for m in matches {
+        if m["username"].as_str() != Some("github") || m["channel"]["is_im"] == json!(true) {
+            continue;
+        }
+        let Some(ch) = m["channel"]["id"].as_str() else { continue };
+        let ts = m["permalink"].as_str().and_then(|p| re(r"thread_ts=(\d+\.\d+)").captures(p).map(|c| c[1].to_string())).or_else(|| m["ts"].as_str().map(String::from)).unwrap_or_default();
+        if !ts.is_empty() && !roots.iter().any(|(c, t)| c == ch && *t == ts) {
+            roots.push((ch.to_string(), ts));
+        }
+    }
+    let out: Vec<(String, String)> = roots
+        .into_iter()
+        .filter(|(ch, ts)| {
+            let x = slackcli(&["conversations", "read", ch, "--thread-ts", ts, "--limit", "1", "--json"], None);
+            let first = parse_json(&x.stdout).and_then(|v| v["messages"].get(0).cloned()).unwrap_or(Value::Null);
+            first["ts"].as_str() == Some(ts.as_str())
+                && first["attachments"].as_array().into_iter().flatten().any(|a| own.is_match(a["title"].as_str().unwrap_or("")) && a["pretext"].as_str().unwrap_or("").starts_with("Pull request "))
+        })
+        .collect();
+    if !out.is_empty() {
+        APP_THREADS.get_or_init(Default::default).lock().unwrap().insert(pr.to_string(), out.clone());
+    }
+    out
+}
+
+/// 👀 on them when you open the PR to review it, ✅ once you approve, 📝 once you ask for changes (the others taken
+/// off): Settings → Slack. Back: the channels they're in. The server's markSeen().
+#[tauri::command]
+pub async fn slack_seen(pr: String, mark: String) -> Result<Value, String> {
+    const EMOJI: [(&str, &str); 3] = [("eyes", "eyes"), ("approved", "white_check_mark"), ("changes", "memo")];
+    let Some(&(_, emoji)) = EMOJI.iter().find(|(k, _)| *k == mark) else { return Err("Bad Slack request".into()) };
+    if !re(PR_REF).is_match(&pr) || pr.split('/').next().is_some_and(|h| h.contains('.')) {
+        return Err("Bad Slack request".into());
+    }
+    let mut channels: Vec<String> = vec![];
+    for (ch, ts) in github_app_threads(&pr) {
+        let c = format!("--channel-id={ch}");
+        let t = format!("--timestamp={ts}");
+        for (k, e) in EMOJI {
+            if k != mark {
+                let mut args = vec!["messages", "unreact", c.as_str(), t.as_str(), "--emoji", e, "--json"];
+                if dry_run() {
+                    args.push("--dry-run");
+                }
+                slackcli(&args, None);
+            }
+        }
+        let mut args = vec!["messages", "react", c.as_str(), t.as_str(), "--emoji", emoji, "--json"];
+        if dry_run() {
+            args.push("--dry-run");
+        }
+        let x = slackcli(&args, None);
+        if (x.ok || x.error.contains("already_reacted")) && !channels.contains(&ch) {
+            channels.push(ch);
+        }
+    }
+    Ok(json!({ "channels": channels }))
+}
+
+/// These channels read up to their latest message: nothing waits for your review. The server's markRead().
+#[tauri::command]
+pub async fn slack_mark_read(channels: Vec<String>) -> Result<Value, String> {
+    if channels.len() > 50 || !channels.iter().all(|c| re(r"^[CG][A-Z0-9]+$").is_match(c)) {
+        return Err("Bad Slack request".into());
+    }
+    let mut read: Vec<String> = vec![];
+    for c in channels {
+        let x = slackcli(&["conversations", "read", c.as_str(), "--limit", "1", "--json"], None);
+        let Some(last) = parse_json(&x.stdout).and_then(|v| v["messages"][0]["ts"].as_str().map(String::from)) else { continue };
+        let mut args = vec!["conversations", "mark-read", c.as_str(), "--ts", last.as_str(), "--yes", "--json"];
+        if dry_run() {
+            args.push("--dry-run");
+        }
+        if slackcli(&args, None).ok {
+            read.push(c);
+        }
+    }
+    Ok(json!({ "read": read }))
+}
+
 /// The PR's review request (the latest of those slack_done finds): where it is, or with text, a reply in its thread.
 /// The server's requestReply().
 #[tauri::command]

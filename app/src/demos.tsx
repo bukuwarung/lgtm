@@ -1706,6 +1706,11 @@ Object.assign(DEMOS, {
     off: <SlackPost done={false} />,
     on: <SlackPost done />,
   },
+  slackSeen: {
+    title: "Mark the GitHub app's posts",
+    off: <GitHubAppPost mark="" />,
+    on: <GitHubAppPost mark="👀" />,
+  },
   slackFaces: {
     title: 'Pictures from Slack',
     off: <div class="conversation"><div class="comment"><img class="c-avatar" src={IDENTICON} alt="" /> <b>budi-s</b> <time>2 hours ago</time><div class="md"><p>Looks good, one question on the retry.</p></div></div></div>,
@@ -1724,6 +1729,19 @@ Object.assign(DEMOS, {
 } satisfies Record<string, Demo>);
 
 // A review request in a Slack channel, with your ✅ once you've approved (on).
+// The GitHub app's post for a PR in its channel, with your mark under it (👀 reviewing, ✅ approved, 📝 changes asked).
+function GitHubAppPost({ mark }: { mark: string }) {
+  return (
+    <div class="conversation">
+      <div class="comment">
+        <b>GitHub</b> <time>#github-shop · 09:40</time>
+        <div class="md"><p>Pull request opened by rina</p><p><a>#412 Retry a declined card only on network errors</a></p></div>
+        {mark && <span class="demo-reaction">{mark} 1</span>}
+      </div>
+    </div>
+  );
+}
+
 function SlackPost({ done }: { done: boolean }) {
   return (
     <div class="conversation">

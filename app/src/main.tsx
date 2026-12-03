@@ -18,7 +18,7 @@ import { AgentMark, CheckMark, DECISION, Octicon, Tg, Who, Time, exactTime, Line
 import { setRainbow } from './highlight.ts';
 import { findStacks } from './stacks.ts';
 import { estimateLabel } from './files.ts';
-import { menuKeys, setResign, claudeFolder, duration, moving, setPageName, setTitleCount, ask, closeOnBackdrop, reportError, selfUpdate, composing, readSaved, readTime, addNotice, dropNotices, useRecentPRs, type RecentPR, qaSeen, qaThreads, notices, type Notice, copyText, lastLogin, usePresence, ago, since, askNotifications, slackStatus, availableUpdate, getGhAccounts, own, setAccount, type GhAccount, claudeSessionState, backToSession, agentSkill, fetchIntegrations, keepSkillCurrent, linkSession, linkedSession, newer, type Integrations, type SkillStatus, clipboardPR, copyDiagnostics, initDesktop, isDesktop, notify as notifyNative, notifySlack, openExternal, prCache, readBots, setBadge, setTray, slackEscape, useStoredFlag, useStoredValue, useDismiss, repoLabel, knowRepos, offerUndo, putBackNotices, useMedia, faceOf, glabAccounts, viewAs, personKey, type GlabAccount, term, teamLabel, shownName, shownAt, ticketsToReview, againInThread, slackAsks, knownRepos, peopleSeen, jiraPriority, loadJiraPriorities, openAppLink, linkNewClaude } from './platform.ts';
+import { menuKeys, slackChannelsRead, setResign, claudeFolder, duration, moving, setPageName, setTitleCount, ask, closeOnBackdrop, reportError, selfUpdate, composing, readSaved, readTime, addNotice, dropNotices, useRecentPRs, type RecentPR, qaSeen, qaThreads, notices, type Notice, copyText, lastLogin, usePresence, ago, since, askNotifications, slackStatus, availableUpdate, getGhAccounts, own, setAccount, type GhAccount, claudeSessionState, backToSession, agentSkill, fetchIntegrations, keepSkillCurrent, linkSession, linkedSession, newer, type Integrations, type SkillStatus, clipboardPR, copyDiagnostics, initDesktop, isDesktop, notify as notifyNative, notifySlack, openExternal, prCache, readBots, setBadge, setTray, slackEscape, useStoredFlag, useStoredValue, useDismiss, repoLabel, knowRepos, offerUndo, putBackNotices, useMedia, faceOf, glabAccounts, viewAs, personKey, type GlabAccount, term, teamLabel, shownName, shownAt, ticketsToReview, againInThread, slackAsks, knownRepos, peopleSeen, jiraPriority, loadJiraPriorities, openAppLink, linkNewClaude } from './platform.ts';
 import { openAgentSession, AGENTS, AGENT_IDS, agentIdOf, detectAgents, askAgent, useAgents, type AgentId } from './agents.ts';
 import { claudeNewLink, unblockPrompt } from './prompts.ts';
 import { CommandBar } from './palette.tsx';
@@ -2126,6 +2126,7 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
     ask.forEach((p) => closedAsked.set(p, Date.now()));
     closedPRs(ask).then((gone) => gone.length && dropNotices((n) => gone.includes(n.pr)), () => {});
   }, [items]);
+  const waitingBefore = useRef(0);
   useEffect(() => {
     if (!items || !settled) return;
     const waiting = toReview(items, showDrafts);
@@ -2137,6 +2138,9 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
     const inbox = badgeInbox ? repliesWaiting(items) : 0;
     const count = waiting.length + items.filter((i) => !waiting.includes(i) && claudeWaiting(i)).length + inbox;
     setTitleCount(count);
+    // The last PR waiting for my review done: the channels of the GitHub app's posts I marked, read (Settings → Slack).
+    if (waiting.length === 0 && waitingBefore.current > 0) void slackChannelsRead();
+    waitingBefore.current = waiting.length;
     void setBadge(count); // the app's Dock icon
     const forMe = [...waiting, ...items.filter((i) => !waiting.includes(i) && claudeWaiting(i))];
     // The menu bar: what waits on my review, then my own PRs and where each stands.

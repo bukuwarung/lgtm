@@ -284,6 +284,8 @@ pub fn run() {
             commands::slack_notify,
             commands::slack_post,
             commands::slack_done,
+            commands::slack_seen,
+            commands::slack_mark_read,
             commands::slack_delete,
             commands::agent_session,
             commands::slack_request,

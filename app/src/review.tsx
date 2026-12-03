@@ -35,7 +35,7 @@ import { fillSlack, firstParagraph, isAway, lateFor, prValues, QA_CHANNEL, slack
 import { EmojiTextarea, SlackPreview, StatusMark, useSlackEmoji } from './emojibox.tsx';
 import { docBlocks, docParts, docSyntax, editedDocBlocks, lineCommentBlocks, lineCommentSyntax, testPhase, type DocBlock } from './docs.ts';
 import { isArchivedSpec, deletedTests, inTests, moduleLabel, moduleName, modulesOf, moduleView, PLAN_AT, reviewOrder, reviewPlan, stepIcon, stepOrder, untested, type BuildRoot, type PlanStep, fileLabel, knowFiles } from './files.ts';
-import { setPageName, closeOnBackdrop, checkSlackChannel, composing, dropNotices, markDoneOnSlack, notifyAgentDone, noteReadSaved, getSlackPeople, slackFindsByEmail, rememberPR, agentMod, MOD_INSTALL, qaSeen, qaThreads, seeQa, type QaThread, fetchIntegrations, postSlack, SLACK_CHANNEL, slackPresence, type SlackPresence, reportError, ask, askText, slackRequest, type SlackRequest, ticketsToReview, againInThread, askFor, slackReply, slackSentTo, closeTold, closedOnSlack, ticketsToQa, copyText, own, useStoredValue, mapOnSlack, rememberPeople, ago, backToSession, archiveLinked, claudeSessionState, linkNewClaude, seenClaudePR, unlinkSession, type SessionState, linkedSession, prCache, claudeFolder, agentSkill, openExternal, isDesktop, fetchJira, useFoldBots, slackEscape, getClaudeSessions, type ClaudeSession, notifySlack, openAppLink, slackStatus, storage, useBots, useStoredFlag, type JiraIssue, type SlackThread, type SlackSent, slackDelete, useDismiss, repoLabel, shortLogin, offerUndo, useMedia, faceOf, personKey, pictureOf, pageTerm, shownName, shownAt, WHY_CLOSE, lookedDrafts, markLooked, createJira } from './platform.ts';
+import { setPageName, closeOnBackdrop, checkSlackChannel, composing, dropNotices, markDoneOnSlack, slackSeen, notifyAgentDone, noteReadSaved, getSlackPeople, slackFindsByEmail, rememberPR, agentMod, MOD_INSTALL, qaSeen, qaThreads, seeQa, type QaThread, fetchIntegrations, postSlack, SLACK_CHANNEL, slackPresence, type SlackPresence, reportError, ask, askText, slackRequest, type SlackRequest, ticketsToReview, againInThread, askFor, slackReply, slackSentTo, closeTold, closedOnSlack, ticketsToQa, copyText, own, useStoredValue, mapOnSlack, rememberPeople, ago, backToSession, archiveLinked, claudeSessionState, linkNewClaude, seenClaudePR, unlinkSession, type SessionState, linkedSession, prCache, claudeFolder, agentSkill, openExternal, isDesktop, fetchJira, useFoldBots, slackEscape, getClaudeSessions, type ClaudeSession, notifySlack, openAppLink, slackStatus, storage, useBots, useStoredFlag, type JiraIssue, type SlackThread, type SlackSent, slackDelete, useDismiss, repoLabel, shortLogin, offerUndo, useMedia, faceOf, personKey, pictureOf, pageTerm, shownName, shownAt, WHY_CLOSE, lookedDrafts, markLooked, createJira } from './platform.ts';
 import { adfToMarkdown, jiraKeys, knowJiraKeys, withKey } from './jira.ts';
 import { changedRange, changedStrings, isLocaleDir, isStringsXml, parseString, stringHtml, stringsOf, translationNotes } from './strings.ts';
 import { agentRunOf, offerConflictFix, reviewNow } from './agentreview.ts';
@@ -1205,6 +1205,8 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
     // The signed-in login, known already (not `me`, which waits for the PR's refresh from GitHub).
     getViewer(repo).then((login) => setToReview(data.pr.user.login !== login && (data.pr.requested_reviewers ?? []).some((u) => u.login === login)), () => setToReview(false));
   }, [data, listed]);
+  // Opened to review it (my review asked): 👀 on the GitHub app's post for it on Slack (Settings → Slack).
+  useEffect(() => void (toReview && !practice && slackSeen(`${repo}#${n}`, 'eyes')), [toReview, repo, n]);
   const [stale, setStale] = useState<number | null>(null); // showing the copy loaded at this time, while refreshing
   const [early, setEarly] = useState<PR | null>(null); // the PR, before its files (PRSkeleton shows its title)
   const threadCursor = useRef(-1);
@@ -1880,6 +1882,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
         );
       }
       if (event === 'APPROVE') void markDoneOnSlack(k, pr.user.login);
+      if (event === 'APPROVE' || event === 'REQUEST_CHANGES') void slackSeen(k, event === 'APPROVE' ? 'approved' : 'changes'); // the GitHub app's post: ✅ or 📝
       noteReadSaved(k, trimmedLines);
       dropNotices((x) => x.pr === k && (x.what === 'Review requested' || x.what === 'Your comments were resolved')); // the bell's: answered
       const said: Notice[] = [];

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-slack-seen"
+description = "Enables the slack_seen command without any pre-configured scope."
+commands.allow = ["slack_seen"]
+
+[[permission]]
+identifier = "deny-slack-seen"
+description = "Denies the slack_seen command without any pre-configured scope."
+commands.deny = ["slack_seen"]

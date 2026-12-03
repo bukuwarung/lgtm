@@ -759,6 +759,35 @@ export async function markDoneOnSlack(pr: string, author?: string) {
   }
 }
 
+// 👀 on the GitHub app's post for a PR (its channel's thread on it) when you open it to review, ✅ once you approve, 📝 once
+// you ask for changes: Settings → Slack → Mark the GitHub app's posts (off). GitHub's only. The channels they were in are
+// kept, to mark read once nothing waits for your review (slackChannelsRead).
+const SEEN_CHANNELS = 'slackSeenChannels';
+const seenChannels = (): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem(SEEN_CHANNELS) ?? '[]');
+  } catch {
+    return [];
+  }
+};
+export async function slackSeen(pr: string, mark: 'eyes' | 'approved' | 'changes') {
+  if (!flag('slackSeen', false) || pr.split('/')[0].includes('.')) return;
+  try {
+    const d: { channels?: string[] } = isDesktop ? await command('slack_seen', { pr, mark }) : await fetch('/slack-seen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pr, mark }) }).then((r) => r.json());
+    if (d.channels?.some((c) => !seenChannels().includes(c))) localStorage.setItem(SEEN_CHANNELS, JSON.stringify([...new Set([...seenChannels(), ...d.channels])].slice(-50)));
+  } catch {
+    // a missing mark isn't worth an error
+  }
+}
+// Those channels read on Slack: the last PR waiting for your review is done (main.tsx).
+export async function slackChannelsRead() {
+  const channels = seenChannels();
+  if (!flag('slackSeen', false) || !channels.length) return;
+  try {
+    await (isDesktop ? command('slack_mark_read', { channels }) : fetch('/slack-mark-read', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ channels }) }));
+  } catch {}
+}
+
 // The PR's review request on Slack (where markDoneOnSlack puts its ✅): where it is ("#channel", "a group message"),
 // with replies its link and the times of others' replies, or with text, a reply in its thread.
 export type SlackRequest = { where: string | null; url?: string | null; replies?: string[] };
