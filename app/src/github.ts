@@ -117,7 +117,9 @@ export type QueueItem = {
   optionalFailing?: boolean; // its failing checks are all optional (the base branch's rules don't need them): getOptionalFailing
   estimate?: Estimate; // rough time to review (files.ts), filled in after the list loads (getEstimates)
 };
-export type ConversationItem = { id: string; node?: string; body?: string; author: string; avatar?: string; html: string; at: string; url: string; state?: ReviewState; bot: boolean; commit?: string }; // commit: the head a review was of
+export type ConversationItem = { id: string; node?: string; body?: string; author: string; avatar?: string; html: string; at: string; url: string; state?: ReviewState; bot: boolean; commit?: string; onCommit?: OnCommit }; // commit: the head a review was of; onCommit: a comment on one of its commits
+
+export type OnCommit = { sha: string; short: string; path?: string; position?: number }; // position: its line in the commit's diff
 
 // A PR's and a file's web addresses, and the site's name: github.com, or the GitLab the repo is on.
 export const site = (repo: string) => (isLab(repo) ? 'GitLab' : 'GitHub');
@@ -346,13 +348,15 @@ async function graphql<T = any>(query: string, variables: Record<string, unknown
 // Parts of a PR asked for at about the same time go to GitHub as one query: opening a PR asks for its review status,
 // checks, viewed files, threads and my unsent review at once, one ask rather than five. Each part's fields, and the
 // field an error about it names.
-type PRPart = 'status' | 'checks' | 'viewed' | 'threads' | 'pending';
+type PRPart = 'status' | 'checks' | 'viewed' | 'threads' | 'pending' | 'commitComments';
 const PR_PARTS: Record<PRPart, [(n: string) => string, string[]]> = { // fields as functions (of the PR number's variable): their parts are declared further down
   status: [() => 'reviewDecision mergeStateStatus', ['reviewDecision', 'mergeStateStatus']],
   checks: [(n) => `commits(last:1){${checkFields(n)}}`, ['commits']],
   viewed: [() => `files(first:100){${VIEWED_FIELDS}}`, ['files']],
   threads: [() => `reviewThreads(first:100){${THREAD_FIELDS}}`, ['reviewThreads']],
   pending: [() => `pending:reviews(states:PENDING,first:1){nodes{id comments{totalCount}}}`, ['pending']],
+  // Comments left on one of its commits (from the commit's page), which GitHub's conversation shows too.
+  commitComments: [() => `commitComments:timelineItems(itemTypes:[PULL_REQUEST_COMMIT_COMMENT_THREAD],first:50){nodes{...on PullRequestCommitCommentThread{commit{oid abbreviatedOid} path position comments(first:50){nodes{id databaseId body bodyHTML createdAt url author{__typename login avatarUrl}}}}}}`, ['commitComments']],
 };
 type Waiting = Map<PRPart, { ok: (pr: any) => void; no: (e: unknown) => void }[]>;
 // Across PRs too (the inbox reads every waiting PR's threads at once): up to 10 PRs a query, as 100 threads of 100
@@ -955,15 +959,20 @@ function prReviews(repo: string, n: number): Promise<any[]> {
 // Top-level PR comments plus submitted reviews that carry a verdict or a summary.
 export async function getConversation(repo: string, n: number): Promise<ConversationItem[]> {
   if (isLab(repo)) return lab.getLabConversation(repo, n);
-  const [comments, reviews] = await Promise.all([
+  const [comments, reviews, onCommits] = await Promise.all([
     paginate<any>(`/repos/${repo}/issues/${n}/comments?per_page=100`, FULL),
     prReviews(repo, n),
+    prPart(repo, n, 'commitComments').then((p) => p.commitComments?.nodes ?? [], () => []),
   ]);
   return [
     ...comments.map((c) => ({ id: 'c' + c.id, node: c.node_id, body: c.body ?? '', author: c.user?.login ?? 'ghost', avatar: c.user?.avatar_url, html: c.body_html ?? '', at: c.created_at, url: c.html_url, bot: c.user?.type === 'Bot' || (agentsAsBots() && agentSays(c.body)) })),
     ...reviews
       .filter((r) => r.state !== 'PENDING' && (r.body || r.state === 'APPROVED' || r.state === 'CHANGES_REQUESTED'))
       .map((r) => ({ id: 'r' + r.id, node: r.node_id, body: r.body ?? '', author: r.user?.login ?? 'ghost', avatar: r.user?.avatar_url, html: r.body_html ?? '', at: r.submitted_at, url: r.html_url, state: r.state, bot: r.user?.type === 'Bot', commit: r.commit_id })),
+    ...onCommits.flatMap((t: any) => (t.comments?.nodes ?? []).map((x: any) => ({
+      id: 'm' + x.databaseId, node: x.id, body: x.body ?? '', author: x.author?.login ?? 'ghost', avatar: x.author?.avatarUrl, html: x.bodyHTML ?? '', at: x.createdAt, url: x.url, bot: x.author?.__typename === 'Bot',
+      onCommit: { sha: t.commit.oid, short: t.commit.abbreviatedOid, path: t.path ?? undefined, position: t.position ?? undefined },
+    }))),
   ].sort((a, b) => a.at.localeCompare(b.at));
 }
 
@@ -1566,11 +1575,11 @@ export async function getThreads(repo: string, n: number): Promise<Thread[]> {
 }
 
 // jobId: the GitHub Actions job, whose log the local server can fetch.
-export type Check = { name: string; state: 'failure' | 'pending' | 'success' | 'neutral'; url: string | null; summary: string; jobId?: number; run?: string; manual?: boolean; onBase?: Check['state'] | null; required?: boolean }; // required: the base branch's rules need it to pass (GitHub's isRequired; unset on GitLab, whose allowed-to-fail jobs are neutral) // run: a GitLab job's pipeline; manual: a GitLab job waiting to be started, that I may start // onBase: the same check on the base branch's latest commit (a failing one only)
+export type Check = { name: string; state: 'failure' | 'pending' | 'success' | 'neutral'; url: string | null; summary: string; jobId?: number; run?: string; manual?: boolean; onBase?: Check['state'] | null; required?: boolean; report?: number }; // report: the check run whose app (Jenkins, a scanner…) wrote a report, GitHub's Checks tab's (checkReport) // required: the base branch's rules need it to pass (GitHub's isRequired; unset on GitLab, whose allowed-to-fail jobs are neutral) // run: a GitLab job's pipeline; manual: a GitLab job waiting to be started, that I may start // onBase: the same check on the base branch's latest commit (a failing one only)
 
 // isRequired: GitHub's own word on whether the base branch's rules (protection or rulesets) need it to pass for this PR.
 const rollupFields = (n: string) => `statusCheckRollup{contexts(first:100){nodes{__typename
-    ... on CheckRun{databaseId name status conclusion startedAt detailsUrl title isRequired(pullRequestNumber:${n}) checkSuite{app{slug} workflowRun{workflow{name}}}}
+    ... on CheckRun{databaseId name status conclusion startedAt detailsUrl title summary isRequired(pullRequestNumber:${n}) checkSuite{app{slug} workflowRun{workflow{name}}}}
     ... on StatusContext{context state targetUrl description isRequired(pullRequestNumber:${n})}}}}`;
 const checkFields = (n: string) => `nodes{commit{${rollupFields(n)}}}`;
 
@@ -1606,6 +1615,7 @@ function toChecks(nodes: any[]): Check[] {
             jobId: c.checkSuite?.app?.slug === 'github-actions' ? c.databaseId : undefined,
             summary: c.title ?? '', // its own words, if any (not its state again: the mark shows that)
             required: !!c.isRequired,
+            report: c.summary?.trim() ? c.databaseId : undefined,
           }
         : { name: c.context, state: STATUS_STATE[c.state] ?? 'neutral', url: c.targetUrl, summary: c.description ?? '', required: !!c.isRequired },
   );
@@ -1640,6 +1650,13 @@ export function baseChecks(repo: string, ref: string): Promise<Map<string, Check
   return states;
 }
 export const onBaseOf = (base: Map<string, Check['state']>, c: Check) => base.get(c.name) ?? base.get(c.name.split(' / ').pop()!) ?? null;
+
+// A check run's report as GitHub's Checks tab shows it: its summary and details, rendered by GitHub ('' for none).
+export async function checkReport(repo: string, id: number): Promise<string> {
+  const { output } = await json(`/repos/${repo}/check-runs/${id}`);
+  const text = [output?.summary, output?.text].filter((x) => x?.trim()).join('\n\n');
+  return text ? (await renderGfm(text, repo)).replace(/<a href="http/g, '<a target="_blank" rel="noopener" href="http') : '';
+}
 
 // Running failed GitHub Actions jobs again: one job (and the jobs that wait on it), or every failed job of a run.
 // A GitLab manual job started.
@@ -2841,6 +2858,12 @@ export const editPosted = (id: string, kind: Posted, body: string) =>
         : `mutation($id:ID!,$b:String!){updatePullRequestReviewComment(input:{pullRequestReviewCommentId:$id,body:$b}){clientMutationId}}`,
         { id, b: body },
       );
+// Comments on a commit, which GitHub's GraphQL can't change: a reply is a new one in the same place (its line, if it
+// has one), an edit or delete by its number.
+export const commentOnCommit = async (repo: string, on: OnCommit, body: string) =>
+  void (await ok(await gh(`/repos/${repo}/commits/${on.sha}/comments`, { method: 'POST', body: JSON.stringify({ body, ...(on.path && on.position != null ? { path: on.path, position: on.position } : {}) }) })));
+export const editCommitComment = async (repo: string, id: number, body: string) => void (await ok(await gh(`/repos/${repo}/comments/${id}`, { method: 'PATCH', body: JSON.stringify({ body }) })));
+export const deleteCommitComment = async (repo: string, id: number) => void (await ok(await gh(`/repos/${repo}/comments/${id}`, { method: 'DELETE' })));
 export const deletePosted = (id: string, kind: Exclude<Posted, 'review'>) =>
   isLabId(id) ? lab.deleteLabNote(id) : graphql(kind === 'comment' ? `mutation($id:ID!){deleteIssueComment(input:{id:$id}){clientMutationId}}` : `mutation($id:ID!){deletePullRequestReviewComment(input:{id:$id}){clientMutationId}}`, { id });
 // The PR's head and when anything on it last changed (a comment, a review, a push), for the open page to notice.

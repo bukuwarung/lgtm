@@ -9,7 +9,7 @@ import { AGENTS, useAgents, type AgentId } from './agents.ts';
 import { fileIcon, folderIcon, iconOf } from './fileicons.ts';
 import { Fragment, type ComponentChildren } from 'preact';
 import { jiraKeys, withKey, withoutKey } from './jira.ts';
-import { type Artifact, getArtifacts, artifactUrl, getCommitChecks, site, prProjects, addToProject, setProjectStatus, removeFromProject, type ProjectInfo, linkedIssues, parseLinkRef, forgetLinked, closesIn, withoutCloses, updatePR, type LinkedIssue, repoLabels, setLabel, type Label, getPrMeta, getAssignable, getMilestones, setAssignees, setMilestone, setSubscribed, setLocked, type PrMeta, type Milestone, type PushPoint, agentSays, awaitsMe, earlierVerdicts, repeatedFindings, jobLog, playJob, rerunFailedJobs, rerunJob, runOf, rerunRun, cancelRun, waitingRuns, approveRun, reviewDeployment, isLab, type WaitingRun, threadTiers, type Check, type ConversationItem, type Draft, type PR, type PRFile, type Thread } from './github.ts';
+import { type Artifact, getArtifacts, artifactUrl, getCommitChecks, site, prProjects, addToProject, setProjectStatus, removeFromProject, type ProjectInfo, linkedIssues, parseLinkRef, forgetLinked, closesIn, withoutCloses, updatePR, type LinkedIssue, repoLabels, setLabel, type Label, getPrMeta, getAssignable, getMilestones, setAssignees, setMilestone, setSubscribed, setLocked, type PrMeta, type Milestone, type PushPoint, agentSays, awaitsMe, checkReport, earlierVerdicts, repeatedFindings, jobLog, playJob, rerunFailedJobs, rerunJob, runOf, rerunRun, cancelRun, waitingRuns, approveRun, reviewDeployment, isLab, type WaitingRun, threadTiers, type Check, type ConversationItem, type Draft, type PR, type PRFile, type Thread } from './github.ts';
 
 // noDiff: renamed/copied/mode-changed with no content change, or an empty file added or deleted: nothing to review.
 export type File = PRFile & { generated: boolean; noDiff: boolean; untested?: boolean; lfs?: boolean }; // lfs: .gitattributes puts it in Git LFS
@@ -769,6 +769,12 @@ function CheckEntry({ c, repo, onRefresh, base }: { c: Check; repo: string; onRe
       (e) => setPlayed(`couldn't: ${e.message}`),
     );
   };
+  // The report its app wrote (Jenkins' failed stage, a scanner's findings), as GitHub's Checks tab shows it.
+  const [report, setReport] = useState<string | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportErr, setReportErr] = useState('');
+  const loadReport = () => (setReportErr(''), checkReport(repo, c.report!).then(setReport, (e) => setReportErr(e.message)));
+  const toggleReport = () => (setReportOpen(!reportOpen), report === null && loadReport());
   const [logErr, setLogErr] = useState('');
   const loadLog = () => (setLogErr(''), jobLog(repo, c.jobId!).then(setLog, (e) => setLogErr(e.message)));
   const toggle = () => {
@@ -786,6 +792,11 @@ function CheckEntry({ c, repo, onRefresh, base }: { c: Check; repo: string; onRe
           {/* Its own words ("being built", its name again…) on hover only. */}
           {c.onBase && c.onBase !== 'neutral' && <span class="ix-sub"><OnBase c={c} branch={base} /></span>}
         </a>
+        {c.report && (
+          <button class={reportOpen ? 'ix-icon-btn ix-report-btn on' : 'ix-icon-btn ix-report-btn'} title={reportOpen ? 'Hide its report' : `Show the report ${c.name} wrote (GitHub's Checks tab)`} aria-label="Report" aria-pressed={reportOpen} onClick={toggleReport}>
+            <Icon name="file" />
+          </button>
+        )}
         {c.manual && c.jobId && (
           <button
             class={`ix-icon-btn${played === 'asking' ? ' busy' : played === 'started' ? ' done' : played ? ' failed' : ''}`}
@@ -854,6 +865,8 @@ function CheckEntry({ c, repo, onRefresh, base }: { c: Check; repo: string; onRe
           </>
         )}
       </div>
+      {reportOpen && (reportErr ? <p class="error ix-pad">Couldn't load the report: {reportErr} <Retry onClick={loadReport} /></p>
+        : report == null ? <Lines n={4} /> : report ? <div class="md ix-report" dangerouslySetInnerHTML={{ __html: report }} /> : <p class="note ix-pad">It wrote no report.</p>)}
       {open && (logErr ? <p class="error ix-pad">Couldn't load the log: {logErr} <Retry onClick={loadLog} /></p> : log == null ? <Lines n={4} /> : <pre class="ix-log">{log}</pre>)}
     </>
   );
@@ -1072,6 +1085,14 @@ export function ShortcutIndex({ filter, commits = [], atCommit, fromCommit, read
   const [checksOf, setChecksOf] = useState<string | null>(null); // the commit whose checks are listed under it
   // Its key: the checks of the commit on show (from all changes, the last one), the list open at it.
   useDetailsKey('commitChecks', () => ((c) => c && (setPickOpen(true), setChecksOf(checksOf === c.sha ? null : c.sha), setTimeout(() => document.querySelector('.ix-commit-checks')?.scrollIntoView({ block: 'nearest' }), 50)))(commits.find((c) => c.sha === atCommit) ?? commits.at(-1)));
+  // Its key: the first check with a report (failures come first) opens or closes it.
+  useDetailsKey('checkReport', () => {
+    const b = document.querySelector<HTMLButtonElement>('#ix-checks .ix-report-btn');
+    if (!b) return void dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: 'No check on this PR wrote a report', ms: 4000 } }));
+    for (let d = b.closest('details'); d; d = d.parentElement!.closest('details')) d.open = true;
+    b.click();
+    b.scrollIntoView({ block: 'nearest' });
+  });
   const many = commits.length > 1;
   const onShow = [commits.findIndex((c) => c.sha === (fromCommit ?? atCommit)), commits.findIndex((c) => c.sha === atCommit)];
   const unread = commits.filter((c) => !readCommits?.has(c.sha)).length;
@@ -1210,6 +1231,7 @@ export function ShortcutIndex({ filter, commits = [], atCommit, fromCommit, read
 
       {!(hideEmpty && checks?.length === 0 && !checksErr) && (
       <Section
+        id="ix-checks"
         title="Checks"
         count={checks?.length ?? 0}
         extra={

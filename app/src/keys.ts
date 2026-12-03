@@ -79,6 +79,7 @@ export const ACTIONS = [
   ['foldAll', 'Fold every file, or open them all again', '_'],
   ['fileComments', "Hide or show the current file's review threads", '%'],
   ['commitChecks', words("The checks of the commit on show (from all changes: the last commit's), in the commit list"), '*'],
+  ['checkReport', words("The report a check wrote (Jenkins, a scanner…), as GitHub's Checks tab shows it: the first failing one's"), '&'],
   ['artifacts', words("The PR's CI artifacts (APKs, reports) to download (the index)"), '@'],
   ['toastAction', 'The button on the message at the bottom of the window (Undo, Resolve with…)', 'Enter'],
   ['help', 'Keyboard shortcuts', '?'],

@@ -417,6 +417,9 @@ html.ix-right .review:not(.no-index) .scroll-marks { right: calc(var(--index-w, 
 .ix-check .ix-withdraw { opacity: 0; } /* the ×: on hover, or focused */
 .ix-check:hover .ix-withdraw, .ix-withdraw:focus-visible { opacity: 1; }
 .ix-icon-btn.failed { color: var(--pill-bad); }
+.ix-report { margin: 2px 8px 8px 14px; padding: 6px 8px; max-height: 420px; overflow: auto; background: var(--soft); border-radius: 4px; font-size: calc(12px * var(--ts)); }
+.ix-report > :first-child { margin-top: 0; } .ix-report > :last-child { margin-bottom: 0; }
+.ix-report pre { background: var(--bg); }
 .ix-log { margin: 2px 8px 8px 14px; padding: 6px 8px; max-height: 320px; overflow: auto; background: var(--soft); border-radius: 4px; font: calc(11px * var(--ts))/1.4 var(--mono); white-space: pre; }
 /* Jump targets land below the sticky bars, and flash briefly. */
 .file { scroll-margin-top: calc(var(--nav) + var(--bar) + var(--pills, 0px)); }
@@ -2154,3 +2157,6 @@ dialog.ask.new-pr .new-pr-into input { flex: 1; width: auto; font-family: var(--
 .thread-toggle { display: inline-flex; align-items: center; gap: 3px; padding: 1px 4px; border: none; border-radius: 4px; background: none; font: inherit; color: var(--muted); cursor: pointer; }
 .thread-toggle:hover { background: var(--hover, var(--soft)); color: var(--fg); }
 .thread-toggle.off { text-decoration: line-through; opacity: 0.6; }
+.commit-place { color: var(--muted); } .commit-place code { font-size: .92em; }
+button.link.commit-reply { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 0; }
+.ix-report :is(h1, h2, h3, h4, h5, h6) { font-size: 1em; margin: 8px 0 4px; }

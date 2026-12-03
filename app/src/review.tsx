@@ -14,8 +14,8 @@ import { addedLines, interdiff, hiddenChanges, moveRuns, wholeFromPatch, type Mo
 import { inLfs, isGenerated, parseGeneratedRules } from './gitattributes.ts';
 import {
   getChecks, onlyOptionalFail, readNotifications, doneNotifications, baseChecks, onBaseOf, getStatus, requiredChecks, neverRan, getCompare, requestReview, unrequestReview, ownersToAsk, siteBusy, signRelativeImages, signRepoImages, suggestReviewers, whoWrote, type ReviewerPick, unnamedGroup, getBlobInfo, getConversation, slackRecipients, getEmojis, getFiles, getMyLastReview, getPR, getRaw, listDir, getDownloadUrl, getStack, getThreads, getViewed, getViewer,
-  isStalePush, awaitsMe, commitSuggestions, getBuildRoots, getHead, getActivity, editPosted, deletePosted, getPushPoints, prCommits, revertCommit, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, renderGfm, reply, resolveThread, setViewed, submitReview, suggestionOf, type Suggestion,
-  discardReview, deleteReviewComment, editReviewComment, getPendingReview, type PendingReview, type Check, type PRFile, type StackLayer, type ConversationItem, type Draft, type PR, type ReviewEvent, type Thread,
+  isStalePush, awaitsMe, commitSuggestions, getBuildRoots, getHead, getActivity, editPosted, deletePosted, commentOnCommit, editCommitComment, deleteCommitComment, getPushPoints, prCommits, revertCommit, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, renderGfm, reply, resolveThread, setViewed, submitReview, suggestionOf, type Suggestion,
+  discardReview, deleteReviewComment, editReviewComment, getPendingReview, type PendingReview, type Check, type PRFile, type StackLayer, type ConversationItem, type OnCommit, type Draft, type PR, type ReviewEvent, type Thread,
   ticketPRs, linkedIssues, prDeployments, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, reopenPR, convertToDraft, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
 import { highlightBlocks, highlightCode, highlightHunks, languageFor, majorityLanguage, splitLines } from './highlight.ts';
 import { loadLanguages } from './languages.ts';
@@ -2583,6 +2583,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       toastAction: () => {}, // main.tsx, which has the message
       copyLineLink: () => void commentAtCurrentLine(true),
       artifacts: () => details('artifacts'),
+      checkReport: () => details('checkReport'),
       filterFiles: () => details('filterFiles'),
       fileComments: () => path && toggleQuiet(path),
       foldFile: () => path && foldFiles([path], !(folded.has(path) || (seen.has(path) && !expanded.has(path)))),
@@ -2591,7 +2592,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       nextFile: () => sections[Math.min(cur + 1, sections.length - 1)]?.scrollIntoView(),
       prevFile: () => sections[Math.max(cur - 1, 0)]?.scrollIntoView(),
       // The next file not marked viewed (after the last, the first one left).
-      quoteReply: () => void (quoteSelection(ctx) || dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: 'Select text in a comment to quote it, or code to comment on it', ms: 2500 } }))),
+      quoteReply: () => void (quoteSelection(ctx) || ((b) => !!b && (b.click(), true))(document.querySelector<HTMLButtonElement>('.comment:hover [data-commit-reply]')) || dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: 'Select text in a comment to quote it, or code to comment on it', ms: 2500 } }))),
       agentSession: () => {
         const sess = agentRunOf({ id: pr.node_id })?.session;
         const say = (text: string) => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text, ms: 3500 } }));
@@ -5782,7 +5783,9 @@ function quoteSelection(ctx?: Ctx): boolean {
   const quote = text.split('\n').map((l) => `> ${l}`.trimEnd()).join('\n');
   const thread = where.closest('details.thread[id^="t-"]');
   sel!.removeAllRanges();
+  const onCommit = where.querySelector<HTMLElement>('[data-commit-reply]')?.dataset.commitReply;
   if (thread) dispatchEvent(new CustomEvent('lgtm:quote', { detail: { thread: thread.id.slice(2), quote } }));
+  else if (onCommit) dispatchEvent(new CustomEvent('lgtm:commit-reply', { detail: { id: onCommit, text: quote + '\n\n' } }));
   else dispatchEvent(new CustomEvent('lgtm:finish', { detail: { append: quote } }));
   return true;
 }
@@ -6943,7 +6946,7 @@ function CopyLink({ url }: { url: string }) {
 // Saving closes it at once (the comment shows the new text: social.tsx changePosted); if GitHub says no, onFail gets the
 // text back, to open it again with.
 // saved: the comment's text on GitHub (body is what the box starts with: a refused edit's, to try again).
-function EditPosted({ body, saved, repo, mentions, save, onDone, onFail }: { body: string; saved: string; repo: string; mentions: string[]; save: (b: string) => Promise<unknown>; onDone: () => void; onFail: (text: string, why: string) => void }) {
+function EditPosted({ body, saved, repo, mentions, save, onDone, onFail, label = 'Save' }: { body: string; saved: string; repo: string; mentions: string[]; save: (b: string) => Promise<unknown>; onDone: () => void; onFail: (text: string, why: string) => void; label?: string }) {
   const [text, setText] = useState(body);
   const go = () => {
     if (!text.trim()) return;
@@ -6952,10 +6955,10 @@ function EditPosted({ body, saved, repo, mentions, save, onDone, onFail }: { bod
   };
   return (
     <div class="edit-posted">
-      <Editor value={text} onInput={setText} onSubmit={go} onCancel={onDone} repo={repo} mentions={mentions} rows={5} autoFocus placeholder="⌘↵ to save · Esc to cancel" />
+      <Editor value={text} onInput={setText} onSubmit={go} onCancel={onDone} repo={repo} mentions={mentions} rows={5} autoFocus placeholder={`⌘↵ to ${label.toLowerCase()} · Esc to cancel`} />
       <div class="acts">
         <button onClick={onDone}>Cancel</button>
-        <button class="primary" disabled={!text.trim()} onClick={go}>Save</button>
+        <button class="primary" disabled={!text.trim()} onClick={go}>{label}</button>
       </div>
     </div>
   );
@@ -7069,6 +7072,12 @@ function ShotCompare({ p }: { p: ShotPair }) {
 }
 
 // folded: review mode starts with it closed, the diff first.
+// Where a comment on a commit was left: the commit, and the file (its full path on hover), as GitHub heads it.
+const CommitPlace = ({ on }: { on: OnCommit }) => (
+  <span class="commit-place" title={on.path ? `On ${on.path} in commit ${on.short}` : `On commit ${on.short}`}>
+    on <code>{on.short}</code>{on.path ? ` · ${on.path.split('/').pop()}` : ''}{' '}
+  </span>
+);
 function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads, reveal, canEdit, canDismiss }: { pr: PR; items: ConversationItem[]; lang?: string; repo: string; me: string; mentions: string[]; folded?: boolean; ix: CodeIndex; threads: Thread[]; reveal: () => void; canEdit: boolean; canDismiss: boolean }) {
   const [editing, setEditing] = useState(false);
   const [retryDesc, setRetryDesc] = useState<{ title: string; body: string } | null>(null); // an edit GitHub refused, to try again
@@ -7111,7 +7120,15 @@ function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads
   const social = useSocial();
   const [editingItem, setEditingItem] = useState<string | null>(null);
   const [retryItem, setRetryItem] = useState<string | null>(null); // an edit GitHub refused, its text to try again with
-  const del = (c: ConversationItem) => void changePosted(c.node!, null, () => deletePosted(c.node!, 'comment')).catch((e) => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Couldn't delete it: ${e.message}`, ms: 4000 } })));
+  // A comment on a commit: through REST, by its number (github.ts commentOnCommit).
+  const saveItem = (c: ConversationItem, b: string) => (c.onCommit ? editCommitComment(repo, Number(c.id.slice(1)), b) : editPosted(c.node!, c.id.startsWith('c') ? 'comment' : 'review', b));
+  const [replying, setReplying] = useState<{ id: string; text: string } | null>(null); // a reply to a comment on a commit, being written
+  useEffect(() => {
+    const open = (e: Event) => setReplying((e as CustomEvent<{ id: string; text: string }>).detail);
+    addEventListener('lgtm:commit-reply', open);
+    return () => removeEventListener('lgtm:commit-reply', open);
+  }, []);
+  const del = (c: ConversationItem) => void changePosted(c.node!, null, () => (c.onCommit ? deleteCommitComment(repo, Number(c.id.slice(1))) : deletePosted(c.node!, 'comment'))).catch((e) => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Couldn't delete it: ${e.message}`, ms: 4000 } })));
   return (
     <details class="conversation" id="conversation" open={!folded}>
       <summary>
@@ -7181,7 +7198,7 @@ function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads
         const c = Array.isArray(u) ? u[0] : u;
         const head = (
           <>
-            <Avatar login={c.author} src={c.avatar} /> <b class="person-link" onClick={toPerson(c.author, repo)} title={`@${c.author}`}>{shownName(c.author, repo)}</b><BotMark login={c.author} /> {c.state && <span class={'rstate r-' + c.state}><Tg i={STATE_ICON[c.state] ?? ''} t={STATE_LABEL[c.state] ?? c.state} /></span>}{' '}
+            <Avatar login={c.author} src={c.avatar} /> <b class="person-link" onClick={toPerson(c.author, repo)} title={`@${c.author}`}>{shownName(c.author, repo)}</b><BotMark login={c.author} /> {c.onCommit && <CommitPlace on={c.onCommit} />}{c.state && <span class={'rstate r-' + c.state}><Tg i={STATE_ICON[c.state] ?? ''} t={STATE_LABEL[c.state] ?? c.state} /></span>}{' '}
             <a href={c.url} target="_blank" rel="noopener"><Time at={c.at} /></a> <Edited id={c.node} /><CopyLink url={c.url} />
             {c.html && <AgentsMenu repo={repo} prUrl={pr.html_url} prompt={commentPrompt({ author: c.author, text: botExcerpt(c.html, 4000), url: c.url }, pr, repo)} />}
             <ReactPick id={c.node} />
@@ -7189,22 +7206,28 @@ function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads
               id={c.node}
               toIssue={() => dispatchEvent(new CustomEvent('lgtm:new-issue', { detail: { text: c.body ?? '', url: c.url } }))}
               review={canDismiss && (c.state === 'APPROVED' || c.state === 'CHANGES_REQUESTED') ? { who: c.author } : undefined}
-              onEdit={c.body || c.id.startsWith('c') ? () => setEditingItem(c.id) : undefined}
-              onDelete={c.id.startsWith('c') ? () => del(c) : undefined}
+              onEdit={c.body || c.id.startsWith('c') || c.onCommit ? () => setEditingItem(c.id) : undefined}
+              onDelete={c.id.startsWith('c') || c.onCommit ? () => del(c) : undefined}
             />
           </>
         );
         const body = (
           <>
             {editingItem === c.id ? (
-              <EditPosted body={retryItem ?? c.body ?? ''} saved={c.body ?? ''} repo={repo} mentions={mentions} save={(b) => changePosted(c.node!, b, () => editPosted(c.node!, c.id.startsWith('c') ? 'comment' : 'review', b))} onDone={() => (setEditingItem(null), setRetryItem(null))}
+              <EditPosted body={retryItem ?? c.body ?? ''} saved={c.body ?? ''} repo={repo} mentions={mentions} save={(b) => changePosted(c.node!, b, () => saveItem(c, b))} onDone={() => (setEditingItem(null), setRetryItem(null))}
                 onFail={(b, why) => (setRetryItem(b), setEditingItem(c.id), dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Couldn't save your edit: ${why}`, ms: 4000 } })))} />
             ) : postedNow(c.node, c.body) != null ? (
               <div class="md"><p style="white-space: pre-wrap">{postedNow(c.node, c.body)}</p></div>
             ) : (
-              c.html && <div class="md" data-lang={lang ?? ''} ref={(el) => void (el && (highlightBlocks(el, lang), taskBoxes(el, c.body, !!c.node && !!social(c.node)?.canEdit, (b) => editPosted(c.node!, c.id.startsWith('c') ? 'comment' : 'review', b))))} dangerouslySetInnerHTML={{ __html: c.html }} />
+              c.html && <div class="md" data-lang={lang ?? ''} ref={(el) => void (el && (highlightBlocks(el, lang), taskBoxes(el, c.body, !!c.node && !!social(c.node)?.canEdit, (b) => saveItem(c, b))))} dangerouslySetInnerHTML={{ __html: c.html }} />
             )}
             <Reactions id={c.node} />
+            {c.onCommit && (replying?.id === c.id ? (
+              <EditPosted body={replying.text} saved="" repo={repo} mentions={mentions} label="Reply" save={(b) => commentOnCommit(repo, c.onCommit!, b).then(() => dispatchEvent(new Event('lgtm:reload-talk')))} onDone={() => setReplying(null)}
+                onFail={(b, why) => (setReplying({ id: c.id, text: b }), dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Couldn't reply: ${why}`, ms: 4000 } })))} />
+            ) : (
+              <button class="link commit-reply" data-commit-reply={c.id} title="Reply on the commit, in the same place (r with the mouse here; with text selected, quoting it)" onClick={() => setReplying({ id: c.id, text: '' })}><Octicon name="reply" /> Reply</button>
+            ))}
             <ReviewThreads review={c} threads={threads} reveal={reveal} />
           </>
         );

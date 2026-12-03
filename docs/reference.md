@@ -34,6 +34,8 @@ On a PR's page each action is ⌥ and a key, so a letter touched by accident doe
 | `⌥⇧8` (`⌥*`) | The checks of the commit on show, in the commit list |
 | `⌥⇧3` (`⌥#`) | Copy a link to the line under the mouse |
 | `⌥⇧2` (`⌥@`) | The PR's CI artifacts (APKs, reports), to download one |
+| `⌥⇧7` (`⌥&`) | The report a check wrote (Jenkins' failed stage, a scanner's findings), as GitHub's Checks tab shows it |
+| `⌥r` | Quote the selected text in a reply; on a comment left on a commit, reply to it there |
 | `⌥↵` | The button on the message at the bottom (Undo, Resolve with…), anywhere |
 | `⌥?` | All shortcuts |
 
