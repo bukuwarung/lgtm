@@ -744,7 +744,7 @@ function Artifacts({ repo, n, checks }: { repo: string; n: number; checks: Check
   if (!list.length) return null;
   const get = (a: Artifact) => (say(`Downloading ${a.name}…`), artifactUrl(repo, a).then(openExternal, (e: Error) => say(`Couldn't download ${a.name}: ${e.message}`)));
   return (
-    <Fold k="ix-checks:artifacts" class="ix-ckgroup" id="ix-artifacts">
+    <Fold k="ix-checks:artifacts" initial={false} class="ix-ckgroup" id="ix-artifacts">
       <summary><Octicon name="package" /> {list.length} artifact{list.length > 1 ? 's' : ''}</summary>
       {list.map((a) => (
         <button key={`${a.from}/${a.name}`} class="ix-item" disabled={a.expired} title={a.expired ? `${a.name}: expired, ${site(repo)} no longer keeps it` : `Download ${a.name} (${bytes(a.size)}, from ${a.from || 'the pipeline'})`} onClick={() => void get(a)}>
@@ -760,7 +760,14 @@ const bytes = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).
 // "Required" beside a check the base branch's rules need to pass, as GitHub marks it.
 const WORST = ['failure', 'pending', 'success', 'neutral']; // a group's order, and its mark: its worst
 export const RequiredTag = () => <span class="ck-req" title="Required: the base branch's rules need it to pass before merging">Required</span>;
-function CheckEntry({ c, repo, onRefresh, base }: { c: Check; repo: string; onRefresh: () => void; base: string }) {
+// The workflow most checks are in ("pr-ci / "), left off their rows (GitHub names a job "workflow / job"): the other
+// workflows' keep their names, which tells them apart. Only when it runs most of them.
+export function sharedWorkflow(checks: Check[]): string {
+  const ws = checks.filter((c) => c.name.includes(' / ')).map((c) => c.name.split(' / ')[0]);
+  const [top, k] = [...Map.groupBy(ws, (w) => w)].map(([w, l]) => [w, l.length] as const).sort((a, b) => b[1] - a[1])[0] ?? ['', 0];
+  return k > 1 && k * 2 > ws.length ? `${top} / ` : '';
+}
+function CheckEntry({ c, repo, onRefresh, base, drop = '' }: { c: Check; repo: string; onRefresh: () => void; base: string; drop?: string }) {
   const { on: agents } = useAgents();
   // Why did it fail? The Ask panel (review.tsx) asks the agent picked, with the end of the job's log and the diff,
   // and takes follow-up questions; here only the log is fetched (the button busy meanwhile).
@@ -829,7 +836,7 @@ function CheckEntry({ c, repo, onRefresh, base }: { c: Check; repo: string; onRe
       <div class="ix-check">
         <a class="ix-item" href={c.url ?? undefined} target="_blank" rel="noopener" title={c.summary ? `${c.name}: ${c.summary}` : c.name}>
           <span class="ix-label">
-            <CheckMark state={c.state} /> {c.name}
+            <CheckMark state={c.state} /> {drop && c.name.startsWith(drop) ? c.name.slice(drop.length) : c.name}
           </span>
           {/* Its own words ("being built", its name again…) on hover only. */}
           {c.onBase && c.onBase !== 'neutral' && <span class="ix-sub"><OnBase c={c} branch={base} /></span>}
@@ -925,7 +932,7 @@ function CommitChecks({ repo, n, p, base }: { repo: string; n: number; p: PushPo
       {err ? <p class="error ix-pad">Couldn't load its checks: {err} <Retry onClick={load} /></p>
         : !list ? <div class="ix-pad"><Lines /></div>
         : !list.length ? <p class="note ix-pad">No checks ran on this commit.</p>
-        : list.map((c) => <CheckEntry key={c.name} c={c} repo={repo} onRefresh={load} base={base} />)}
+        : list.map((c) => <CheckEntry key={c.name} c={c} repo={repo} onRefresh={load} base={base} drop={sharedWorkflow(list)} />)}
     </div>
   );
 }
@@ -1093,6 +1100,7 @@ export function ShortcutIndex({ filter, commits = [], atCommit, fromCommit, read
     return () => (removeEventListener('scroll', mark), removeEventListener('pointerdown', use, true), removeEventListener('keydown', use, true), cancelAnimationFrame(raf));
   }, [files]);
   const pending = checks?.filter((c) => c.state === 'pending').length ?? 0;
+  const drop = sharedWorkflow(checks ?? []); // "pr-ci / ": off each row's name (in full on hover)
   // Who's reviewing: each person's latest verdict, "waiting" for ones asked who haven't answered (again).
   const reviewers = new Map<string, { meta: string; icon: string; tone: string; id?: string }>();
   // A bot's approval or change request counts where the repo's rules count it (its comments alone don't make it one).
@@ -1309,17 +1317,17 @@ export function ShortcutIndex({ filter, commits = [], atCommit, fromCommit, read
             {((req) => req.length > 0 && (
               <Fold k="ix-checks:required" initial={true} class="ix-ckgroup">
                 <summary title="The base branch's rules need these to pass before merging"><CheckMark state={req[0].state} /> {req.length} required</summary>
-                {req.map((c) => <CheckEntry key={c.name} c={c} repo={repo} onRefresh={onRefreshChecks} base={pr.base.ref} />)}
+                {req.map((c) => <CheckEntry key={c.name} c={c} repo={repo} onRefresh={onRefreshChecks} base={pr.base.ref} drop={drop} />)}
               </Fold>
             ))(checks.filter((c) => c.required).sort((a, b) => WORST.indexOf(a.state) - WORST.indexOf(b.state)))}
-            {checks.filter((c) => !c.required && (c.state === 'failure' || c.state === 'pending')).map((c) => <CheckEntry key={c.name} c={c} repo={repo} onRefresh={onRefreshChecks} base={pr.base.ref} />)}
+            {checks.filter((c) => !c.required && (c.state === 'failure' || c.state === 'pending')).map((c) => <CheckEntry key={c.name} c={c} repo={repo} onRefresh={onRefreshChecks} base={pr.base.ref} drop={drop} />)}
             <Artifacts repo={repo} n={pr.number} checks={checks} />
             {([['success', 'passed'], ['neutral', 'skipped or cancelled']] as const).map(([state, label]) => {
               const group = checks.filter((c) => !c.required && c.state === state);
               return group.length > 0 && (
                 <Fold k={`ix-checks:${state}`} initial={false} class="ix-ckgroup">
                   <summary><CheckMark state={state} /> {group.length} {label}</summary>
-                  {group.map((c) => <CheckEntry key={c.name} c={c} repo={repo} onRefresh={onRefreshChecks} base={pr.base.ref} />)}
+                  {group.map((c) => <CheckEntry key={c.name} c={c} repo={repo} onRefresh={onRefreshChecks} base={pr.base.ref} drop={drop} />)}
                 </Fold>
               );
             })}
