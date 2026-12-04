@@ -568,7 +568,7 @@ export function Settings() {
         <Flag k="indexRight" initial={false} label={`The ${T.PR}'s index on the right`} hint="Files, reviewers, checks and the rest, beside the diff on the right instead of the left." demo />
         <Flag k="foldImports" initial={true} label="Fold package and import blocks" hint="Kotlin, Java, TypeScript, JavaScript. New packages are still named." demo />
         <Flag k="hideArchivedSpecs" initial={true} label="Hide archived specs" hint="Docs in archive folders, behind one row. Code there still shows." demo />
-        <Flag k="hideGenerated" initial={true} label="Hide generated files" hint="Marked linguist-generated or linguist-binary in .gitattributes." demo />
+        <Flag k="hideGenerated" initial={true} label="Hide generated files" hint="Marked linguist-generated or linguist-binary in .gitattributes, and the lockfiles GitHub hides too (package-lock.json, Cargo.lock…)." demo />
         <Flag k="hideNoDiff" initial={true} label="Hide files renamed or moved without changes" demo />
         <Flag k="collapseDeleted" initial={true} label="Collapse deleted files to one row" demo />
         <Flag k="dimMoved" initial={true} label="Fold code moved without changes" hint="One row naming where it went." demo />

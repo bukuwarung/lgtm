@@ -38,7 +38,12 @@ export function parseGeneratedRules(text: string): Rule[] {
   return rules;
 }
 
-// Marked generated or binary; per attribute, the last matching rule wins, as in git.
-const marked = (rules: Rule[], path: string, attr: Rule[2]) => rules.reduce((acc, [re, on, a]) => (a === attr && re.test(path) ? on : acc), false);
-export const isGenerated = (rules: Rule[], path: string) => marked(rules, path, 'generated') || marked(rules, path, 'binary');
+// What GitHub hides as generated with no .gitattributes saying so (Linguist's generated.rb, by name): lockfiles and
+// build-tool wrappers. yarn.lock, go.sum, Gemfile.lock and Podfile.lock aren't on it, so they show, as on GitHub.
+const LINGUIST = /(^|\/)(npm-shrinkwrap\.json|package-lock\.json|pnpm-lock\.yaml|bun\.lockb?|composer\.lock|Cargo\.lock|Gopkg\.lock|glide\.lock|poetry\.lock|pdm\.lock|uv\.lock|pixi\.lock|Pipfile\.lock|deno\.lock|flake\.lock|MODULE\.bazel\.lock|apm\.lock\.yaml|mise(\.[^/]+)?\.lock|\.terraform\.lock\.hcl|Package\.resolved|gradlew(\.bat)?|mvnw(\.cmd)?)$/;
+
+// Marked generated or binary; per attribute, the last matching rule wins, as in git (-linguist-generated shows one of
+// Linguist's again).
+const marked = (rules: Rule[], path: string, attr: Rule[2], initial = false) => rules.reduce((acc, [re, on, a]) => (a === attr && re.test(path) ? on : acc), initial);
+export const isGenerated = (rules: Rule[], path: string) => marked(rules, path, 'generated', LINGUIST.test(path)) || marked(rules, path, 'binary');
 export const inLfs = (rules: Rule[], path: string) => marked(rules, path, 'lfs');

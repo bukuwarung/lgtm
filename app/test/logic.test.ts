@@ -53,6 +53,13 @@ test('removedRuns positions removals in head', () => {
   assert.deepEqual(removedRuns(parsePatch('@@ -5,2 +4,0 @@\n-a\n-b')), [{ at: 4, oldStart: 5, lines: ['a', 'b'] }]);
 });
 
+test('gitattributes: Linguist lockfiles hide unless unmarked', () => {
+  assert.equal(isGenerated([], 'package-lock.json'), true);
+  assert.equal(isGenerated([], 'web/pnpm-lock.yaml'), true);
+  assert.equal(isGenerated([], 'yarn.lock'), false);
+  assert.equal(isGenerated([], 'src/package-lock.json.ts'), false);
+  assert.equal(isGenerated(parseGeneratedRules('package-lock.json -linguist-generated'), 'package-lock.json'), false);
+});
 test('gitattributes: spec scenarios', () => {
   const rules = parseGeneratedRules(
     ['# comment', '*.pb.go linguist-generated', 'gen/** linguist-generated=true', 'dist/** linguist-generated', 'dist/keep.js -linguist-generated', '*.txt text'].join('\n'),

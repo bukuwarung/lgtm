@@ -4,9 +4,10 @@ import { Select } from './select.tsx';
 import { jumpTo, showReviewers } from './shortcuts.tsx';
 import { Octicon, Who, Retry, Updating } from './tags.tsx';
 import { hint, readBindings } from './keys.ts';
-import { type QaThread, reportError, archiveLinked, fetchJira, moveJira, useJiraStatuses, useStoredFlag, useStoredValue, type JiraIssue, type JiraStatus, useDismiss, ask, pageTerm, markDoneOnSlack, ticketsToReview } from './platform.ts';
-import { isStalePush, afterApproval, CANT_MERGE_YET, getChecks, deleteBranch, rerunFailedJobs, runOf, updateBranchAndWait, disableAutoMerge, getMergeState, getPushPoints, prCommits, mergePR, neverRan, requiredChecks, requestReview, site, type Check, type MergeMethod, type MergeState } from './github.ts';
+import { askText, type QaThread, reportError, archiveLinked, fetchJira, moveJira, useJiraStatuses, useStoredFlag, useStoredValue, type JiraIssue, type JiraStatus, useDismiss, ask, pageTerm, markDoneOnSlack, ticketsToReview } from './platform.ts';
+import { isStalePush, afterApproval, CANT_MERGE_YET, getChecks, deleteBranch, rerunFailedJobs, runOf, updateBranchAndWait, disableAutoMerge, getMergeState, setMergeAfter, getPushPoints, prCommits, mergePR, neverRan, requiredChecks, requestReview, site, type Check, type MergeMethod, type MergeState } from './github.ts';
 
+let scheduleRef: (() => Promise<void>) | null = null; // the open MergeBox's schedule(), for its key
 const VERB: Record<MergeMethod, string> = { MERGE: 'Merge', SQUASH: 'Squash and merge', REBASE: 'Rebase and merge' };
 
 // Why a PR can't merge yet, from GitHub's merge state plus the checks the index already loaded. A GitLab MR's are
@@ -66,6 +67,7 @@ export type OpenThread = { id: string; path: string; awaiting: boolean; bot: boo
 // hidden: no button in the bar until it's opened (m, or the ⋯ menu's Merge…): someone else's PR.
 export function MergeBox({ title = '', hidden, repo, n, revert, asked = [], url, checks, onChange, tickets = [], openThreads = [], qa }: { title?: string; hidden?: boolean; repo: string; n: number; revert?: boolean; asked?: string[]; url: string; checks: Check[] | null; onChange: () => void; tickets?: string[]; openThreads?: OpenThread[]; qa?: { url: string; thread: QaThread | null } }) {
   const [s, setS] = useState<MergeState | null>(null);
+  scheduleRef = null; // set again below once its state is in (another PR's, never)
   const [err, setErr] = useState('');
   const fail = (text: string) => (setErr(text), reportError(text)); // in the box, and in the bar at the top
   const [busy, setBusy] = useState('');
@@ -107,7 +109,10 @@ export function MergeBox({ title = '', hidden, repo, n, revert, asked = [], url,
   useEffect(() => {
     const toggle = () => setShown((x) => !x);
     addEventListener('lgtm:merge', toggle); // the m shortcut
-    return () => removeEventListener('lgtm:merge', toggle);
+    // Its key: the merge schedule's question, here once the state is in.
+    const after = () => (scheduleRef ? void scheduleRef() : dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: site(repo) === 'GitLab' ? "You can't schedule this MR's merge" : 'GitHub has no merge schedule: auto-merge merges once it can', ms: 3000 } })));
+    addEventListener('lgtm:merge-after', after);
+    return () => (removeEventListener('lgtm:merge', toggle), removeEventListener('lgtm:merge-after', after));
   }, []);
   // The bar's button and its panel.
   const bar = (label: preact.ComponentChildren, cls: string, title: string, body: preact.ComponentChildren, onOpen?: () => void) => hidden && !shown ? null : (
@@ -155,7 +160,7 @@ export function MergeBox({ title = '', hidden, repo, n, revert, asked = [], url,
   const ready = canMerge(s);
   const missing = neverRan(required, checks);
   const why = [...blockers(s, checks).filter((w) => !missing.length || w !== 'Blocked by branch rules'), ...(missing.length ? [`required ${missing.length > 1 ? 'checks' : 'check'} never ran`] : [])];
-  const conflict = s.mergeable === 'CONFLICTING' || s.mergeStateStatus === 'DIRTY';
+  const conflict = s.mergeable === 'CONFLICTING' || s.mergeStateStatus === 'DIRTY' || !!s.reasons?.some((r) => r.id === 'CONFLICT'); // GitLab's overall status can name another check first (its schedule)
   const admin = !ready && !s.isDraft && !conflict && s.viewerCanMergeAsAdmin; // can merge past the branch rules
   const tone = conflict ? 'bad' : ready ? 'ok' : 'wait';
   const headline =
@@ -163,6 +168,17 @@ export function MergeBox({ title = '', hidden, repo, n, revert, asked = [], url,
     : ready ? (s.mergeStateStatus === 'UNSTABLE' ? (checks?.some((c) => c.state === 'failure' && c.required) ? 'Can merge, but some checks are failing' : 'Can merge: only optional checks are failing') : 'Ready to merge')
     : 'Not ready to merge';
 
+  // GitLab's merge schedule: no earlier than a time (with auto-merge on, it merges then).
+  async function schedule() {
+    const now = s!.mergeAfter ? new Date(s!.mergeAfter).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
+    const a = await askText(`Merge no earlier than${now ? ` (now ${now})` : ''}:`, 'Set', 'YYYY-MM-DD HH:MM, your time (empty clears it)');
+    if (!a) return;
+    const v = a.text.trim();
+    const at = v ? new Date(v.replace(' ', 'T')) : null;
+    if (at && (!/^\d{4}-\d{2}-\d{2}( \d{1,2}:\d{2})?$/.test(v) || isNaN(+at))) return setErr(`${v} isn't YYYY-MM-DD HH:MM`);
+    run('schedule', () => setMergeAfter(repo, n, at ? at.toISOString() : null));
+  }
+  scheduleRef = s.canSchedule ? schedule : null;
   async function run(label: string, f: () => Promise<unknown>) {
     setBusy(label);
     setErr('');
@@ -189,6 +205,7 @@ export function MergeBox({ title = '', hidden, repo, n, revert, asked = [], url,
     const go = (label: string, f: () => unknown, title: string) => <button class="link" disabled={!!busy} title={title} onClick={f}>{label}</button>;
     if (w === 'Behind the base branch' && s.viewerCanUpdateBranch)
       return go(busy === 'update' ? (s.reasons ? 'Rebasing…' : 'Updating…') : s.reasons ? 'Rebase' : 'Update branch', () => run('update', () => updateBranchAndWait(repo, n, s).then(() => dispatchEvent(new Event('lgtm:refresh')))), `Bring ${s.baseRefName} in`);
+    if (/^Not before/.test(w) && s.canSchedule) return go('Change…', () => void schedule(), 'Change or clear its merge schedule');
     if (w === 'Review required') return go('Ask reviewers', () => (setShown(false), showReviewers(location.hash.slice(1))), "Who's free to review, in the index");
     if (/failing check/.test(w) && reruns.length)
       return go(busy === 'rerun' ? 'Re-running…' : 'Re-run failed', () => run('rerun', () => Promise.all(reruns.map((r) => rerunFailedJobs(repo, r))).then(() => setTimeout(() => dispatchEvent(new Event('lgtm:checks')), 3000))), 'Run the failed GitHub Actions jobs again');
@@ -294,6 +311,7 @@ export function MergeBox({ title = '', hidden, repo, n, revert, asked = [], url,
         {!ready && !s.autoMergeRequest && s.viewerCanEnableAutoMerge && !missing.length && !conflict && ( // never-run checks or conflicts: auto-merge would wait for ever
           <button disabled={!!busy} onClick={() => open('auto')}>Enable auto-merge</button>
         )}
+        {s.canSchedule && !s.mergeAfter && <button disabled={!!busy} title={`Not merged before a date and time, as GitLab's Merge schedule (with auto-merge on, it merges then)${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').mergeAfter)}`} onClick={() => void schedule()}>Merge after…</button>}
       </div>}
       {confirm && (
         <div class="merge-confirm">

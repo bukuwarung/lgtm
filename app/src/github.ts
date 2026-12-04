@@ -1669,6 +1669,7 @@ export const rerunFailedJobs = async (repo: string, runId: string, debug = false
   isLab(repo) ? lab.retryLabPipeline(repo, runId) : void (await ok(await gh(`/repos/${repo}/actions/runs/${runId}/rerun-failed-jobs`, rerunInit(debug))));
 // A whole run: every job again, or stopped while it runs (GitHub Actions; a GitLab pipeline retried or cancelled).
 export const rerunRun = async (repo: string, runId: string, debug = false) => (isLab(repo) ? lab.retryLabPipeline(repo, runId) : void (await ok(await gh(`/repos/${repo}/actions/runs/${runId}/rerun`, rerunInit(debug)))));
+export const setMergeAfter = (repo: string, n: number, at: string | null) => lab.setLabMergeAfter(repo, n, at);
 export const runPipeline = (repo: string, n: number) => lab.runLabPipeline(repo, n);
 export const cancelRun = async (repo: string, runId: string) => (isLab(repo) ? lab.cancelLabPipeline(repo, runId) : void (await ok(await gh(`/repos/${repo}/actions/runs/${runId}/cancel`, { method: 'POST' }))));
 // Runs on the PR's head waiting on a person (GitHub only): a first-time or fork contributor's, to approve before they
@@ -2035,6 +2036,8 @@ export type MergeState = {
   methods: MergeMethod[]; // allowed in this repo, the viewer's usual one first
   message: Record<MergeMethod, { title: string; body: string }>; // GitHub's default commit message per method
   holds: string[]; // what says not to merge it yet (holdSigns)
+  mergeAfter?: string | null; // GitLab's merge schedule: not merged before then
+  canSchedule?: boolean; // may set it (GitLab; GitHub has none)
   reasons?: { id: string; text: string }[]; // GitLab's own word on what blocks it (its failed merge checks)
   rules?: { name: string; required: number; approvedBy: string[]; eligible: string[] }[]; // GitLab's approval rules still unmet
 };

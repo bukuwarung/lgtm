@@ -78,6 +78,7 @@ export const ACTIONS = [
   ['filterFiles', words('Filter the changed files by name or extension (the index)'), '/'],
   ['foldFile', 'Fold or open the current file (its chevron)', '-'],
   ['foldAll', 'Fold every file, or open them all again', '_'],
+  ['mergeAfter', words("Set or clear the MR's merge schedule: not merged before a date (GitLab)"), '}'],
   ['runPipeline', words("Run a new pipeline for the MR (GitLab's Run pipeline)"), '|'],
   ['revokeApproval', words('Revoke your approval (GitLab)'), '('],
   ['deleteFile', words('Delete the current file on the branch, in a new commit (a PR you may push to; asks first)'), ')'],

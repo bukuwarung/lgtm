@@ -562,6 +562,8 @@ export const searchLabBranches = async (repo: string, q: string) =>
     .sort((a, b) => (b.commit?.committed_date ?? '').localeCompare(a.commit?.committed_date ?? ''))
     .map((b) => b.name);
 export const changeLabBase = (repo: string, n: number, base: string) => (forget(repo, n), send(split(repo).host, `/projects/${pid(repo)}/merge_requests/${n}`, 'PUT', { target_branch: base }));
+// Its merge schedule (the MR's Merge schedule → After): not merged before then; null clears it.
+export const setLabMergeAfter = (repo: string, n: number, at: string | null) => (forget(repo, n), send(split(repo).host, `/projects/${pid(repo)}/merge_requests/${n}`, 'PUT', { merge_after: at }));
 export const reopenLab = (repo: string, n: number) => send(split(repo).host, `/projects/${pid(repo)}/merge_requests/${n}`, 'PUT', { state_event: 'reopen' });
 // What you may do to an MR (github.ts prRights): GitLab's update right covers closing, reopening and drafts.
 export async function labPrRights(repo: string, n: number) {
@@ -854,7 +856,7 @@ const CHECK_TEXT: Record<string, string> = {
 };
 // mergeabilityChecks before the rest: like detailedMergeStatus, it reads wrong after diffStatsSummary.
 const MERGE_FIELDS = `mergeabilityChecks{identifier status} approvalState{rules{name approved approvalsRequired approvedBy{nodes{username}} eligibleApprovers{username}}} ${MR} autoMergeEnabled availableAutoMergeStrategies shouldRemoveSourceBranch forceRemoveSourceBranch sourceBranchExists
-  defaultMergeCommitMessage defaultSquashCommitMessage commits(first:1){nodes{title}} userPermissions{canMerge pushToSourceBranch removeSourceBranch}`;
+  defaultMergeCommitMessage defaultSquashCommitMessage commits(first:1){nodes{title}} mergeAfter userPermissions{canMerge pushToSourceBranch removeSourceBranch updateMergeRequest}`;
 export async function getLabMergeState(repo: string, n: number, holdSigns: Holds): Promise<MergeState> {
   const { host } = split(repo);
   const [m, proj] = await Promise.all([getMR(repo, n, MERGE_FIELDS), json(host, `/projects/${pid(repo)}`)]);
@@ -889,7 +891,9 @@ export async function getLabMergeState(repo: string, n: number, holdSigns: Holds
     methods,
     message: { MERGE: msg(m.defaultMergeCommitMessage), SQUASH: msg(m.defaultSquashCommitMessage ?? m.title), REBASE: { title: '', body: '' } },
     holds: holdSigns(m.title, m.labels.nodes.map((l: any) => l.title), m.commits?.nodes[0]?.title ?? ''),
-    reasons: state === 'OPEN' ? (m.mergeabilityChecks ?? []).filter((c: any) => c.status === 'FAILED').map((c: any) => ({ id: c.identifier, text: CHECK_TEXT[c.identifier] ?? c.identifier.toLowerCase().replace(/_/g, ' ') })) : [],
+    mergeAfter: m.mergeAfter ?? null,
+    canSchedule: state === 'OPEN' && !!m.userPermissions?.updateMergeRequest,
+    reasons: state === 'OPEN' ? (m.mergeabilityChecks ?? []).filter((c: any) => c.status === 'FAILED').map((c: any) => ({ id: c.identifier, text: c.identifier === 'MERGE_TIME' && m.mergeAfter ? `Not before ${new Date(m.mergeAfter).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}, its merge schedule` : CHECK_TEXT[c.identifier] ?? c.identifier.toLowerCase().replace(/_/g, ' ') })) : [],
     rules: (m.approvalState?.rules ?? [])
       .filter((r: any) => !r.approved && r.approvalsRequired > 0)
       .map((r: any) => ({ name: r.name, required: r.approvalsRequired, approvedBy: r.approvedBy.nodes.map((u: any) => u.username), eligible: (r.eligibleApprovers ?? []).map((u: any) => u.username) })),

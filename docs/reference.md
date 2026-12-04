@@ -33,6 +33,7 @@ On a PR's page each action is ⌥ and a key, so a letter touched by accident doe
 | `⌥⇧0` (`⌥)`) | Delete the current file on the PR's branch, in a new commit (a PR you may push to; asks first) |
 | `⌥⇧9` (`⌥(`) | Revoke your approval (GitLab) |
 | `⌥⇧[` (`⌥{`) | Add the MR to your To-Do List, or mark it done (GitLab) |
+| `⌥⇧]` (`⌥}`) | Set or clear the MR's merge schedule: not merged before a date (GitLab) |
 | `⌥⇧\` (`⌥\|`) | Run a new pipeline for the MR (GitLab's Run pipeline) |
 | `⌥-` / `⌥⇧-` | Fold or open the current file / every file (the chevron; ⌥-click it: every file) |
 | `⌥⇧8` (`⌥*`) | The checks of the commit on show, in the commit list |

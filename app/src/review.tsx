@@ -2706,6 +2706,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       cherryPick: () => (canPick ? pickShown() : pickMerged()),
       ownFiles: () => ownSome && (setOnlyOwned((v) => !v), scrollTo({ top: 0 })),
       merge: () => dispatchEvent(new Event('lgtm:merge')),
+      mergeAfter: () => dispatchEvent(new Event('lgtm:merge-after')),
       stack: () => dispatchEvent(new Event('lgtm:stack')),
       agents: () => dispatchEvent(new Event('lgtm:agents-menu')), // the PR bar's Agents (AgentsMenu)
       dependabotRebase: () => (dependabot ? void dependabot.say('@dependabot rebase') : setNotice({ ok: true, text: "It's not an open Dependabot PR." })),
