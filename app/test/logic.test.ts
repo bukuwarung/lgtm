@@ -617,6 +617,9 @@ test('modulesOf / moduleView: modules from build files, shown only when they tel
   assert.equal(moduleView(ts), 'all');
   assert.equal(moduleName('packages/pay'), 'packages/pay'); // npm packages by folder; Gradle's keep their :names
   assert.equal(moduleName('core/network'), ':core:network');
+  // A module the PR deletes: its build file gone from the head's roots, still its own module, not the root's.
+  const gone = modulesOf(['domain/forceupdate/build.gradle.kts', 'domain/forceupdate/src/main/C.kt', 'app/src/main/A.kt'], roots);
+  assert.deepEqual([...gone.values()], ['domain/forceupdate', 'domain/forceupdate', 'app']);
 });
 
 test('theme files: VS Code colours and tokens, Zed families, lenient JSON', async () => {

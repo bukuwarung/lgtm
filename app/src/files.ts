@@ -161,10 +161,13 @@ export function gradleModules(paths: string[]): Map<string, string> {
 
 // Modules from where the repo's build files sit (build.gradle(.kts), package.json, go.mod, Cargo.toml, pyproject.toml;
 // github.ts getBuildRoots): each path in the deepest one holding it ('.' the repo's root). Without them, the guess above.
+// The PR's own Gradle build files count too: a module it deletes has none left at its head.
 export type BuildRoot = { dir: string; gradle: boolean };
 const plainRoots = new Set<string>(); // modules that aren't Gradle's, named by folder
-export function modulesOf(paths: string[], roots: BuildRoot[] | null): Map<string, string> {
-  if (!roots) return gradleModules(paths);
+export function modulesOf(paths: string[], given: BuildRoot[] | null): Map<string, string> {
+  if (!given) return gradleModules(paths);
+  const own = new Set(paths.map((p) => p.match(/^(.+)\/build\.gradle(\.kts)?$/)?.[1]).filter((d): d is string => !!d && !given.some((r) => r.dir === d)));
+  const roots = [...given, ...[...own].map((dir) => ({ dir, gradle: true }))];
   const deepest = roots.toSorted((a, b) => b.dir.length - a.dir.length);
   for (const r of roots) if (!r.gradle) plainRoots.add(r.dir);
   return new Map(paths.map((p) => [p, deepest.find((r) => r.dir === '.' || p.startsWith(r.dir + '/'))?.dir ?? '']));
