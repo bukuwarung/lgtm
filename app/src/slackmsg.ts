@@ -71,14 +71,24 @@ export function isAway(s: { text: string; emoji: string; until: number; busy?: b
   return AWAY.test(s.text) || AWAY_EMOJI.has(s.emoji.replace(/:/g, ''));
 }
 
-// A Saturday or Sunday where they are. ponytail: Sat–Sun everywhere; a Fri–Sat weekend reads as a workday Friday.
-const weekendIn = (tz: string, at: Date | number) => /^S/.test(new Date(at).toLocaleDateString('en-US', { timeZone: tz, weekday: 'short' }));
+// The weekend: Saturday and Sunday, or Friday and Saturday (Settings → PR list → Weekend), by weekday names' starts.
+const WEEKENDS = { 'sat-sun': /^S/, 'fri-sat': /^(Fri|Sat)/ } as const;
+export type Weekend = keyof typeof WEEKENDS;
+const storedWeekend = (): Weekend => {
+  try {
+    return localStorage.getItem('weekend') === 'fri-sat' ? 'fri-sat' : 'sat-sun';
+  } catch {
+    return 'sat-sun';
+  }
+};
+// A weekend day where they are. ponytail: one weekend for everyone, yours.
+const weekendIn = (tz: string, at: Date | number) => WEEKENDS[storedWeekend()].test(new Date(at).toLocaleDateString('en-US', { timeZone: tz, weekday: 'short' }));
 
 // How much of from → to (ms) fell on workdays in `tz` (yours when not given or unknown), and with `office` (minutes of
 // the day, officeSpan) only within those hours: how long a review request really waited. ponytail: a day its clocks
-// change is an hour off; Sat–Sun weekends as above.
+// change is an hour off.
 const dayParts = new Map<string, Intl.DateTimeFormat>();
-export function workMs(from: number, to: number, tz?: string, office?: [number, number] | null) {
+export function workMs(from: number, to: number, tz?: string, office?: [number, number] | null, weekend: Weekend = storedWeekend()) {
   const key = tz ?? '';
   let f = dayParts.get(key);
   if (!f) {
@@ -94,7 +104,7 @@ export function workMs(from: number, to: number, tz?: string, office?: [number, 
     const p = Object.fromEntries(f.formatToParts(a).map((x) => [x.type, x.value]));
     const midnight = a - ((+p.hour * 60 + +p.minute) * 60_000 + (a % 60_000)); // that day's start there
     const b = Math.min(to, midnight + 86_400_000);
-    if (!/^S/.test(p.weekday)) total += office ? Math.max(0, Math.min(b, midnight + office[1] * 60_000) - Math.max(a, midnight + office[0] * 60_000)) : b - a;
+    if (!WEEKENDS[weekend].test(p.weekday)) total += office ? Math.max(0, Math.min(b, midnight + office[1] * 60_000) - Math.max(a, midnight + office[0] * 60_000)) : b - a;
     a = b;
   }
   return total;

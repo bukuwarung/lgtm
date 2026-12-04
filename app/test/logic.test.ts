@@ -842,6 +842,7 @@ test('workMs: a wait without weekends, and with office hours only those hours of
   assert.equal(workMs(t(4, 17), t(7, 10), 'UTC'), 17 * H); // Fri 5 pm → Mon 10 am: 7 h Friday, 10 h Monday
   assert.equal(workMs(t(1, 9), t(1, 11), 'UTC'), 2 * H); // within a workday: as it is
   assert.equal(workMs(t(5, 9), t(6, 20), 'UTC'), 0); // all weekend
+  assert.equal(workMs(t(4, 17), t(7, 10), 'UTC', null, 'fri-sat'), 24 * H + 10 * H); // a Friday–Saturday weekend: Sunday and Monday count
   assert.equal(workMs(t(4, 17), t(7, 10), 'Asia/Jakarta'), 17 * H); // UTC+7: asked at Sat midnight there, Mon 0–5 pm counts
   const office = officeSpan('09:00', '18:00')!;
   assert.equal(workMs(t(4, 17), t(7, 10), 'UTC', office), 2 * H); // Fri 5–6 pm and Mon 9–10 am

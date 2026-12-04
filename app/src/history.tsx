@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { getMyReviews, type MyReview } from './github.ts';
 import { copyText, duration, readSaved, readTime, repoLabel, useStoredFlag, useStoredValue } from './platform.ts';
-import { officeSpan, workMs } from './slackmsg.ts';
+import { officeSpan, workMs, type Weekend } from './slackmsg.ts';
 import { Empty, Stats, Tg, Who } from './tags.tsx';
 
 // While a page of PRs loads (this one, a person's): its shape, shimmering (style.css .sk). `face`: a picture by the title.
@@ -44,8 +44,9 @@ export function useWaitOf(tz?: string) {
   const [on] = useStoredFlag('officeHours', false);
   const [from] = useStoredValue('officeFrom', '09:00');
   const [to] = useStoredValue('officeTo', '18:00');
+  const [weekend] = useStoredValue('weekend', 'sat-sun');
   const office = on ? officeSpan(from, to) : null;
-  const waitOf = (r: MyReview) => (r.wait ? workMs(Date.parse(r.wait[0]), Date.parse(r.wait[1]), tz, office) : undefined);
+  const waitOf = (r: MyReview) => (r.wait ? workMs(Date.parse(r.wait[0]), Date.parse(r.wait[1]), tz, office, weekend as Weekend) : undefined);
   const median = (list: MyReview[]) => {
     const waits = list.flatMap((r) => (r.wait ? [waitOf(r)!] : [])).sort((a, b) => a - b);
     return waits.length ? waits[Math.floor(waits.length / 2)] : null;

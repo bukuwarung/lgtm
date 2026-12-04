@@ -490,6 +490,7 @@ export function Settings() {
           </Select>
         </label>
         <TimeToReview />
+        <Weekend />
         <Flag k="officeHours" initial={false} label="Count only office hours in response times" hint="Typical response, on your reviews and people's pages, leaves weekends out either way. On: only these hours of a workday count, in the reviewer's time zone (from Slack, else yours)." demo>
           <OfficeHours />
         </Flag>
@@ -1448,6 +1449,23 @@ function TimeToReview() {
       </label>
       {pace !== 100 && <button onClick={() => setPace('100')}>Back to 100%</button>}
     </div>
+  );
+}
+
+// Which days are the weekend: left out of response times, and "late for them" on Slack.
+function Weekend() {
+  const [weekend, setWeekend] = useStoredValue('weekend', 'sat-sun');
+  return (
+    <label class="set-row">
+      <span>
+        Weekend
+        <small>Left out of response times, and when Slack says it's late for someone.</small>
+      </span>
+      <Select value={weekend} onChange={(e) => setWeekend(e.currentTarget.value)}>
+        <option value="sat-sun">Saturday and Sunday</option>
+        <option value="fri-sat">Friday and Saturday</option>
+      </Select>
+    </label>
   );
 }
 
