@@ -1553,11 +1553,13 @@ export function FileName({ path }: { path: string }) {
   const segs = fileLabel(path).split('/');
   const leaf = segs.pop()!;
   if (!segs.length) return <span class="fname" title={path}><span class="fn-tail">{leaf}</span></span>;
-  const head = segs[0] + '/', mid = segs.slice(1, -1).map((s) => s + '/').join(''), tail = (segs.length > 1 ? segs.at(-1) + '/' : '') + leaf;
+  // The middle's last / sits outside it, so squeezed to its … it still reads app/…/main/AndroidManifest.xml.
+  const head = segs[0] + '/', mid = segs.slice(1, -1).join('/'), tail = (mid ? '/' : '') + (segs.length > 1 ? segs.at(-1) + '/' : '') + leaf;
   return (
     <span class="fname" title={path}>
-      <span class="fn-head">{head}</span>
-      {mid && <span class="fn-mid">{mid}</span>}
+      <span class={head.length > 5 ? 'fn-head' : 'fn-head short'}>{head}</span>
+      {/* After a zero-width space: a line's first letter is clipped, never replaced by …, so squeezed it reads … not s… */}
+      {mid && <span class="fn-mid">{'\u200b' + mid}</span>}
       <span class="fn-tail">{tail}</span>
     </span>
   );
@@ -1566,7 +1568,8 @@ export function FileName({ path }: { path: string }) {
 // A file's row: a click goes to it. `folder`: its folder after the name, faint (a list by step has no tree to show it).
 function FileRow({ f, depth, counts, viewed, onViewed, folder }: { f: File; depth: number; counts: Counts; viewed: Set<string>; onViewed: OnViewed; folder?: boolean }) {
   const c = counts(f.filename);
-  const dir = f.filename.split('/').slice(0, -1);
+  // The folders above what its name already says (data/src/main/AndroidManifest.xml → features/force-update).
+  const dir = f.filename.split('/').slice(0, -fileLabel(f.filename).split('/').length);
   return (
     <div key={f.filename} class={viewed.has(f.filename) ? 'tree-row dim' : 'tree-row'}>
       <button class="tree-file" style={{ paddingLeft: `${8 + depth * 14}px` }} title={f.filename} onClick={() => document.getElementById('f-' + f.filename)?.scrollIntoView()}>

@@ -767,8 +767,9 @@ code.copyable.copied { color: var(--addfg); }
 .fname { display: inline-flex; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; vertical-align: bottom; }
 .fn-head, .fn-mid { overflow: hidden; text-overflow: ellipsis; }
 .fn-head { flex-shrink: 1; min-width: 5ch; }
-.fn-mid { flex-shrink: 1000; min-width: 1ch; }
-.fn-tail { flex-shrink: 0; }
+.fn-head.short { flex-shrink: 0; min-width: auto; } /* app/ whole, not padded out to 5ch */
+.fn-mid { flex-shrink: 1000; min-width: .82em; } /* room for its … alone */
+.fn-tail { flex-shrink: .01; min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* gives way last, ending in … */
 .fn-tail:only-child { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* a name with no folder to shorten: its own … when too long */
 .tree-row.cur > .tree-file, .ix-item[aria-current] { background: color-mix(in srgb, var(--accent) 12%, transparent); box-shadow: inset 2px 0 0 var(--accent); }
 .ix-hidden-row { font-style: italic; }
@@ -1819,6 +1820,7 @@ dialog.qa-dialog .qa-edit { margin-right: auto; }
 .ticket-prs a:hover .ticket-pr-title { color: var(--accent); }
 .ticket-pr-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ticket-prs small { margin-left: auto; color: var(--muted); }
+.ticket-prs-more { justify-self: start; font-size: .85em; font-style: italic; color: var(--muted); }
 .merge-hold { color: var(--warnfg); flex-wrap: nowrap; align-items: baseline; }
 .merge-qa { color: var(--muted); }
 .merge-qa.qa-signed { color: var(--addfg); }

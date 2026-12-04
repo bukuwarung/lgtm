@@ -6493,12 +6493,18 @@ function TicketPRs({ repo, n, keys }: { repo: string; n: number; keys: string[] 
   useEffect(() => void ticketPRs(repo, n, keys).then(setList, () => setList([])), [repo, n, keys.join()]);
   return <OtherPRs repo={repo} list={list} />;
 }
+// Open, draft, merged, each by number (the merge order top to bottom); closed ones, abandoned, behind a row.
+const PR_RANK = (p: TicketPR) => (p.state === 'OPEN' ? +p.isDraft : p.state === 'MERGED' ? 2 : 3);
 function OtherPRs({ repo, list }: { repo: string; list: TicketPR[] }) {
+  const [shownFor, show] = useState<TicketPR[] | null>(null); // the list its closed PRs were shown for
   if (!list.length) return null;
+  const sorted = list.toSorted((a, b) => PR_RANK(a) - PR_RANK(b) || a.number - b.number);
+  const closed = sorted.filter((p) => p.state === 'CLOSED').length;
+  const all = shownFor === list;
   return (
     <div class="ticket-prs">
       <span class="note">Also for {[...new Set(list.flatMap((p) => p.keys))].join(', ')}:</span>
-      {list.map((p) => {
+      {(all ? sorted : sorted.filter((p) => p.state !== 'CLOSED')).map((p) => {
         const st = p.state === 'OPEN' && p.isDraft ? 'draft' : p.state.toLowerCase();
         return (
           <a href={`#/${p.repo}/pull/${p.number}`} title={`${p.title}\n${p.repo}#${p.number} by ${p.author}`}>
@@ -6507,6 +6513,11 @@ function OtherPRs({ repo, list }: { repo: string; list: TicketPR[] }) {
           </a>
         );
       })}
+      {closed > 0 && (
+        <button class="link ticket-prs-more" onClick={() => show(all ? null : list)}>
+          {all ? `Hide ${closed} closed` : `${closed} closed hidden · show`}
+        </button>
+      )}
     </div>
   );
 }
