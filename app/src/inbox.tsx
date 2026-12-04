@@ -155,6 +155,7 @@ export function useNotices() {
     const h = () => setList(notices());
     addEventListener('lgtm:notices', h);
     addEventListener('storage', h);
+    h(); // a change between the first draw and now (effects wait for the paint) would be missed otherwise
     return () => (removeEventListener('lgtm:notices', h), removeEventListener('storage', h));
   }, []);
   return list;

@@ -304,10 +304,12 @@ try {
     await until('the update', `(localStorage.getItem('@tester/notices') ?? '').includes('Log declined cards')`);
     await evaluate(`document.querySelector('.nav-inbox').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`);
     await until('the entry', `[...document.querySelectorAll('.bell-row')].some((r) => r.textContent.includes('Review requested') && r.textContent.includes('Log declined cards'))`, 2000);
-    // The inbox's count is its updates and the replies waiting: one fewer once it's dismissed.
-    const before = Number(await evaluate(`document.querySelector('.inbox-btn .nav-count')?.textContent ?? '0'`));
+    // The inbox's count is its updates plus the replies waiting, and those can reload meanwhile (the list refresh): its
+    // updates alone (the button's title names them) one fewer once it's dismissed.
+    const updates = `Number(document.querySelector('.nav-inbox')?.title.match(/(\\d+) updates?/)?.[1] ?? 0)`;
+    const before = Number(await evaluate(updates));
     await evaluate(`document.querySelector('.bell-row .bell-x').click()`);
-    await until('the count one fewer', `Number(document.querySelector('.inbox-btn .nav-count')?.textContent ?? '0') === ${before - 1}`, 2000);
+    await until('the updates one fewer', `${updates} === ${before - 1} && ![...document.querySelectorAll('.bell-row')].some((r) => r.textContent.includes('Log declined cards') && !r.textContent.includes('Dismissed'))`, 3000);
   });
   await step("my PR's away code owner, swapped from its pill for the first free owner", async () => {
     await evaluate(`location.hash = '#/'`);
@@ -521,7 +523,7 @@ try {
   })()`);
   const escapes = async (where) => {
     const n = await evaluate(`(() => {
-      window.__float = (e) => { const s = getComputedStyle(e), r = e.getBoundingClientRect(); return (['absolute', 'fixed'].includes(s.position) || e.matches('dialog[open]')) && s.visibility !== 'hidden' && s.display !== 'none' && r.width > 40 && r.height > 20 && !e.closest('.demo-side'); };
+      window.__float = (e) => { const s = getComputedStyle(e), r = e.getBoundingClientRect(); return !e.closest('.leaving') && (['absolute', 'fixed'].includes(s.position) || e.matches('dialog[open]')) && s.visibility !== 'hidden' && s.display !== 'none' && r.width > 40 && r.height > 20 && !e.closest('.demo-side'); };
       const os = [...document.querySelectorAll('summary, [aria-haspopup]:not([aria-haspopup=false]), [aria-expanded]')].filter((o) => !o.matches(':disabled') && o.getClientRects().length && getComputedStyle(o).visibility !== 'hidden' && !o.closest('.demo-side, [inert]'));
       os.forEach((o, k) => (o.dataset.esc = k));
       return os.length;
