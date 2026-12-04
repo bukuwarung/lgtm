@@ -1,0 +1,45 @@
+# macOS 26's icon (desktop/src-tauri/icons/AppIcon.icon) compiled and drawn as macOS shows it, light and dark: Xcode 26
+# is here and not on our Macs. The run's artifact holds Assets.car (copy it to desktop/src-tauri/icons/ for local builds)
+# and the two pictures. Runs when the icon changes on main, or by hand ("Run workflow").
+name: Icon
+on:
+  push:
+    branches: [main]
+    paths: ['desktop/src-tauri/icons/AppIcon.icon/**']
+  workflow_dispatch:
+jobs:
+  icon:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compile into a stand-in app
+        run: |
+          sw_vers -productVersion
+          app=$RUNNER_TEMP/Icon.app
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          cp desktop/src-tauri/icons/icon.icns "$app/Contents/Resources/"
+          /usr/libexec/PlistBuddy -c 'Add :CFBundleIdentifier string dev.lgtm.icon' -c 'Add :CFBundlePackageType string APPL' -c 'Add :CFBundleIconFile string icon.icns' "$app/Contents/Info.plist"
+          desktop/src-tauri/icons/compile.sh "$app"
+          mkdir -p out && cp "$app/Contents/Resources/Assets.car" out/
+      - name: Draw it, light and dark
+        run: |
+          cat > draw.swift <<'EOF'
+          import AppKit
+          let app = CommandLine.arguments[1], out = CommandLine.arguments[2]
+          for (name, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            NSAppearance(named: look)!.performAsCurrentDrawingAppearance {
+              let img = NSWorkspace.shared.icon(forFile: app)
+              let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 512, pixelsHigh: 512, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+              NSGraphicsContext.saveGraphicsState()
+              NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+              img.draw(in: NSRect(x: 0, y: 0, width: 512, height: 512))
+              NSGraphicsContext.restoreGraphicsState()
+              try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(out)/icon-\(name).png"))
+            }
+          }
+          EOF
+          swift draw.swift "$RUNNER_TEMP/Icon.app" out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: icon
+          path: out/
