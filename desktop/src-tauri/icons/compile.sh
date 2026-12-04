@@ -1,8 +1,8 @@
 #!/bin/sh
 # Builds macOS 26's icon (AppIcon.icon: light, dark and tinted) into an app as its Assets.car, beside icon.icns, which
 # older macOS keeps using. Needs Xcode 26's actool: the release build's machine has it. A Mac without Xcode (local
-# builds, scripts/build:local) gets the copy in this folder instead, taken from a release (0.18.1): after changing the
-# icon, replace it with the next release's (lgtm.app/Contents/Resources/Assets.car). Usage: compile.sh path/to/lgtm.app
+# builds, scripts/build:local) gets the copy in this folder instead: after changing the icon, replace it with the
+# Icon workflow's (.github/workflows/icon.yml, its artifact's Assets.car). Usage: compile.sh path/to/lgtm.app
 set -e
 app=$1
 here=$(cd "$(dirname "$0")" && pwd)

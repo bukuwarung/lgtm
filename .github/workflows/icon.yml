@@ -1,6 +1,6 @@
-# macOS 26's icon (desktop/src-tauri/icons/AppIcon.icon) compiled and drawn as macOS shows it, light and dark: Xcode 26
+# macOS 26's icon (desktop/src-tauri/icons/AppIcon.icon) compiled and drawn as macOS shows it (in light mode: icons follow the system's appearance, which a script can't switch): Xcode 26
 # is here and not on our Macs. The run's artifact holds Assets.car (copy it to desktop/src-tauri/icons/ for local builds)
-# and the two pictures. Runs when the icon changes on main, or by hand ("Run workflow").
+# and the picture. Runs when the icon changes on main, or by hand ("Run workflow").
 name: Icon
 on:
   push:
@@ -22,7 +22,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Add :CFBundleIdentifier string dev.lgtm.icon' -c 'Add :CFBundlePackageType string APPL' -c 'Add :CFBundleExecutable string Icon' -c 'Add :CFBundleIconFile string icon.icns' "$app/Contents/Info.plist"
           desktop/src-tauri/icons/compile.sh "$app"
           mkdir -p out && cp "$app/Contents/Resources/Assets.car" out/
-      - name: Draw it, light and dark
+      - name: Draw it
         run: |
           cat > draw.swift <<'EOF'
           import AppKit
@@ -35,10 +35,7 @@ jobs:
           NSGraphicsContext.restoreGraphicsState()
           try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(out)/icon-\(name).png"))
           EOF
-          # The icon follows the system's appearance, so the runner's is switched between the two.
           swift draw.swift "$RUNNER_TEMP/Icon.app" out light
-          defaults write -g AppleInterfaceStyle Dark && killall cfprefsd 2>/dev/null || true
-          swift draw.swift "$RUNNER_TEMP/Icon.app" out dark
       - uses: actions/upload-artifact@v7
         with:
           name: icon
