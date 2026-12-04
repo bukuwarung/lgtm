@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { getMyReviews, type MyReview } from './github.ts';
-import { copyText, duration, readSaved, readTime, repoLabel } from './platform.ts';
+import { copyText, duration, readSaved, readTime, repoLabel, useStoredFlag, useStoredValue } from './platform.ts';
+import { officeSpan, workMs } from './slackmsg.ts';
 import { Empty, Stats, Tg, Who } from './tags.tsx';
 
 // While a page of PRs loads (this one, a person's): its shape, shimmering (style.css .sk). `face`: a picture by the title.
@@ -37,7 +38,23 @@ const VERDICT: Record<string, [string, string]> = { APPROVED: ['approved', 'Appr
 const hours = duration; // platform.ts: how LGTM writes a length of time
 const day = (iso: string) => new Date(iso).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' });
 
+// How long a review came after the ask (MyReview.wait), weekends left out, and with Settings → PR list → Office hours
+// all but those hours of a workday; in `tz` (their Slack time zone), else yours. And how the stat's tooltip says so.
+export function useWaitOf(tz?: string) {
+  const [on] = useStoredFlag('officeHours', false);
+  const [from] = useStoredValue('officeFrom', '09:00');
+  const [to] = useStoredValue('officeTo', '18:00');
+  const office = on ? officeSpan(from, to) : null;
+  const waitOf = (r: MyReview) => (r.wait ? workMs(Date.parse(r.wait[0]), Date.parse(r.wait[1]), tz, office) : undefined);
+  const median = (list: MyReview[]) => {
+    const waits = list.flatMap((r) => (r.wait ? [waitOf(r)!] : [])).sort((a, b) => a - b);
+    return waits.length ? waits[Math.floor(waits.length / 2)] : null;
+  };
+  return { waitOf, median, counted: office ? `office hours (${from}–${to}) of workdays` : 'weekends not counted' };
+}
+
 export function History() {
+  const { waitOf, median: medianOf, counted } = useWaitOf();
   const [list, setList] = useState<MyReview[] | string | null>(null);
   const [copied, setCopied] = useState(false);
   const [tries, setTries] = useState(0);
@@ -45,8 +62,7 @@ export function History() {
   if (list === null) return <PageSkeleton title="your reviews" />;
   if (typeof list === 'string') return <div role="main" class="page history"><h2>Your reviews this month</h2><Empty tone="err" action={['Retry', () => (setList(null), setTries((t) => t + 1))]}>{list}</Empty></div>;
   const count = (s: string) => list.filter((r) => r.state === s).length;
-  const waits = list.flatMap((r) => (r.waited != null ? [r.waited] : [])).sort((a, b) => a - b);
-  const median = waits.length ? waits[Math.floor(waits.length / 2)] : null;
+  const median = medianOf(list);
   let summary = [
     `${list.length} review${list.length === 1 ? '' : 's'}`,
     count('APPROVED') && `${count('APPROVED')} approved`,
@@ -77,7 +93,7 @@ export function History() {
           { n: list.length, label: `Review${list.length === 1 ? '' : 's'}` },
           { n: count('APPROVED'), label: 'Approved', tone: 'ok' },
           { n: count('CHANGES_REQUESTED'), label: 'Changes requested' },
-          { n: median != null ? hours(median) : '–', label: 'Typical response', title: 'How long after being asked you typically reviewed (the median)' },
+          { n: median != null ? hours(median) : '–', label: 'Typical response', title: `How long after being asked you typically reviewed (the median), ${counted}` },
         ]} />
       )}
       <p class="history-sum">
@@ -91,7 +107,7 @@ export function History() {
             <a class="history-row" href={`#/${r.repo}/pull/${r.number}`}>
               <span class={`ix-meta v-${r.state}`}><Tg i={VERDICT[r.state][0]} t={VERDICT[r.state][1]} /></span>
               <b>{r.title}</b>
-              <small>{repoLabel(r.repo)}#{r.number} · <Who login={r.author} />{r.waited != null ? ` · ${hours(r.waited)} after you were asked` : ''}{keptOn.has(r) ? ` · ${keptOn.get(r)!.toLocaleString()} lines kept out of your way` : ''} <span class="nw">· {new Date(r.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span></small>
+              <small>{repoLabel(r.repo)}#{r.number} · <Who login={r.author} />{r.wait ? ` · ${hours(waitOf(r)!)} after you were asked` : ''}{keptOn.has(r) ? ` · ${keptOn.get(r)!.toLocaleString()} lines kept out of your way` : ''} <span class="nw">· {new Date(r.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span></small>
             </a>
           ))}
         </section>

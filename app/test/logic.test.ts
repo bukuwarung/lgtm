@@ -832,7 +832,22 @@ test('collapseReviews: comments posted one by one are one review, its strongest 
     at(-120),
   );
   assert.deepEqual(out.map((r) => [r.state, r.at]), [['CHANGES_REQUESTED', at(8)], ['APPROVED', at(40)]]);
-  assert.equal(out[0].waited, 60 * 60_000);
+  assert.deepEqual(out[0].wait, [at(-60), at(0)]); // to its first comment
+});
+
+test('workMs: a wait without weekends, and with office hours only those hours of a workday', async () => {
+  const { workMs, officeSpan } = await import('../src/slackmsg.ts');
+  const t = (d: number, h: number, m = 0) => Date.UTC(2026, 11, d, h, m); // December 2026: the 4th a Friday
+  const H = 3_600_000;
+  assert.equal(workMs(t(4, 17), t(7, 10), 'UTC'), 17 * H); // Fri 5 pm → Mon 10 am: 7 h Friday, 10 h Monday
+  assert.equal(workMs(t(1, 9), t(1, 11), 'UTC'), 2 * H); // within a workday: as it is
+  assert.equal(workMs(t(5, 9), t(6, 20), 'UTC'), 0); // all weekend
+  assert.equal(workMs(t(4, 17), t(7, 10), 'Asia/Jakarta'), 17 * H); // UTC+7: asked at Sat midnight there, Mon 0–5 pm counts
+  const office = officeSpan('09:00', '18:00')!;
+  assert.equal(workMs(t(4, 17), t(7, 10), 'UTC', office), 2 * H); // Fri 5–6 pm and Mon 9–10 am
+  assert.equal(workMs(t(1, 19), t(2, 8), 'UTC', office), 0); // overnight
+  assert.equal(officeSpan('18:00', '09:00'), null); // not a span
+  assert.equal(officeSpan('', '09:00'), null);
 });
 
 test('usesOf: every line of the PR naming it, whole word, its declaration marked', async () => {

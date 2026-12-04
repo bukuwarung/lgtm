@@ -18,7 +18,7 @@ import { ThemeThumb } from './themecard.tsx';
 import { GENERIC_FONTS, MD_COLORS, MD_FONTS, MD_THEMES, loadMdFonts, mdStyleProps, useAppDark, useMdStyle, type MdColor, type MdStyle } from './mdthemes.ts';
 import { md } from './markdown.ts';
 import { EmojiTextarea, useSlackEmoji } from './emojibox.tsx';
-import { fillSlack, prValues, QA_CHANNEL, slackParts, SLACK_FIELDS, SLACK_MESSAGES, type SlackKind } from './slackmsg.ts';
+import { fillSlack, officeSpan, prValues, QA_CHANNEL, slackParts, SLACK_FIELDS, SLACK_MESSAGES, type SlackKind } from './slackmsg.ts';
 
 // The words of the site on show: GitHub's PRs and teams, or GitLab's MRs and groups (the avatar's menu; switching reloads).
 const T = term();
@@ -490,6 +490,9 @@ export function Settings() {
           </Select>
         </label>
         <TimeToReview />
+        <Flag k="officeHours" initial={false} label="Count only office hours in response times" hint="Typical response, on your reviews and people's pages, leaves weekends out either way. On: only these hours of a workday count, in the reviewer's time zone (from Slack, else yours)." demo>
+          <OfficeHours />
+        </Flag>
       </section>
 
       <section>
@@ -1444,6 +1447,21 @@ function TimeToReview() {
         <input type="range" min={50} max={200} step={10} value={pace} onInput={(e) => setPace(e.currentTarget.value)} aria-label="Your review pace, percent" />
       </label>
       {pace !== 100 && <button onClick={() => setPace('100')}>Back to 100%</button>}
+    </div>
+  );
+}
+
+// Office hours, for response times (history.tsx useWaitOf): from and to, yours to set.
+function OfficeHours() {
+  const [from, setFrom] = useStoredValue('officeFrom', '09:00');
+  const [to, setTo] = useStoredValue('officeTo', '18:00');
+  return (
+    <div class="set-row set-office">
+      <span>
+        From <input type="time" value={from} onChange={(e) => setFrom(e.currentTarget.value)} aria-label="Office hours start" /> to{' '}
+        <input type="time" value={to} onChange={(e) => setTo(e.currentTarget.value)} aria-label="Office hours end" />
+        {!officeSpan(from, to) && <small class="error">The start must come before the end. Until it does, only weekends are left out.</small>}
+      </span>
     </div>
   );
 }

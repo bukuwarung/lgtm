@@ -6,7 +6,7 @@ import { highlightCode, rainbow, splitLines } from './highlight.ts';
 import { md } from './markdown.ts';
 import { FileIcon, ModuleIcon } from './shortcuts.tsx';
 import { folderIcon } from './fileicons.ts';
-import { AgentMark, AppIcon, CheckMark, Octicon, Tg, Who } from './tags.tsx';
+import { AgentMark, AppIcon, CheckMark, Octicon, Stats, Tg, Who } from './tags.tsx';
 import { markProps, themeStyle } from './look.ts';
 import { ThemeThumb } from './themecard.tsx';
 import { BUILTIN_THEMES } from './themes.ts';
@@ -1380,6 +1380,11 @@ Object.assign(DEMOS, {
     title: 'A comment that opens with 🤖',
     off: <div class="demo-list">{listItem('Retry failed payments with backoff', 'rina', 'acme/shop#412', [['p-reply', <Tg i="reply" n={1} t="awaiting your reply" />]])}</div>,
     on: <div class="demo-list">{listItem('Retry failed payments with backoff', 'rina', 'acme/shop#412', [])}</div>,
+  },
+  officeHours: {
+    title: 'Asked Friday 5 pm, reviewed Monday 10 am',
+    off: <Stats cols={1} items={[{ n: '17 h', label: 'Typical response', title: 'Friday 5 pm to midnight, Monday to 10 am' }]} />,
+    on: <Stats cols={1} items={[{ n: '2 h', label: 'Typical response', title: 'Friday 5–6 pm, Monday 9–10 am' }]} />,
   },
   muteApproved: {
     title: `Replies on a ${T.PR} you've approved`,

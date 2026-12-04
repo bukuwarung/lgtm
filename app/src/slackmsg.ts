@@ -74,6 +74,38 @@ export function isAway(s: { text: string; emoji: string; until: number; busy?: b
 // A Saturday or Sunday where they are. ponytail: Sat–Sun everywhere; a Fri–Sat weekend reads as a workday Friday.
 const weekendIn = (tz: string, at: Date | number) => /^S/.test(new Date(at).toLocaleDateString('en-US', { timeZone: tz, weekday: 'short' }));
 
+// How much of from → to (ms) fell on workdays in `tz` (yours when not given or unknown), and with `office` (minutes of
+// the day, officeSpan) only within those hours: how long a review request really waited. ponytail: a day its clocks
+// change is an hour off; Sat–Sun weekends as above.
+const dayParts = new Map<string, Intl.DateTimeFormat>();
+export function workMs(from: number, to: number, tz?: string, office?: [number, number] | null) {
+  const key = tz ?? '';
+  let f = dayParts.get(key);
+  if (!f) {
+    try {
+      f = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' });
+    } catch {
+      f = new Intl.DateTimeFormat('en-US', { weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }); // a zone this browser doesn't know
+    }
+    dayParts.set(key, f);
+  }
+  let total = 0;
+  for (let a = from; a < to; ) {
+    const p = Object.fromEntries(f.formatToParts(a).map((x) => [x.type, x.value]));
+    const midnight = a - ((+p.hour * 60 + +p.minute) * 60_000 + (a % 60_000)); // that day's start there
+    const b = Math.min(to, midnight + 86_400_000);
+    if (!/^S/.test(p.weekday)) total += office ? Math.max(0, Math.min(b, midnight + office[1] * 60_000) - Math.max(a, midnight + office[0] * 60_000)) : b - a;
+    a = b;
+  }
+  return total;
+}
+// Office hours as minutes of the day, from two "HH:MM" (Settings → PR list): null unless the first comes before the second.
+export function officeSpan(from: string, to: string): [number, number] | null {
+  const m = (s: string) => (/^\d\d:\d\d$/.test(s) ? +s.slice(0, 2) * 60 + +s.slice(3) : NaN);
+  const [a, b] = [m(from), m(to)];
+  return a < b ? [a, b] : null;
+}
+
 // Their local time, from their Slack time zone, when it's outside working hours there (before 8 am, from 7 pm, or the
 // weekend) and your clock says otherwise: "11:40 pm for them", "Sat 10:00 am for them". '' when it isn't, or lgtm
 // doesn't know.

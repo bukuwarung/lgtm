@@ -836,10 +836,10 @@ export async function getOwnedDrafts(repos: string[], skip: Set<string>): Promis
     .map((p) => ({ ...toItem(p), requested: true, reviewing: true, codeOwner: true, myState: null, newSinceApproval: 0, reviewedBefore: false, mine: false, assigned: false, authored: false, mentioned: false }));
 }
 
-// My reviews of the last `days` days, newest first: each PR's verdict, when, and how long it had waited for me (from the
-// last time I was asked, if I was). Comments posted one by one within 10 minutes count as one review, its strongest
-// verdict kept.
-export type MyReview = { repo: string; number: number; title: string; url: string; author: string; state: ReviewState; at: string; waited?: number };
+// My reviews of the last `days` days, newest first: each PR's verdict, when, and how long it had waited for me (`wait`:
+// from the last time I was asked, if I was, to the review; history.tsx useWaitOf counts it). Comments posted one by one
+// within 10 minutes count as one review, its strongest verdict kept.
+export type MyReview = { repo: string; number: number; title: string; url: string; author: string; state: ReviewState; at: string; wait?: [asked: string, answered: string] };
 export async function getMyReviews(days = 30): Promise<MyReview[]> {
   if (viewAs()) return (await lab.getLabMyReviews(days, viewAs())).sort((a, b) => b.at.localeCompare(a.at));
   const me = await getGitHubViewer();
@@ -905,10 +905,10 @@ export async function getPerson(login: string, orgs: string[], days = 30): Promi
 }
 
 // One PR's reviews of mine since `since` as the reviews I meant: ones within 10 minutes of the last count as it (its
-// strongest verdict kept), and each says how long it came after I was last asked (`asks`, oldest first).
+// strongest verdict kept), and each says when I was last asked before it (`asks`, oldest first).
 export function collapseReviews(reviews: { state: string; submittedAt: string | null }[], asks: string[], since: string) {
   const rank: Record<string, number> = { COMMENTED: 0, DISMISSED: 0, APPROVED: 1, CHANGES_REQUESTED: 2 };
-  const out: { state: ReviewState; at: string; waited?: number }[] = [];
+  const out: { state: ReviewState; at: string; wait?: [string, string] }[] = [];
   for (const r of reviews) {
     if (!r.submittedAt || r.state === 'PENDING' || r.submittedAt < since) continue;
     const last = out.at(-1);
@@ -918,7 +918,7 @@ export function collapseReviews(reviews: { state: string; submittedAt: string | 
       continue;
     }
     const asked = asks.filter((a) => a <= r.submittedAt!).at(-1);
-    out.push({ state: r.state as ReviewState, at: r.submittedAt, waited: asked ? Date.parse(r.submittedAt) - Date.parse(asked) : undefined });
+    out.push({ state: r.state as ReviewState, at: r.submittedAt, wait: asked ? [asked, r.submittedAt] : undefined });
   }
   return out;
 }

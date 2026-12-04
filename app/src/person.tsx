@@ -4,7 +4,7 @@ import { getPerson, type Person, type QueueItem, numRef } from './github.ts';
 import { ago, duration, personKey, usePresence, repoLabel, viewAs, term, shownName, getSlackPeople, fetchIntegrations, openExternal, faceOf } from './platform.ts';
 import { isAway, statusText, zoneLine } from './slackmsg.ts';
 import { Octicon, Empty, Stats, Tg, Who, Time } from './tags.tsx';
-import { PageSkeleton } from './history.tsx';
+import { PageSkeleton, useWaitOf } from './history.tsx';
 
 // The words of the site on show: GitHub's PRs and teams, or GitLab's MRs and groups (the avatar's menu; switching reloads).
 
@@ -47,6 +47,7 @@ function Row({ i, waiting }: { i: QueueItem; waiting?: boolean }) {
 export function PersonPage({ login, orgs }: { login: string; orgs: string[] }) {
   const [p, setP] = useState<Person | string | null>(null);
   const presence = usePresence([login])[login];
+  const { waitOf, median: medianOf, counted } = useWaitOf(presence?.tz); // in their time zone, Slack knowing it
   // Your DM with them in Slack's app, for someone matched there (Settings → Slack → People).
   const [dm, setDm] = useState('');
   useEffect(() => {
@@ -61,8 +62,7 @@ export function PersonPage({ login, orgs }: { login: string; orgs: string[] }) {
   if (p === null) return <PageSkeleton title={`@${login}`} face />;
   if (typeof p === 'string') return <div role="main" class="page history person"><h2>@{login}</h2><Empty tone="err" action={['Retry', () => setTries((t) => t + 1)]}>{p}</Empty></div>;
   const count = (s: string) => p.reviews.filter((r) => r.state === s).length;
-  const waits = p.reviews.flatMap((r) => (r.waited != null ? [r.waited] : [])).sort((a, b) => a - b);
-  const median = waits.length ? waits[Math.floor(waits.length / 2)] : null;
+  const median = medianOf(p.reviews);
   return (
     <div role="main" class="page history person">
       <header class="person-h">
@@ -85,7 +85,7 @@ export function PersonPage({ login, orgs }: { login: string; orgs: string[] }) {
       <Stats items={[
         { n: p.asked.length, label: 'Waiting on their review' },
         { n: p.mine.length, label: `Open ${term(login.includes('@')).PR}${p.mine.length === 1 ? '' : 's'}` },
-        { n: median != null ? hours(median) : '–', label: 'Typical response', title: 'How long after being asked they typically reviewed, this month (the median)' },
+        { n: median != null ? hours(median) : '–', label: 'Typical response', title: `How long after being asked they typically reviewed, this month (the median), ${counted}${presence?.tz ? ', in their time zone' : ''}` },
         { n: p.reviews.length, label: `Review${p.reviews.length === 1 ? '' : 's'} this month` },
         { n: count('APPROVED'), label: 'Approved', tone: 'ok' },
         { n: count('CHANGES_REQUESTED'), label: 'Changes requested' },
@@ -105,7 +105,7 @@ export function PersonPage({ login, orgs }: { login: string; orgs: string[] }) {
             <a class="history-row" href={`#/${r.repo}/pull/${r.number}`}>
               <span class={`ix-meta v-${r.state}`}><Tg i={VERDICT[r.state][0]} t={VERDICT[r.state][1]} /></span>
               <b>{r.title}</b>
-              <small>{repoLabel(r.repo)}#{r.number} · <Who login={r.author} />{r.waited != null ? ` · ${hours(r.waited)} after being asked` : ''} · <Time at={r.at} /></small>
+              <small>{repoLabel(r.repo)}#{r.number} · <Who login={r.author} />{r.wait ? ` · ${hours(waitOf(r)!)} after being asked` : ''} · <Time at={r.at} /></small>
             </a>
           ))
         ) : (
