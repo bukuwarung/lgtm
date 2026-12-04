@@ -758,6 +758,7 @@ function Artifacts({ repo, n, checks }: { repo: string; n: number; checks: Check
 const bytes = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`);
 
 // "Required" beside a check the base branch's rules need to pass, as GitHub marks it.
+const WORST = ['failure', 'pending', 'success', 'neutral']; // a group's order, and its mark: its worst
 export const RequiredTag = () => <span class="ck-req" title="Required: the base branch's rules need it to pass before merging">Required</span>;
 function CheckEntry({ c, repo, onRefresh, base }: { c: Check; repo: string; onRefresh: () => void; base: string }) {
   const { on: agents } = useAgents();
@@ -829,7 +830,6 @@ function CheckEntry({ c, repo, onRefresh, base }: { c: Check; repo: string; onRe
         <a class="ix-item" href={c.url ?? undefined} target="_blank" rel="noopener" title={c.summary ? `${c.name}: ${c.summary}` : c.name}>
           <span class="ix-label">
             <CheckMark state={c.state} /> {c.name}
-            {c.required && <RequiredTag />}
           </span>
           {/* Its own words ("being built", its name again…) on hover only. */}
           {c.onBase && c.onBase !== 'neutral' && <span class="ix-sub"><OnBase c={c} branch={base} /></span>}
@@ -1305,10 +1305,17 @@ export function ShortcutIndex({ filter, commits = [], atCommit, fromCommit, read
           <p class="error ix-pad">Couldn't load the checks: {checksErr} <Retry onClick={onRefreshChecks} /></p>
         ) : !checks.length ? null : (
           <>
-            {checks.filter((c) => c.state === 'failure' || c.state === 'pending').map((c) => <CheckEntry key={c.name} c={c} repo={repo} onRefresh={onRefreshChecks} base={pr.base.ref} />)}
+            {/* The ones the base branch's rules need first, open, worst first (what holds the merge); then the rest by state. */}
+            {((req) => req.length > 0 && (
+              <Fold k="ix-checks:required" initial={true} class="ix-ckgroup">
+                <summary title="The base branch's rules need these to pass before merging"><CheckMark state={req[0].state} /> {req.length} required</summary>
+                {req.map((c) => <CheckEntry key={c.name} c={c} repo={repo} onRefresh={onRefreshChecks} base={pr.base.ref} />)}
+              </Fold>
+            ))(checks.filter((c) => c.required).sort((a, b) => WORST.indexOf(a.state) - WORST.indexOf(b.state)))}
+            {checks.filter((c) => !c.required && (c.state === 'failure' || c.state === 'pending')).map((c) => <CheckEntry key={c.name} c={c} repo={repo} onRefresh={onRefreshChecks} base={pr.base.ref} />)}
             <Artifacts repo={repo} n={pr.number} checks={checks} />
             {([['success', 'passed'], ['neutral', 'skipped or cancelled']] as const).map(([state, label]) => {
-              const group = checks.filter((c) => c.state === state);
+              const group = checks.filter((c) => !c.required && c.state === state);
               return group.length > 0 && (
                 <Fold k={`ix-checks:${state}`} initial={false} class="ix-ckgroup">
                   <summary><CheckMark state={state} /> {group.length} {label}</summary>
