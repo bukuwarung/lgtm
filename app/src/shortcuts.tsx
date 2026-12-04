@@ -91,7 +91,7 @@ const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 90);
 const base = fileLabel; // a file's name as shown: unique among the PR's (files.ts)
 
 // A review's verdict: its tag icon (tags.tsx) and words.
-const VERDICT: Record<string, [string, string]> = { APPROVED: ['approved', 'approved'], CHANGES_REQUESTED: ['changes', 'changes requested'], COMMENTED: ['reply', 'reviewed'], DISMISSED: ['', 'dismissed'], REVOKED: ['', 'approval revoked'] };
+const VERDICT: Record<string, [string, string]> = { APPROVED: ['approved', 'approved'], CHANGES_REQUESTED: ['changes', 'changes requested'], COMMENTED: ['reply', 'reviewed'], DISMISSED: ['dismissed', 'dismissed'], REVOKED: ['revoked', 'approval revoked'] };
 
 // A button in a section's header (+ to add, the bell, the lock): it acts without folding the section.
 function HeadBtn({ icon, label, on, run }: { icon: string; label: string; on?: boolean; run: (sec: HTMLDetailsElement | null) => void }) {

@@ -34,7 +34,7 @@ export function PageSkeleton({ title, face }: { title: string; face?: boolean })
 }
 
 // Your reviews of the last 30 days (#/history): a summary line, then each day's, to read back or paste in a standup.
-const VERDICT: Record<string, [string, string]> = { APPROVED: ['approved', 'Approved'], CHANGES_REQUESTED: ['changes', 'Requested changes'], COMMENTED: ['reply', 'Commented'], DISMISSED: ['', 'Dismissed'], REVOKED: ['', 'Revoked approval'] };
+const VERDICT: Record<string, [string, string]> = { APPROVED: ['approved', 'Approved'], CHANGES_REQUESTED: ['changes', 'Requested changes'], COMMENTED: ['reply', 'Commented'], DISMISSED: ['dismissed', 'Dismissed'], REVOKED: ['revoked', 'Revoked approval'] };
 const hours = duration; // platform.ts: how LGTM writes a length of time
 const day = (iso: string) => new Date(iso).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' });
 

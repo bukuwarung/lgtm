@@ -23,7 +23,7 @@ export const toPerson = (login: string, repo?: string) => (e: Event) => {
 };
 
 const hours = duration; // platform.ts: how LGTM writes a length of time
-const VERDICT: Record<string, [string, string]> = { APPROVED: ['approved', 'Approved'], CHANGES_REQUESTED: ['changes', 'Requested changes'], COMMENTED: ['reply', 'Commented'], DISMISSED: ['', 'Dismissed'], REVOKED: ['', 'Revoked approval'] };
+const VERDICT: Record<string, [string, string]> = { APPROVED: ['approved', 'Approved'], CHANGES_REQUESTED: ['changes', 'Requested changes'], COMMENTED: ['reply', 'Commented'], DISMISSED: ['dismissed', 'Dismissed'], REVOKED: ['revoked', 'Revoked approval'] };
 
 function Row({ i, waiting }: { i: QueueItem; waiting?: boolean }) {
   const ci = i.ci === 'FAILURE' || i.ci === 'ERROR';

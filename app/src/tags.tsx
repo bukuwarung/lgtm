@@ -44,6 +44,8 @@ const ICONS: Record<string, string> = {
   ci: 'x-circle',
   fail: 'git-pull-request-closed',
   approved: 'check',
+  revoked: 'check/', // a GitLab approval taken back
+  dismissed: 'skip', // a review dismissed
   changes: 'file-diff',
   waiting: 'clock',
   reply: 'comment',
