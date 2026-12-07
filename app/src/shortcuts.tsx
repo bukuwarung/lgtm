@@ -1148,6 +1148,8 @@ export function ShortcutIndex({ filter, commits = [], atCommit, fromCommit, read
   const unread = commits.filter((c) => !readCommits?.has(c.sha)).length;
   return (
     <div class="index">
+      {/* The description, its own thing: first, a heading of its own, a click going there. */}
+      <button type="button" class="ix-sec-link" onClick={() => jumpTo('pr-description')}>Description</button>
       <Section
         id="ix-reviewers"
         title="People"
@@ -1211,8 +1213,6 @@ export function ShortcutIndex({ filter, commits = [], atCommit, fromCommit, read
       </Section>
 
       <DetailsSec repo={repo} pr={pr} canEdit={canLabel} />
-      {/* The description, its own thing: a heading of its own, a click going there. */}
-      <button type="button" class="ix-sec-link" onClick={() => jumpTo('pr-description')}>Description</button>
       <Section title="Conversation" count={conversation.length - replaced.size + sortedThreads.length + drafts.length} extra={<ConvToggles repo={repo} n={pr.number} prNode={pr.node_id} canEdit={canLabel} threads={tiers.mine.length > 0} />}>
         {/* Where someone @-mentions me (why it's under "Mentioned you" in the list): their comments, and threads. */}
         {(atMe.conv.length > 0 || atMe.threads.length > 0) && (

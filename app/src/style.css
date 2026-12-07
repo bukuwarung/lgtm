@@ -514,6 +514,7 @@ main { padding: 16px; }
 .center-diff .review:not(.too-wide) main { max-width: calc((var(--cols, 120) * 7.2px + 216px) * var(--cs)); margin-inline: auto; }
 .conversation { margin-bottom: 16px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; }
 .conversation > summary { cursor: pointer; font-weight: 600; }
+#conversation > summary::before { vertical-align: calc(.5cap - 5px); } /* its bigger heading: the caret on its capitals' middle, not low by the baseline */
 .rstate { font-size: calc(12px * var(--ts)); padding: 0 6px; border-radius: 10px; border: 1px solid currentColor; color: var(--muted); }
 .r-APPROVED { color: var(--addfg); }
 .r-CHANGES_REQUESTED { color: var(--delfg); }
@@ -1999,6 +2000,8 @@ input:is([type=checkbox], [type=radio]):disabled { cursor: not-allowed; opacity:
 .reaction.mine { border-color: color-mix(in srgb, var(--accent) 60%, transparent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .reaction:disabled { cursor: default; }
 .react-pick { position: relative; display: inline-flex; vertical-align: middle; }
+/* A comment's header: its buttons and menus on one line with each other (buttons sat on the baseline, menus lower). */
+.c-head :is(button.copy-link, .react-pick, .comment-menu) { vertical-align: middle; }
 .react-pick > summary { list-style: none; display: inline-flex; align-items: center; }
 .react-pick > summary::-webkit-details-marker { display: none; }
 .react-menu { position: absolute; left: 0; top: calc(100% + 4px); z-index: 30; display: flex; gap: 2px; padding: 4px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 28px rgb(0 0 0 / .18); }
