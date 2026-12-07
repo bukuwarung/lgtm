@@ -665,8 +665,10 @@ html.strike-removed .removed pre { text-decoration: line-through; }
 #conversation { padding: 0; border: none; } /* its posts are the boxes: none around them */
 :is(#conversation > .comment, #pr-description) { margin-top: 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; }
 :is(#conversation > .comment, #pr-description):has(> .c-head) { padding-top: 0; }
-#pr-description { margin-bottom: 16px; } /* its own card, the conversation below */
-#pr-description > .c-head code.branch { background: var(--bg); } /* on the tint, the page behind it: as readable as elsewhere */
+#pr-description { margin-bottom: 16px; }
+#pr-description > .rich.pr-desc { margin: -8px -12px 0; border-radius: 0; } /* the card's body, edge to edge under its header */
+#pr-description > .rich.pr-desc:last-child { margin-bottom: -8px; border-radius: 0 0 6px 6px; } /* its own card, the conversation below */
+#pr-description > .c-head code.branch { background: color-mix(in srgb, var(--accent) 10%, var(--bg)); } /* on the tint: the chip as elsewhere, opaque, so as readable */
 :is(#conversation > .comment, #pr-description) > .c-head { margin: 0 -12px 8px; padding: 6px 12px; background: var(--soft); border-bottom: 1px solid var(--border); border-radius: 6px 6px 0 0; }
 .c-avatar { width: 18px; height: 18px; border-radius: 50%; vertical-align: -4px; }
 .comment .md > :last-child { margin-bottom: 0; }
