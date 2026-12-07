@@ -5297,6 +5297,16 @@ function RichView({ file, hunks, ctx, threads, drafts, stand }: BodyProps) {
   // placed by the pointer; in the gutter it keeps the block it was for (on the way to it, the parent list's indent
   // doesn't take it). Context outside the diff (data-nd) has none.
   const [plus, setPlus] = useState<{ el: Element; top: number } | null>(null);
+  // The innermost block at a height: a list or table found stands for its item or row there (left of a second bullet is
+  // the list's indent, not the item, and the "+" went to the first); between two, the one above.
+  const innermost = (el: Element, y: number) => {
+    let at: Element | null = null, above: Element | null = null;
+    for (const c of el.querySelectorAll('[data-src]')) {
+      const b = c.getBoundingClientRect();
+      if (b.top <= y) (above = c), y < b.bottom && (at = c);
+    }
+    return at ?? above ?? el;
+  };
   const aim = (e: PointerEvent) => {
     const r = root.current, tgt = e.target as Element;
     if (!r || tgt.closest('.md-plus') || getSelection()?.toString()) return; // text selected: a redraw would lose it
@@ -5306,7 +5316,8 @@ function RichView({ file, hunks, ctx, threads, drafts, stand }: BodyProps) {
       const b = plus.el.getBoundingClientRect();
       if (e.clientY >= b.top && e.clientY <= b.bottom) return;
     }
-    const el = (e.clientX < text ? document.elementFromPoint(text + 2, e.clientY) : tgt)?.closest('[data-src]');
+    const found = (e.clientX < text ? document.elementFromPoint(text + 2, e.clientY) : tgt)?.closest('[data-src]');
+    const el = found && innermost(found, e.clientY);
     if (!el || !r.contains(el) || el.hasAttribute('data-nd')) return setPlus(null);
     const [a, b] = el.getAttribute('data-src')!.split('-').map(Number);
     if (!anchor(hunks, a, b)) return setPlus(null);
@@ -5330,7 +5341,8 @@ function RichView({ file, hunks, ctx, threads, drafts, stand }: BodyProps) {
     let lo = a0, hi = b0, over = from;
     const blocks = [...r.querySelectorAll('[data-src]:not([data-nd])')];
     const move = (m: PointerEvent) => {
-      const el = document.elementFromPoint(x, m.clientY)?.closest('[data-src]');
+      const found = document.elementFromPoint(x, m.clientY)?.closest('[data-src]');
+      const el = found && innermost(found, m.clientY);
       if (!el || el === over || !r.contains(el) || el.hasAttribute('data-nd')) return;
       const [a, b] = span(el);
       (over = el), (lo = Math.min(a0, a)), (hi = Math.max(b0, b));
