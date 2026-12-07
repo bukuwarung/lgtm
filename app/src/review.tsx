@@ -412,10 +412,10 @@ function ModulesPill({ modules }: { modules?: Map<string, string> }) {
 
 // A pill that says what it counts: a click opens the list behind it (what each item is, in a line on top), each one a
 // link or a jump; a click elsewhere, or Esc, closes it.
-type StateAct = 'maintainers' | 'close' | 'closeBranch' | 'draft' | 'reopen' | 'restore' | 'update' | 'rebaseUpdate' | 'ready' | 'base' | 'restoreMerged';
-// only: just these (the idle banner: close it or park it); skip: ones shown elsewhere (the ⋯ menu: not Reopen, in the tag's menu).
+type StateAct = 'deleteBranch' | 'maintainers' | 'close' | 'closeBranch' | 'draft' | 'reopen' | 'restore' | 'update' | 'rebaseUpdate' | 'ready' | 'base' | 'restoreMerged';
+// only: just these (the idle banner: close it or park it); skip: ones shown elsewhere.
 function StateActs({ rights, draft, acting, act, only, skip }: { rights: PrRights; draft: boolean; acting: StateAct | null; act: (a: StateAct) => void; only?: StateAct[]; skip?: StateAct[] }) {
-  const ICON: Record<StateAct, string> = { maintainers: 'pencil', ready: 'git-pull-request', update: 'sync', rebaseUpdate: 'sync', restoreMerged: 'git-branch', draft: 'git-pull-request-draft', base: 'git-branch', close: 'git-pull-request-closed', closeBranch: 'git-pull-request-closed', reopen: 'git-pull-request', restore: 'git-branch' };
+  const ICON: Record<StateAct, string> = { deleteBranch: 'trash', maintainers: 'pencil', ready: 'git-pull-request', update: 'sync', rebaseUpdate: 'sync', restoreMerged: 'git-branch', draft: 'git-pull-request-draft', base: 'git-branch', close: 'git-pull-request-closed', closeBranch: 'git-pull-request-closed', reopen: 'git-pull-request', restore: 'git-branch' };
   const b = (a: StateAct, label: string, busy: string, title: string): preact.JSX.Element | null => (only && !only.includes(a)) || skip?.includes(a) ? null : <button disabled={!!acting} title={title} onClick={() => act(a)}><Octicon name={ICON[a]} /> {acting === a ? busy : label}</button>;
   const t = pageTerm().PR;
   return (
@@ -430,6 +430,7 @@ function StateActs({ rights, draft, acting, act, only, skip }: { rights: PrRight
       {rights.close && b('close', 'Close', 'Closing…', `Close without merging; it can be reopened`)}
       {rights.close && rights.branch && b('closeBranch', 'Close and delete branch', 'Closing…', `Close without merging and delete ${rights.headRefName}, unless another open ${t} builds on it`)}
       {rights.reopen && b('reopen', 'Reopen', 'Reopening…', `Open it again for review`)}
+      {rights.deleteBranch && b('deleteBranch', 'Delete branch', 'Deleting…', `Delete ${rights.headRefName}: Restore branch makes it again`)}
       {rights.restoreMerged && b('restoreMerged', 'Restore branch', 'Restoring…', `Its branch ${rights.headRefName} was deleted after merging: make it again at the ${t}'s last commit`)}
       {rights.restore && b('restore', 'Restore branch and reopen', 'Reopening…', `Its branch ${rights.headRefName} is gone: make it again at the PR's last commit, then reopen`)}
     </>
@@ -607,7 +608,7 @@ function StateMenu({ askQa, merge, rights, dependabot, revoke, run, threadsIssue
         <div class="account-menu" role="menu" ref={pop} onClick={(e) => (e.target as Element).closest('button') && setOpen(false)} onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
           {merge && <button title={`Merge it: its merge panel opens in the bar${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').merge)}`} onClick={() => dispatchEvent(new Event('lgtm:merge'))}><Octicon name="git-merge" /> Merge…</button>}
           {askQa && <button title={`Post a QA request for this ${pageTerm().PR} on Slack (you see it first)${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').askQa)}`} onClick={() => dispatchEvent(new Event('lgtm:ask-qa'))}><Octicon name="beaker" /> Ask QA…</button>}
-          {rights && <StateActs rights={rights} {...p} skip={['reopen', 'restore']} />}
+          {rights && <StateActs rights={rights} {...p} />}
           {run && <button title={`Start a new merge request pipeline, as GitLab's Run pipeline: only the jobs the CI config runs for merge requests${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').runPipeline)}`} onClick={run}><Octicon name="play" /> Run pipeline</button>}
           {threadsIssue && <button title={`A new issue listing the unresolved threads, which GitLab then resolves (its Create issue to resolve all threads)${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').threadsIssue)}`} onClick={threadsIssue}><Octicon name="issue-opened" /> New issue for unresolved threads…</button>}
           {revoke && <button title={`Take back your approval, as GitLab's Revoke approval${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').revokeApproval)}`} onClick={revoke}><Octicon name="x" /> Revoke approval</button>}
@@ -1185,6 +1186,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       reopen: [`Reopen this ${t}?`, 'Reopen'],
       restore: [`Make ${rights.headRefName} again at this ${t}'s last commit, and reopen it?`, 'Restore and reopen'],
       update: ['', rights.rebase ? 'Rebase' : 'Update branch'], // as on GitHub, no question: it only adds the base's commits
+      deleteBranch: [`Delete ${rights.headRefName}? Restore branch makes it again.`, 'Delete branch'],
       maintainers: ['', rights.maintainerEdits?.on ? 'Stop edits by maintainers' : 'Allow edits by maintainers'],
       rebaseUpdate: [`Rebase ${rights.headRefName} onto its base? Its commits are rewritten, so anyone with it checked out needs to reset.`, 'Update with rebase'],
       restoreMerged: [`Make ${rights.headRefName} again at this ${t}'s last commit?`, 'Restore branch'],
@@ -1196,7 +1198,8 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
     if (!said) return;
     setActing(a);
     try {
-      if (a === 'maintainers') await setMaintainerEdits(repo, n, !rights.maintainerEdits?.on);
+      if (a === 'deleteBranch') await deleteBranch(repo, rights);
+      else if (a === 'maintainers') await setMaintainerEdits(repo, n, !rights.maintainerEdits?.on);
       else if (a === 'draft') await convertToDraft(data.pr.node_id);
       else if (a === 'ready') await markReady(data.pr.node_id).then(() => void ticketsToReview(jiraKeys(data.pr.title, data.pr.head.ref))); // as the Merge panel's does
       else if (a === 'update' || a === 'rebaseUpdate') await updateBranchAndWait(repo, n, { id: data.pr.node_id, headRefOid: data.pr.head.sha }, a === 'rebaseUpdate'); // "Updating…" until the new head is there
@@ -2745,6 +2748,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       newCommits: () => newFrom >= 0 && showCommit(commits[newFrom].sha, commits.at(-1)!.sha),
       revertCommit: () => void revertShown(),
       cherryPick: () => (canPick ? pickShown() : pickMerged()),
+      deleteBranch: () => (rights?.deleteBranch ? void stateAct('deleteBranch') : setNotice({ ok: true, text: 'Only a merged or closed one whose branch is still there, and yours to delete.' })),
       stopEnv: () => ((up) => (up.length === 1 ? void stopEnv(up[0]) : setNotice({ ok: true, text: up.length ? 'More than one is up: pick it from its pill.' : isLab(repo) ? 'No environment of it is up.' : 'GitLab only: GitHub has no Stop environment.' })))(deploys.filter((d) => d.stop)),
       browseCommit: () => (commitView && toSha ? void openExternal(treeWebUrl(headRepo, toSha)) : setNotice({ ok: true, text: 'Show a commit first (its files are browsed as they were then).' })),
       threadsIssue: () => (threadsIssue ? threadsIssue() : setNotice({ ok: true, text: isLab(repo) ? 'No unresolved threads.' : 'GitLab only: GitHub has no issue that resolves threads.' })),
@@ -2931,7 +2935,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
           {prDialog && <NewIssueDialog repo={repo} n={n} keys={jiraKeys(pr.title, pr.head.ref)} {...prDialog} onClose={() => setPrDialog(null)} />}
           {submitPanel()}
           {/* ⋯ last, as an overflow menu sits */}
-          {((p) => (askQa || p || dependabot || revoke || newPipeline || threadsIssue || (rights && (rights.close || rights.updateBranch || rights.restoreMerged))) && <StateMenu rights={rights} draft={!!pr.draft} acting={acting} act={stateAct} askQa={askQa} merge={p} dependabot={dependabot} revoke={revoke} run={newPipeline} threadsIssue={threadsIssue} />)(
+          {((p) => (askQa || p || dependabot || revoke || newPipeline || threadsIssue || (rights && (rights.close || rights.updateBranch || rights.restoreMerged || rights.reopen || rights.restore || rights.deleteBranch))) && <StateMenu rights={rights} draft={!!pr.draft} acting={acting} act={stateAct} askQa={askQa} merge={p} dependabot={dependabot} revoke={revoke} run={newPipeline} threadsIssue={threadsIssue} />)(
             !mine && !!rights?.merge && pr.state === 'open' && !pr.draft && !(pr.user.type === 'Bot' || bots.has(pr.user.login)),
           )}
         </div>

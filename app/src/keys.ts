@@ -37,6 +37,7 @@ export const ACTIONS = [
   ['nextCommit', 'Next commit on its own (from all changes: the first; after the last, all changes again)', '>'],
   ['newCommits', 'The commits pushed since your last review, together', 'C'],
   ['stopEnv', words('Stop the environment the PR is deployed to (GitLab; asks first)'), '`'],
+  ['deleteBranch', words('Delete the branch of a merged or closed PR (asks first)'), '6'],
   ['browseCommit', words('Browse the files at the commit on show, on the site'), '"'],
   ['threadsIssue', words('A new issue for the unresolved threads, which resolves them (GitLab)'), "'"],
   ['revertCommit', words('Revert the commit on show on its own (your PR; asks first)'), 'Z'],
