@@ -84,7 +84,8 @@ const squash = (s: string) => s.replace(/\s+/g, '');
 
 // "Ignore whitespace": inside each run of removed+added lines, lines equal but for whitespace become one unchanged
 // line (an LCS over the whitespace-free text, so a re-indented block inside a new `if` still lines up). Blank lines
-// left over count as whitespace too and show unchanged (an added one with its new number, a removed one its old).
+// added or removed on their own count as whitespace too and show unchanged (an added one with its new number, a removed
+// one its old); among added or removed code (a new file) they stay changed.
 // Line numbers are kept, so comments still anchor.
 export function ignoreWhitespace(hunks: Hunk[]): Hunk[] {
   return hunks.map((h) => {
@@ -97,11 +98,14 @@ export function ignoreWhitespace(hunks: Hunk[]): Hunk[] {
       for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
       let i = 0, j = 0;
       const pendD: Line[] = [], pendA: Line[] = [];
-      const emit = () =>
+      // Blank lines count as whitespace only when they're all that changed there: inside new code they stay added.
+      const emit = () => {
+        const blank = [...pendD, ...pendA].every((l) => squash(l.text) === '');
         out.push(
-          ...pendD.splice(0).map((l): Line => (squash(l.text) === '' ? { kind: ' ', text: l.text, old: l.old } : l)),
-          ...pendA.splice(0).map((l): Line => (squash(l.text) === '' ? { kind: ' ', text: l.text, new: l.new } : l)),
+          ...pendD.splice(0).map((l): Line => (blank ? { kind: ' ', text: l.text, old: l.old } : l)),
+          ...pendA.splice(0).map((l): Line => (blank ? { kind: ' ', text: l.text, new: l.new } : l)),
         );
+      };
       while (i < a.length || j < b.length) {
         if (i < a.length && j < b.length && a[i] === b[j]) {
           emit();

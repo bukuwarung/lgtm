@@ -604,6 +604,9 @@ test('ignoreWhitespace: blank lines added or removed on their own count as white
   assert.ok(lines.every((l) => l.kind === ' '), JSON.stringify(lines));
   assert.deepEqual(lines.map((l) => [l.old ?? null, l.new ?? null]), [[1, 1], [null, 2], [2, 3], [3, null], [4, 4]]);
   assert.deepEqual(gaps(ignoreWhitespace([h])).at(-1), gaps([h]).at(-1)); // the file's rest lines up as before
+  // A new file: its blank lines are as new as its code.
+  const [f] = parsePatch(['@@ -0,0 +1,3 @@', '+a', '+', '+b'].join('\n'));
+  assert.deepEqual(ignoreWhitespace([f])[0].lines.map((l) => l.kind), ['+', '+', '+']);
 });
 
 test('modulesOf / moduleView: modules from build files, shown only when they tell something', () => {
