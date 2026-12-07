@@ -7290,6 +7290,7 @@ function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads
         Conversation <span class="badge">· {items.length} comment{items.length === 1 ? '' : 's'}</span>
       </summary>
       <div class="comment" id="pr-description" data-social={pr.node_id}>
+        <div class="c-head">
         <Avatar login={lead.login} src={lead === pr.user ? pr.user.avatar_url : undefined} /> <b class="person-link" title={lead === pr.user ? `@${lead.login}` : `Assigned; opened by @${pr.user.login}`} onClick={toPerson(lead.login, repo)}>{shownName(lead.login, repo)}</b><BotMark login={lead.login} />
         {pr.assignees.filter((a) => a.login !== pr.user.login && a !== lead).map((a, k) => (
           <span key={a.login} class="assigned-to">
@@ -7312,6 +7313,7 @@ function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads
           <Branch name={pr.base.ref} /> <Octicon name="arrow-left" />{' '}
           <Branch name={pr.head.repo && pr.head.repo.full_name !== repo ? `${pr.head.repo.owner.login}:${pr.head.ref}` : pr.head.ref} text={pr.head.ref} />
         </span>
+        </div>
         {editing ? (
           <EditDescription pr={pr} repo={repo} mentions={mentions} start={retryDesc} onDone={() => (setEditing(false), setRetryDesc(null))}
             onFail={(f, why) => (setRetryDesc(f), setEditing(true), dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Couldn't save it: ${why}`, ms: 5000 } })))} />
@@ -7434,7 +7436,7 @@ function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads
           );
         return (
           <div class="comment" key={c.id} id={'cv-' + c.id} data-url={c.url} data-social={c.node}>
-            {head}
+            <div class="c-head">{head}</div>
             {body}
             {earlierOnes}
           </div>

@@ -658,6 +658,11 @@ html.strike-removed .removed pre { text-decoration: line-through; }
 .thread > .t-lines { justify-self: start; }
 .comment { padding: 6px 0 10px; border-top: 1px solid var(--border); }
 .comment:first-child { border-top: none; } /* a line between comments, not above the first */
+/* The conversation's posts as cards, as GitHub draws them: a box each, its header (who, when, its buttons) on a tinted
+   strip; one-line ones (approvals, hidden, folded) a box of one line. Thread replies keep the line between them. */
+.conversation > .comment { margin-top: 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; }
+.conversation > .comment:has(> .c-head) { padding-top: 0; }
+.conversation > .comment > .c-head { margin: 0 -12px 8px; padding: 6px 12px; background: var(--soft); border-bottom: 1px solid var(--border); border-radius: 5px 5px 0 0; }
 .c-avatar { width: 18px; height: 18px; border-radius: 50%; vertical-align: -4px; }
 .comment .md > :last-child { margin-bottom: 0; }
 time { color: var(--muted); font-size: calc(12px * var(--ts)); }
