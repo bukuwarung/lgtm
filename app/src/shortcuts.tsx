@@ -9,7 +9,7 @@ import { AGENTS, useAgents, type AgentId } from './agents.ts';
 import { fileIcon, folderIcon, iconOf } from './fileicons.ts';
 import { Fragment, type ComponentChildren } from 'preact';
 import { jiraKeys, withKey, withoutKey } from './jira.ts';
-import { type Artifact, getArtifacts, artifactUrl, getCommitChecks, site, prProjects, addToProject, removeFromProject, setProjectField, type ProjectInfo, linkedIssues, parseLinkRef, forgetLinked, closesIn, withoutCloses, updatePR, type LinkedIssue, repoLabels, setLabel, type Label, getPrMeta, getAssignable, getMilestones, setAssignees, setMilestone, setSubscribed, setLocked, addTodo, doneTodo, type PrMeta, type Milestone, type PushPoint, agentSays, awaitsMe, checkReport, earlierVerdicts, repeatedFindings, jobLog, playJob, rerunFailedJobs, rerunJob, runOf, rerunRun, cancelRun, waitingRuns, approveRun, reviewDeployment, isLab, type WaitingRun, threadTiers, type Check, type ConversationItem, type Draft, type PR, type PRFile, type Thread } from './github.ts';
+import { type Artifact, soleOwner, getArtifacts, artifactUrl, getCommitChecks, site, prProjects, addToProject, removeFromProject, setProjectField, type ProjectInfo, linkedIssues, parseLinkRef, forgetLinked, closesIn, withoutCloses, updatePR, type LinkedIssue, repoLabels, setLabel, type Label, getPrMeta, getAssignable, getMilestones, setAssignees, setMilestone, setSubscribed, setLocked, addTodo, doneTodo, type PrMeta, type Milestone, type PushPoint, agentSays, awaitsMe, checkReport, earlierVerdicts, repeatedFindings, jobLog, playJob, rerunFailedJobs, rerunJob, runOf, rerunRun, cancelRun, waitingRuns, approveRun, reviewDeployment, isLab, type WaitingRun, threadTiers, type Check, type ConversationItem, type Draft, type PR, type PRFile, type Thread } from './github.ts';
 
 // noDiff: renamed/copied/mode-changed with no content change, or an empty file added or deleted: nothing to review.
 export type File = PRFile & { generated: boolean; noDiff: boolean; untested?: boolean; lfs?: boolean }; // lfs: .gitattributes puts it in Git LFS
@@ -565,17 +565,21 @@ function AddMe({ add, teams = [] }: { add: () => Promise<unknown>; teams?: strin
 // Ask a reviewer who's reviewed to look again (after you've pushed fixes): a re-request on GitHub, and on Slack your
 // "look again" message in your thread with them. ✓ once asked.
 // A reviewer waited on who's away: ask the next free person instead (they're taken off the PR).
-function Replace({ login, replace }: { login: string; replace: (login: string) => Promise<{ login: string; said: string }> }) {
-  const [state, setState] = useState('');
+function Replace({ login, repo, n, replace }: { login: string; repo: string; n: number; replace: (login: string) => Promise<{ login: string; said: string }> }) {
+  const [state, setState] = useState<'' | 'asking' | 'failed'>('');
   const [said, setSaid] = useState('');
+  const [sole, setSole] = useState<boolean | null>(null); // the only code owner of some file: no one else can stand in
+  useEffect(() => void soleOwner(repo, n, login).then(setSole, () => setSole(false)), [repo, n, login]);
+  if (sole !== false) return null;
   return (
     <button
-      class="link ix-pad ix-replace"
-      disabled={!!state && state !== 'failed'}
-      title={said || `@${login} is away: take them off and ask the next free reviewer (on Slack too, when it's set up)`}
-      onClick={() => (setState('asking'), replace(login).then((r) => (setState(`asked @${r.login}`), setSaid(r.said)), (e) => (setState('failed'), reportError(e.message))))}
+      class={`ix-icon-btn${state === 'asking' ? ' busy' : said ? ' done' : state === 'failed' ? ' failed' : ''}`}
+      disabled={state === 'asking' || !!said}
+      title={said || (state === 'failed' ? "Couldn't ask someone else: click to try again" : `@${login} is away: take them off and ask the next free reviewer instead (on Slack too, when it's set up)`)}
+      aria-label={`Ask someone else instead of @${login}`}
+      onClick={() => (setState('asking'), replace(login).then((r) => (setState(''), setSaid(r.said)), (e) => (setState('failed'), reportError(e.message))))}
     >
-      {state === 'asking' ? 'Asking…' : state && state !== 'failed' ? state : 'Ask someone else instead'}
+      <Icon name={state === 'asking' ? 'sync' : 'person-add'} />
     </button>
   );
 }
@@ -1192,7 +1196,7 @@ export function ShortcutIndex({ filter, commits = [], atCommit, fromCommit, read
                 <Tg i="assigned" t="assigned" /> <Icon name="x" />
               </button>
             )}
-            {replace && r.tone === 'WAITING' && isAway(presence[who]) && <Replace login={who} replace={replace} />}
+            {replace && r.tone === 'WAITING' && isAway(presence[who]) && <Replace login={who} repo={repo} n={pr.number} replace={replace} />}
             {reRequest && r.id && r.tone !== 'WAITING' && !who.endsWith('[bot]') && <ReRequest login={who} again={reRequest} />}
             {withdraw && r.tone === 'WAITING' && !who.startsWith('team ') && (
               <button class="ix-icon-btn ix-withdraw" title={`Take back the review request for @${who}`} aria-label={`Take back the review request for @${who}`} onClick={() => void withdraw(who)}>

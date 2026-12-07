@@ -778,21 +778,30 @@ const repoCodeOwners = (repo: string) =>
     }
     return '';
   });
-// When `away` was asked to review as a code owner (GitHub needs an owner's approval then): the people who own the
-// PR's changed files, teams by their members. Else (or on a GitLab) null.
 // ponytail: the first 100 files only.
-export async function ownersToAsk(repo: string, n: number, away: string): Promise<string[] | null> {
+// The changed files a reviewer was asked to review as a code owner (named in CODEOWNERS), each with the other people who
+// own it: teams opened up, not bots, not the author (who can't approve their own). null when not asked as a code owner.
+// GitHub only.
+export async function ownersToAsk(repo: string, n: number, away: string): Promise<string[][] | null> {
   if (isLab(repo)) return null;
   const [owner, name] = repo.split('/');
   const p = (await graphql(
-    `query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){reviewRequests(first:20){nodes{asCodeOwner requestedReviewer{... on User{login}}}} files(first:100){nodes{path}}}}}`,
+    `query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){author{login} reviewRequests(first:20){nodes{asCodeOwner requestedReviewer{... on User{login}}}} files(first:100){nodes{path}}}}}`,
     { owner, name, n },
   )).repository.pullRequest;
   if (!p.reviewRequests.nodes.some((r: any) => r.asCodeOwner && r.requestedReviewer?.login === away)) return null;
   const text = await repoCodeOwners(repo);
-  const named = new Set<string>(p.files.nodes.flatMap((f: any) => codeOwners(text, f.path)));
-  const people = await Promise.all([...named].filter((o) => o.startsWith('@')).map((o) => (o.includes('/') ? getTeamMembers(o.slice(1)).catch(() => []) : [o.slice(1)])));
-  return [...new Set(people.flat())];
+  const lists: string[][] = p.files.nodes.map((f: any) => codeOwners(text, f.path).filter((o) => o.startsWith('@')));
+  const people = new Map(await Promise.all([...new Set(lists.flat())].map(async (o) => [o, o.includes('/') ? await getTeamMembers(o.slice(1)).catch(() => []) : [o.slice(1)]] as const)));
+  const me = away.toLowerCase(), author = p.author?.login?.toLowerCase();
+  return lists
+    .map((l) => [...new Set(l.flatMap((o) => people.get(o) ?? []))])
+    .filter((ps) => ps.some((x) => x.toLowerCase() === me))
+    .map((ps) => ps.filter((x) => x.toLowerCase() !== me && x.toLowerCase() !== author && !x.endsWith('[bot]')));
+}
+// The only code owner of some changed file: GitHub needs their approval, so no one else can stand in.
+export async function soleOwner(repo: string, n: number, login: string): Promise<boolean> {
+  return !!(await ownersToAsk(repo, n, login))?.some((o) => !o.length);
 }
 
 // How CODEOWNERS can name me: @me, and each team I'm in as @org/team; lowercase. My teams are kept a day.

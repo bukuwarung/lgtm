@@ -1780,3 +1780,26 @@ test("GitHub's alerts and math in Markdown", () => {
   for (const prose of ['It costs $5 and $10', 'Use $HOME and $PATH ', '`$x$` in code', 'a $ b'])
     assert.doesNotMatch(md.render(prose), /math-tex/, prose);
 });
+
+test("ownersToAsk: per file the away code owner owns, the others who could approve it (teams opened up, not the author); none means they're the sole owner", async () => {
+  const { ownersToAsk, soleOwner } = await import('../src/github.ts');
+  const d: Record<string, string> = {};
+  const ls: any = { getItem: (k: string) => d[k] ?? null, setItem: (k: string, v: string) => void (d[k] = v), removeItem: (k: string) => void delete d[k] };
+  (globalThis as any).localStorage = new Proxy(ls, { ownKeys: () => Object.keys(d), getOwnPropertyDescriptor: (_t, k) => ({ enumerable: true, configurable: true, value: d[k as string] }) });
+  const was = globalThis.fetch;
+  const json = (data: unknown) => new Response(JSON.stringify({ data }), { headers: { 'Content-Type': 'application/json' } });
+  globalThis.fetch = (async (u: string, init?: RequestInit) => {
+    if (String(u).includes('/contents/')) return String(u).includes('.github/CODEOWNERS') ? new Response('* @acme/app\n/pay/ @naupal\n/docs/ @naupal @acme/app\n') : new Response('', { status: 404 });
+    const q = JSON.parse(String(init!.body)).query as string;
+    if (q.includes('team(slug')) return json({ organization: { team: { members: { nodes: [{ login: 'isfa' }, { login: 'budi' }, { login: 'ana' }] } } } });
+    return json({ repository: { pullRequest: { author: { login: 'ana' }, reviewRequests: { nodes: [{ asCodeOwner: true, requestedReviewer: { login: 'naupal' } }] }, files: { nodes: [{ path: 'src/a.ts' }, { path: 'pay/x.kt' }, { path: 'docs/r.md' }] } } } });
+  }) as typeof fetch;
+  try {
+    assert.deepEqual(await ownersToAsk('acme/sole-test', 1, 'naupal'), [[], ['budi', 'isfa']]);
+    assert.equal(await soleOwner('acme/sole-test', 1, 'naupal'), true);
+    assert.equal(await soleOwner('acme/sole-test', 1, 'isfa'), false); // not asked as a code owner
+  } finally {
+    globalThis.fetch = was;
+    delete (globalThis as any).localStorage;
+  }
+});

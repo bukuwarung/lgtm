@@ -816,7 +816,9 @@ function pruneVisits() {
 // files will do (GitHub needs an owner's approval), in the suggestions' order. With Slack set up, they get your "ask"
 // message there too, as asking from the Reviewers list does. Who was asked, and a sentence saying how.
 export async function swapReviewer(repo: string, n: number, away: string, skip: string[], pr: { title: string; url: string; author: string }) {
-  const [owners, suggested] = await Promise.all([ownersToAsk(repo, n, away), suggestReviewers(repo, new Set([away, ...skip]), localStorage.getItem(own('team')) ?? '')]); // the team watched (Settings)
+  const [files, suggested] = await Promise.all([ownersToAsk(repo, n, away), suggestReviewers(repo, new Set([away, ...skip]), localStorage.getItem(own('team')) ?? '')]); // the team watched (Settings)
+  if (files?.some((o) => !o.length)) throw new Error(`@${away} is the only code owner of some of these files: GitHub needs their approval, so no one else can stand in.`);
+  const owners = files && [...new Set(files.flat())];
   let picks: { login: string; busy?: string }[] = suggested.slice(0, 8);
   if (owners) {
     const out = new Set([away, ...skip].map((l) => l.toLowerCase()));
