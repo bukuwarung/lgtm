@@ -1661,6 +1661,8 @@ test('interdiff: only the changes a push added, on the head\'s lines', () => {
   assert.equal(interdiff(undefined, '@@ -0,0 +1,1 @@\n+x'), '@@ -0,0 +1,1 @@\n+x'); // a new file
   // A new file edited: just the edit, not the whole file.
   assert.equal(interdiff('@@ -0,0 +1,5 @@\n+a\n+b\n+c\n+d\n+e', '@@ -0,0 +1,5 @@\n+a\n+b\n+C\n+d\n+e', 1), '@@ -2,3 +2,3 @@\n b\n-c\n+C\n d');
+  // A new file rewritten: its blank lines and braces aren't kept as context between the changes.
+  assert.equal(interdiff('@@ -0,0 +1,4 @@\n+x\n+\n+y\n+}', '@@ -0,0 +1,4 @@\n+p\n+\n+q\n+}'), '@@ -1,4 +1,4 @@\n-x\n-\n-y\n+p\n+\n+q\n }');
 });
 
 test('notesOf: what a blocked PR still owes its branch rules', async () => {

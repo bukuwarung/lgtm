@@ -581,5 +581,22 @@ export function lineDiff(a: string[], b: string[]): Line[] | null {
     else if (i < n && (j === m || L[i + 1][j] >= L[i][j + 1])) out.push({ kind: '-', text: a[i++], old: i });
     else out.push({ kind: '+', text: b[j++], new: j });
   }
+  // Kept lines that say nothing (blank, a lone brace) between changes are a rewrite's coincidences, not context: a file
+  // rewritten since would otherwise show its blank lines as unchanged. They join the changes, removals before additions.
+  const said = (l: Line) => l.kind !== ' ' || /\w/.test(l.text);
+  for (let i = 0; i < out.length; ) {
+    if (out[i].kind === ' ') { i++; continue; }
+    let j = i;
+    for (;;) {
+      while (j < out.length && out[j].kind !== ' ') j++;
+      let k = j;
+      while (k < out.length && !said(out[k])) k++;
+      if (k === j || k === out.length || out[k].kind === ' ') break;
+      j = k;
+    }
+    const block = out.slice(i, j).flatMap((l) => (l.kind === ' ' ? [{ kind: '-', text: l.text, old: l.old }, { kind: '+', text: l.text, new: l.new }] as Line[] : [l]));
+    out.splice(i, j - i, ...block.filter((l) => l.kind === '-'), ...block.filter((l) => l.kind === '+'));
+    i += block.length;
+  }
   return out;
 }

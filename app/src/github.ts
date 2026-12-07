@@ -1254,6 +1254,10 @@ export const getHead = async (repo: string, n: number): Promise<string> => {
 // My PR's title and description, rewritten.
 export const updatePR = (repo: string, n: number, f: { title: string; body: string }) =>
   isLab(repo) ? lab.updateLab(repo, n, f) : json(`/repos/${repo}/pulls/${n}`, { method: 'PATCH', body: JSON.stringify(f) });
+// A fork's PR: may people who can merge push to its branch (GitHub's Allow edits by maintainers, GitLab's Allow commits
+// from members who can merge).
+export const setMaintainerEdits = (repo: string, n: number, on: boolean) =>
+  isLab(repo) ? lab.setLabCollaboration(repo, n, on) : json(`/repos/${repo}/pulls/${n}`, { method: 'PATCH', body: JSON.stringify({ maintainer_can_modify: on }) });
 // Closed without merging.
 export const closePR = (repo: string, n: number) => (isLab(repo) ? lab.closeLab(repo, n) : json(`/repos/${repo}/pulls/${n}`, { method: 'PATCH', body: JSON.stringify({ state: 'closed' }) }));
 export const getPR = (repo: string, n: number): Promise<PR> => isLab(repo) ? lab.getLabPR(repo, n) : json(`/repos/${repo}/pulls/${n}`, undefined, FULL);
@@ -2480,14 +2484,15 @@ export async function unnamedGroup(repo: string, n: number, pr: Pick<PR, 'reques
 // label: may add and remove its labels (triage and up; GitLab's update right).
 // merge: may merge it (write and up; GitLab's own say).
 // push: may commit to its branch (suggestions); restoreMerged: its branch is gone after merging and may be made again.
-export type PrRights = { runPipeline?: boolean; merge: boolean; push?: boolean; restoreMerged?: boolean; close: boolean; reopen: boolean; restore: boolean; updateBranch: boolean; rebase: boolean; label: boolean; update: boolean; branch: boolean; headRef: { id: string } | null; headRefName: string; headSha: string };
+// maintainerEdits: a PR from a fork, whether people who can merge may push to its branch, and whether you may change that.
+export type PrRights = { maintainerEdits?: { on: boolean; can: boolean }; runPipeline?: boolean; merge: boolean; push?: boolean; restoreMerged?: boolean; close: boolean; reopen: boolean; restore: boolean; updateBranch: boolean; rebase: boolean; label: boolean; update: boolean; branch: boolean; headRef: { id: string } | null; headRefName: string; headSha: string };
 export async function prRights(repo: string, n: number): Promise<PrRights> {
   if (isLab(repo)) return lab.labPrRights(repo, n);
   const [o, r] = repo.split('/');
-  const d = (await graphql(`query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){viewerPermission pullRequest(number:$n){merged viewerCanClose viewerCanReopen viewerCanUpdate viewerCanUpdateBranch isCrossRepository headRefName headRefOid headRef{id}}}}`, { o, r, n })).repository;
+  const d = (await graphql(`query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){viewerPermission pullRequest(number:$n){merged viewerCanClose viewerCanReopen viewerCanUpdate viewerCanUpdateBranch isCrossRepository maintainerCanModify viewerDidAuthor headRefName headRefOid headRef{id}}}}`, { o, r, n })).repository;
   const p = d?.pullRequest;
   const push = ['WRITE', 'MAINTAIN', 'ADMIN'].includes(d?.viewerPermission);
-  return { merge: push, push: push && !p?.isCrossRepository, restoreMerged: !!p?.merged && !p.headRef && !p.isCrossRepository && push, close: !!p?.viewerCanClose, reopen: !!p?.viewerCanReopen && !!p.headRef, restore: !!p?.viewerCanReopen && !p.headRef && !p.isCrossRepository && push, updateBranch: !!p?.viewerCanUpdateBranch, rebase: false, label: ['TRIAGE', 'WRITE', 'MAINTAIN', 'ADMIN'].includes(d?.viewerPermission), update: !!p?.viewerCanUpdate, branch: !!p?.viewerCanUpdate && !p.isCrossRepository && !KEEP.test(p.headRefName), headRef: p?.headRef ?? null, headRefName: p?.headRefName ?? '', headSha: p?.headRefOid ?? '' };
+  return { maintainerEdits: p?.isCrossRepository ? { on: !!p.maintainerCanModify, can: !!p.viewerDidAuthor && !!p.viewerCanUpdate } : undefined, merge: push, push: push && !p?.isCrossRepository, restoreMerged: !!p?.merged && !p.headRef && !p.isCrossRepository && push, close: !!p?.viewerCanClose, reopen: !!p?.viewerCanReopen && !!p.headRef, restore: !!p?.viewerCanReopen && !p.headRef && !p.isCrossRepository && push, updateBranch: !!p?.viewerCanUpdateBranch, rebase: false, label: ['TRIAGE', 'WRITE', 'MAINTAIN', 'ADMIN'].includes(d?.viewerPermission), update: !!p?.viewerCanUpdate, branch: !!p?.viewerCanUpdate && !p.isCrossRepository && !KEEP.test(p.headRefName), headRef: p?.headRef ?? null, headRefName: p?.headRefName ?? '', headSha: p?.headRefOid ?? '' };
 }
 // Revoke approval (GitLab's; a GitHub approval can only be dismissed).
 export const revokeApproval = (repo: string, n: number) => lab.unapproveLab(repo, n);

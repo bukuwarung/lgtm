@@ -16,7 +16,7 @@ import {
   getChecks, onlyOptionalFail, readNotifications, doneNotifications, baseChecks, onBaseOf, getStatus, requiredChecks, neverRan, getCompare, requestReview, unrequestReview, ownersToAsk, siteBusy, signRelativeImages, signRepoImages, suggestReviewers, whoWrote, type ReviewerPick, unnamedGroup, getBlobInfo, getConversation, slackRecipients, getEmojis, getFiles, getMyLastReview, getPR, getRaw, listDir, getDownloadUrl, getStack, getThreads, getViewed, getViewer,
   isStalePush, awaitsMe, commitSuggestions, getBuildRoots, getHead, getActivity, editPosted, deletePosted, commentOnCommit, editCommitComment, deleteCommitComment, getPushPoints, prCommits, revertCommit, deleteFileOnBranch, revokeApproval, runPipeline, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, renderGfm, reply, resolveThread, setViewed, submitReview, suggestionOf, type Suggestion,
   discardReview, deleteReviewComment, editReviewComment, getPendingReview, type PendingReview, type Check, type PRFile, type StackLayer, type ConversationItem, type OnCommit, type Draft, type PR, type ReviewEvent, type Thread,
-  ticketPRs, linkedIssues, prDeployments, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, reopenPR, convertToDraft, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
+  ticketPRs, linkedIssues, prDeployments, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, reopenPR, convertToDraft, setMaintainerEdits, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
 import { highlightBlocks, highlightCode, highlightHunks, languageFor, majorityLanguage, splitLines } from './highlight.ts';
 import { loadLanguages } from './languages.ts';
 import { isMarkdown, md, onDocClick, renderChunks, tidyDoc, toggleTask } from './markdown.ts';
@@ -412,10 +412,10 @@ function ModulesPill({ modules }: { modules?: Map<string, string> }) {
 
 // A pill that says what it counts: a click opens the list behind it (what each item is, in a line on top), each one a
 // link or a jump; a click elsewhere, or Esc, closes it.
-type StateAct = 'close' | 'closeBranch' | 'draft' | 'reopen' | 'restore' | 'update' | 'rebaseUpdate' | 'ready' | 'base' | 'restoreMerged';
+type StateAct = 'maintainers' | 'close' | 'closeBranch' | 'draft' | 'reopen' | 'restore' | 'update' | 'rebaseUpdate' | 'ready' | 'base' | 'restoreMerged';
 // only: just these (the idle banner: close it or park it); skip: ones shown elsewhere (the ⋯ menu: not Reopen, in the tag's menu).
 function StateActs({ rights, draft, acting, act, only, skip }: { rights: PrRights; draft: boolean; acting: StateAct | null; act: (a: StateAct) => void; only?: StateAct[]; skip?: StateAct[] }) {
-  const ICON: Record<StateAct, string> = { ready: 'git-pull-request', update: 'sync', rebaseUpdate: 'sync', restoreMerged: 'git-branch', draft: 'git-pull-request-draft', base: 'git-branch', close: 'git-pull-request-closed', closeBranch: 'git-pull-request-closed', reopen: 'git-pull-request', restore: 'git-branch' };
+  const ICON: Record<StateAct, string> = { maintainers: 'pencil', ready: 'git-pull-request', update: 'sync', rebaseUpdate: 'sync', restoreMerged: 'git-branch', draft: 'git-pull-request-draft', base: 'git-branch', close: 'git-pull-request-closed', closeBranch: 'git-pull-request-closed', reopen: 'git-pull-request', restore: 'git-branch' };
   const b = (a: StateAct, label: string, busy: string, title: string): preact.JSX.Element | null => (only && !only.includes(a)) || skip?.includes(a) ? null : <button disabled={!!acting} title={title} onClick={() => act(a)}><Octicon name={ICON[a]} /> {acting === a ? busy : label}</button>;
   const t = pageTerm().PR;
   return (
@@ -425,6 +425,8 @@ function StateActs({ rights, draft, acting, act, only, skip }: { rights: PrRight
       {rights.updateBranch && !rights.rebase && b('rebaseUpdate', 'Update with rebase', 'Rebasing…', 'Replay its commits on its base branch, which has moved on (rewrites them)')}
       {rights.close && !draft && rights.update && b('draft', 'Convert to draft', 'Converting…', `Keep it open, but not asking for review until it's marked ready`)}
       {rights.close && rights.update && b('base', 'Change base…', 'Changing…', `Point it at another branch: its diff becomes what's not on that one`)}
+      {rights.maintainerEdits?.can && (rights.maintainerEdits.on ? b('maintainers', 'Stop edits by maintainers', 'Saving…', `Only you push to its branch on your fork`) : b('maintainers', 'Allow edits by maintainers', 'Saving…', `Let people who can merge it push to its branch on your fork (suggestions, Update branch)`))}
+      {rights.maintainerEdits && !rights.maintainerEdits.can && !rights.maintainerEdits.on && !only && <button disabled title={`Its author turned off edits by maintainers: suggestions can't be committed and its branch can't be updated from here`}><Octicon name="pencil" /> Its fork's branch is closed to maintainers</button>}
       {rights.close && b('close', 'Close', 'Closing…', `Close without merging; it can be reopened`)}
       {rights.close && rights.branch && b('closeBranch', 'Close and delete branch', 'Closing…', `Close without merging and delete ${rights.headRefName}, unless another open ${t} builds on it`)}
       {rights.reopen && b('reopen', 'Reopen', 'Reopening…', `Open it again for review`)}
@@ -1161,17 +1163,19 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       reopen: [`Reopen this ${t}?`, 'Reopen'],
       restore: [`Make ${rights.headRefName} again at this ${t}'s last commit, and reopen it?`, 'Restore and reopen'],
       update: ['', rights.rebase ? 'Rebase' : 'Update branch'], // as on GitHub, no question: it only adds the base's commits
+      maintainers: ['', rights.maintainerEdits?.on ? 'Stop edits by maintainers' : 'Allow edits by maintainers'],
       rebaseUpdate: [`Rebase ${rights.headRefName} onto its base? Its commits are rewritten, so anyone with it checked out needs to reset.`, 'Update with rebase'],
       restoreMerged: [`Make ${rights.headRefName} again at this ${t}'s last commit?`, 'Restore branch'],
       ready: ['', 'Ready for review'],
       base: ['', ''],
     }[a];
     // Closing asks why (optional): a comment on the PR, and the review thread hears it.
-    const said = a === 'close' || a === 'closeBranch' ? await askText(q, yes, WHY_CLOSE, undefined, true) : a === 'update' || a === 'ready' || (await ask(q, yes, a === 'rebaseUpdate')) ? { text: '' } : null;
+    const said = a === 'close' || a === 'closeBranch' ? await askText(q, yes, WHY_CLOSE, undefined, true) : a === 'update' || a === 'ready' || a === 'maintainers' || (await ask(q, yes, a === 'rebaseUpdate')) ? { text: '' } : null;
     if (!said) return;
     setActing(a);
     try {
-      if (a === 'draft') await convertToDraft(data.pr.node_id);
+      if (a === 'maintainers') await setMaintainerEdits(repo, n, !rights.maintainerEdits?.on);
+      else if (a === 'draft') await convertToDraft(data.pr.node_id);
       else if (a === 'ready') await markReady(data.pr.node_id).then(() => void ticketsToReview(jiraKeys(data.pr.title, data.pr.head.ref))); // as the Merge panel's does
       else if (a === 'update' || a === 'rebaseUpdate') await updateBranchAndWait(repo, n, { id: data.pr.node_id, headRefOid: data.pr.head.sha }, a === 'rebaseUpdate'); // "Updating…" until the new head is there
       else if (a === 'restoreMerged') await restoreBranch(repo, rights);
@@ -2698,6 +2702,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       rebaseUpdate: () => (rights?.updateBranch && !rights.rebase ? void stateAct('rebaseUpdate') : setNotice({ ok: true, text: "It's up to date with its base, or you can't update it." })),
       subscribe: () => details('subscribe'),
       lock: () => details('lock'),
+      maintainerEdits: () => (rights?.maintainerEdits?.can ? void stateAct('maintainers') : setNotice({ ok: true, text: rights?.maintainerEdits ? 'Only its author can change that.' : 'Only a PR from a fork has that.' })),
       todo: () => details('todo'),
       prevCommit: () => stepCommit(-1),
       nextCommit: () => stepCommit(1),
