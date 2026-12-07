@@ -313,7 +313,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .pr-group { margin-bottom: 4px; }
 .pr-group > summary { padding: 4px; font-weight: 600; font-size: calc(12px * var(--ts)); cursor: pointer; }
 .gdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin: 0 2px; }
-.pr-tabs { position: sticky; top: -8px; z-index: 3; display: flex; margin: -8px -8px 8px; padding: 8px 8px 0; background: var(--bg); border-bottom: 1px solid var(--border); } /* pinned atop the list as it scrolls (-8px: over the list's own padding) */
+.pr-tabs { position: sticky; top: -8px; z-index: 3; display: flex; align-items: flex-end; box-sizing: border-box; height: var(--bar); margin: -8px -8px 8px; padding: 8px 8px 0; background: var(--bg); border-bottom: 1px solid var(--border); } /* as tall as the PR's header beside it: their lines level */ /* pinned atop the list as it scrolls (-8px: over the list's own padding) */
 .pr-tabs button { flex: 1 1 auto; min-width: 0; gap: 4px; display: flex; justify-content: center; align-items: center; white-space: nowrap; /* a narrow sidebar or large text: "Review…" with its count whole, not a word broken over two lines, nor Browse pushed out; the name in full on hover */ padding: 6px 4px; border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; font-weight: 600; font-size: calc(12px * var(--ts)); color: var(--muted); cursor: pointer; }
 .pr-tabs .tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pr-tabs .count { flex-shrink: 0; margin: 0; } /* each tab as wide as its words (equal thirds cut "Reviewing" while Browse had room), its count close by */
@@ -869,8 +869,8 @@ html.ix-right .bar > .bar-index svg { transform: scaleX(-1); }
 .bar h1 a:hover { color: var(--accent); }
 .bar h1 .pr-num { color: var(--muted); font-weight: 400; }
 /* The PR's pills stay in view under the bar (their height is --pills, review.tsx). */
-.pr-status { position: sticky; top: calc(var(--nav) + var(--bar)); z-index: 3; margin: 0 -16px 10px; padding: 6px 16px; background: var(--bg); } /* the page's width, as the bar above */
-.pr-status.stuck { box-shadow: 0 1px 0 var(--border); } /* pinned: a line under it (a shadow: no height change for what sticks below) */
+.pr-status { position: sticky; top: calc(var(--nav) + var(--bar)); z-index: 3; margin: 0 0 10px; padding: 6px 0; background: var(--bg); }
+.pr-status.stuck { box-shadow: 0 1px 0 var(--border); } /* pinned: a line under it, as wide as the cards below (a shadow: no height change for what sticks below) */
 .pr-state { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 10px 14px; border-radius: 6px; border: 1px solid; }
 .pr-state .octicon { flex: none; }
 .pr-state.merged { --c: var(--c-merged); color: var(--c); border-color: color-mix(in srgb, var(--c) 45%, transparent); background: color-mix(in srgb, var(--c) 10%, var(--bg)); }
@@ -1346,7 +1346,7 @@ html.own-scrollbar::-webkit-scrollbar { display: none; }
 .sk-pill { height: 18px; border-radius: 999px; }
 /* The PR list loading: tabs, a group's header, then cards shaped like its PRs. */
 .list-skel { display: grid; gap: 8px; }
-.list-skel-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 8px 6px 12px; border-bottom: 1px solid var(--border); }
+.list-skel-tabs { display: grid; grid-template-columns: repeat(3, 1fr); align-content: end; gap: 10px; box-sizing: border-box; height: calc(var(--bar) - 8px); padding: 0 6px 12px; border-bottom: 1px solid var(--border); } /* its line where the tabs' will be, level with the PR's header */
 .list-skel-tabs .sk { height: 12px; }
 .list-skel-group { width: 45%; height: 11px; margin: 6px 4px 0; }
 .list-skel-item { display: grid; gap: 8px; padding: 10px 8px; border-left: 3px solid var(--soft); border-radius: 4px; }
