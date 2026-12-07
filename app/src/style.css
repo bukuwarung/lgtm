@@ -869,7 +869,8 @@ html.ix-right .bar > .bar-index svg { transform: scaleX(-1); }
 .bar h1 a:hover { color: var(--accent); }
 .bar h1 .pr-num { color: var(--muted); font-weight: 400; }
 /* The PR's pills stay in view under the bar (their height is --pills, review.tsx). */
-.pr-status { position: sticky; top: calc(var(--nav) + var(--bar)); z-index: 3; margin: 0 0 10px; padding: 6px 0; background: var(--bg); }
+.pr-status { position: sticky; top: calc(var(--nav) + var(--bar)); z-index: 3; margin: 0 -16px 10px; padding: 6px 16px; background: var(--bg); } /* the page's width, as the bar above */
+.pr-status.stuck { box-shadow: 0 1px 0 var(--border); } /* pinned: a line under it (a shadow: no height change for what sticks below) */
 .pr-state { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 10px 14px; border-radius: 6px; border: 1px solid; }
 .pr-state .octicon { flex: none; }
 .pr-state.merged { --c: var(--c-merged); color: var(--c); border-color: color-mix(in srgb, var(--c) 45%, transparent); background: color-mix(in srgb, var(--c) 10%, var(--bg)); }

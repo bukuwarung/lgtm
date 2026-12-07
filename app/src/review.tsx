@@ -922,7 +922,11 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
     const ro = new ResizeObserver(set);
     ro.observe(el);
     set();
-    return () => (ro.disconnect(), document.documentElement.style.removeProperty('--pills'));
+    // Pinned (the page scrolled it up to its place): a line under it, so what scrolls beneath reads as beneath.
+    const pin = () => el.classList.toggle('stuck', scrollY > 0 && el.getBoundingClientRect().top <= parseFloat(getComputedStyle(el).top) + 0.5);
+    addEventListener('scroll', pin, { passive: true });
+    pin();
+    return () => (ro.disconnect(), removeEventListener('scroll', pin), document.documentElement.style.removeProperty('--pills'));
   }, [!!data]);
   const [showNoDiff, setShowNoDiff] = useState(false);
   const [showWsOnly, setShowWsOnly] = useState(false);
