@@ -16,7 +16,7 @@ import {
   getChecks, onlyOptionalFail, readNotifications, doneNotifications, baseChecks, onBaseOf, getStatus, requiredChecks, neverRan, getCompare, requestReview, unrequestReview, ownersToAsk, siteBusy, signRelativeImages, signRepoImages, suggestReviewers, whoWrote, type ReviewerPick, unnamedGroup, getBlobInfo, getConversation, slackRecipients, getEmojis, getFiles, getMyLastReview, getPR, getRaw, listDir, getDownloadUrl, getStack, getThreads, getViewed, getViewer,
   isStalePush, awaitsMe, commitSuggestions, getBuildRoots, getHead, getActivity, editPosted, deletePosted, commentOnCommit, editCommitComment, deleteCommitComment, getPushPoints, prCommits, revertCommit, deleteFileOnBranch, revokeApproval, runPipeline, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, renderGfm, reply, resolveThread, setViewed, submitReview, suggestionOf, type Suggestion,
   discardReview, deleteReviewComment, editReviewComment, getPendingReview, type PendingReview, type Check, type PRFile, type StackLayer, type ConversationItem, type OnCommit, type Draft, type PR, type ReviewEvent, type Thread,
-  ticketPRs, linkedIssues, prDeployments, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, reopenPR, convertToDraft, setMaintainerEdits, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
+  ticketPRs, linkedIssues, prDeployments, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, treeWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, reopenPR, convertToDraft, setMaintainerEdits, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
 import { highlightBlocks, highlightCode, highlightHunks, languageFor, majorityLanguage, splitLines } from './highlight.ts';
 import { loadLanguages } from './languages.ts';
 import { isMarkdown, md, onDocClick, renderChunks, tidyDoc, toggleTask } from './markdown.ts';
@@ -460,13 +460,19 @@ const checkoutCmd = (repo: string, n: number) => (isLab(repo) ? `glab mr checkou
 
 // New issue or ticket… (a comment's ⋯, GitHub's "Reference in new issue"): an issue on this repo, or a Jira Task in
 // one of the PR's tickets' projects (or another), with the comment quoted and linked.
-function NewIssueDialog({ repo, keys, text, url, onClose }: { repo: string; keys: string[]; text: string; url: string; onClose: () => void }) {
+// On GitLab, from an unresolved thread (thread) or for all of them (all: lgtm's count, GitLab's may be higher: it takes the
+// conversation's resolvable comments too; title: GitLab's), the issue resolves
+// them as GitLab's Create issue to resolve thread(s) does.
+type IssueFrom = { text: string; url: string; thread?: string; all?: number; title?: string };
+function NewIssueDialog({ repo, n, keys, text, url, thread, all, title: given, onClose }: IssueFrom & { repo: string; n: number; keys: string[]; onClose: () => void }) {
   const box = useRef<HTMLDialogElement>(null);
-  const projects = [...new Set(keys.map((k) => k.split('-')[0]))];
+  const projects = all ? [] : [...new Set(keys.map((k) => k.split('-')[0]))];
+  const [resolve, setResolve] = useState(true);
   const [to, setTo] = useState(projects[0] ? `jira:${projects[0]}` : 'repo');
   const [other, setOther] = useState('');
-  const [title, setTitle] = useState(() => text.replace(/[#>*_`]/g, '').trim().split('\n')[0].slice(0, 100));
-  const [body, setBody] = useState(() => `${text.trim().split('\n').map((l) => `> ${l}`.trimEnd()).join('\n')}\n\nFrom ${url}`);
+  const [title, setTitle] = useState(() => given ?? text.replace(/[#>*_`]/g, '').trim().split('\n')[0].slice(0, 100));
+  const [body, setBody] = useState(() => (all ? '' : `${text.trim().split('\n').map((l) => `> ${l}`.trimEnd()).join('\n')}\n\nFrom ${url}`));
+  const resolving = to === 'repo' && (!!all || (!!thread && resolve));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [made, setMade] = useState<{ url: string; ref: string } | null>(null);
@@ -476,18 +482,18 @@ function NewIssueDialog({ repo, keys, text, url, onClose }: { repo: string; keys
     e.preventDefault();
     if (to.startsWith('jira:') && !/^[A-Z][A-Z0-9]+$/.test(project)) return setErr('A Jira project key, like SHOP');
     setBusy(true), setErr('');
-    (to === 'repo' ? createIssue(repo, title.trim(), body) : createJira(project, title.trim(), body).then((t) => ({ url: t.url, ref: t.key }))).then(setMade, (e2) => setErr(e2.message)).finally(() => setBusy(false));
+    (to === 'repo' ? createIssue(repo, title.trim(), body, resolving ? { n, thread: all ? undefined : thread } : undefined).then((m) => (resolving && dispatchEvent(new Event('lgtm:refresh')), m)) : createJira(project, title.trim(), body).then((t) => ({ url: t.url, ref: t.key }))).then(setMade, (e2) => setErr(e2.message)).finally(() => setBusy(false));
   };
   if (made)
     return (
       <dialog ref={box} class="ask pr-dialog" aria-label="Created" onClose={onClose}>
-        <p>Created <a href={made.url} target="_blank" rel="noopener">{made.ref}</a></p>
+        <p>Created <a href={made.url} target="_blank" rel="noopener">{made.ref}</a>{resolving && (all ? ', and resolved the threads' : ', and resolved the thread')}</p>
         <form method="dialog"><button type="button" onClick={() => void copyText(made.url)}>Copy link</button><button class="primary">Done</button></form>
       </dialog>
     );
   return (
     <dialog ref={box} class="ask pr-dialog" aria-label="New issue or ticket" onClose={onClose}>
-      <p>New issue or ticket from this comment</p>
+      <p>{all ? 'New issue for the unresolved threads: GitLab resolves every one, and the issue links back' : 'New issue or ticket from this comment'}</p>
       <form onSubmit={go}>
         <Select value={to} onChange={(e) => setTo(e.currentTarget.value)} aria-label="Where">
           <option value="repo">Issue on {repoLabel(repo)}</option>
@@ -496,7 +502,8 @@ function NewIssueDialog({ repo, keys, text, url, onClose }: { repo: string; keys
         </Select>
         {to === 'jira:' && <input value={other} placeholder="Project key, like SHOP" onInput={(e) => setOther(e.currentTarget.value)} aria-label="Jira project" />}
         <input autoFocus value={title} onInput={(e) => setTitle(e.currentTarget.value)} aria-label="Title" placeholder="Title" />
-        <textarea value={body} onInput={(e) => setBody(e.currentTarget.value)} aria-label="Description" rows={6} />
+        <textarea value={body} onInput={(e) => setBody(e.currentTarget.value)} aria-label="Description" rows={6} placeholder={all ? 'Left empty, GitLab lists each thread' : undefined} />
+        {thread && !all && to === 'repo' && <label><input type="checkbox" checked={resolve} onChange={(e) => setResolve(e.currentTarget.checked)} /> Resolve the thread</label>}
         {err && <p class="error">{err}</p>}
         <button type="button" onClick={() => box.current?.close()}>Cancel</button>
         <button class="primary" disabled={busy || !title.trim()}>{busy ? 'Creating…' : 'Create'}</button>
@@ -581,7 +588,7 @@ function dependabotCommands(title: string): { label: string; cmd: string; ask?: 
   ];
 }
 
-function StateMenu({ askQa, merge, rights, dependabot, revoke, run, ...p }: { revoke?: () => void; run?: () => void; rights: PrRights | null; draft: boolean; acting: StateAct | null; act: (a: StateAct) => void; askQa?: boolean; merge?: boolean; dependabot?: { title: string; say: (cmd: string, ask?: string, label?: string) => void } }) {
+function StateMenu({ askQa, merge, rights, dependabot, revoke, run, threadsIssue, ...p }: { threadsIssue?: () => void; revoke?: () => void; run?: () => void; rights: PrRights | null; draft: boolean; acting: StateAct | null; act: (a: StateAct) => void; askQa?: boolean; merge?: boolean; dependabot?: { title: string; say: (cmd: string, ask?: string, label?: string) => void } }) {
   const [open, setOpen] = useState(false);
   const pop = useRef<HTMLDivElement>(null);
   useDismiss(open, () => setOpen(false), '.pr-acts');
@@ -602,6 +609,7 @@ function StateMenu({ askQa, merge, rights, dependabot, revoke, run, ...p }: { re
           {askQa && <button title={`Post a QA request for this ${pageTerm().PR} on Slack (you see it first)${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').askQa)}`} onClick={() => dispatchEvent(new Event('lgtm:ask-qa'))}><Octicon name="beaker" /> Ask QA…</button>}
           {rights && <StateActs rights={rights} {...p} skip={['reopen', 'restore']} />}
           {run && <button title={`Start a new merge request pipeline, as GitLab's Run pipeline: only the jobs the CI config runs for merge requests${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').runPipeline)}`} onClick={run}><Octicon name="play" /> Run pipeline</button>}
+          {threadsIssue && <button title={`A new issue listing the unresolved threads, which GitLab then resolves (its Create issue to resolve all threads)${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').threadsIssue)}`} onClick={threadsIssue}><Octicon name="issue-opened" /> New issue for unresolved threads…</button>}
           {revoke && <button title={`Take back your approval, as GitLab's Revoke approval${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').revokeApproval)}`} onClick={revoke}><Octicon name="x" /> Revoke approval</button>}
           {dependabot && (
             <>
@@ -1142,9 +1150,9 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   const [deploys, setDeploys] = useState<Deployment[]>([]);
   useEffect(() => void (data ? prDeployments(repo, data.pr.head.sha).then(setDeploys, () => setDeploys([])) : setDeploys([])), [repo, n, data?.pr.head.sha]);
   // A comment's New issue or ticket… (its dialog).
-  const [prDialog, setPrDialog] = useState<{ text: string; url: string } | null>(null);
+  const [prDialog, setPrDialog] = useState<IssueFrom | null>(null);
   useEffect(() => {
-    const issue = (e: Event) => setPrDialog((e as CustomEvent<{ text: string; url: string }>).detail);
+    const issue = (e: Event) => setPrDialog((e as CustomEvent<IssueFrom>).detail);
     addEventListener('lgtm:new-issue', issue);
     return () => removeEventListener('lgtm:new-issue', issue);
   }, []);
@@ -1816,6 +1824,9 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   if (!data) return <PRSkeleton pr={early} toReview={listed} />;
   const { pr, headRepo } = data;
   // The commit on show, undone on the branch (your PR, or one you may push to), after asking.
+  // GitLab's Create issue to resolve all threads: the unresolved ones, an issue for them (the ⋯ menu).
+  const toIssueN = isLab(repo) && pr.state === 'open' ? allThreads.filter((t) => !t.isResolved).length : 0;
+  const threadsIssue = toIssueN ? () => setPrDialog({ text: '', url: pr.html_url, all: toIssueN, title: `Follow-up from "${pr.title}"` }) : undefined;
   const canRevert = commitView && firstSha === toSha && pr.state === 'open' && !!rights?.update;
   const revertShown = async () => {
     const c = commits[ci(toSha)];
@@ -2695,7 +2706,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       projects: () => (isLab(repo) ? setNotice({ ok: true, text: 'GitLab has no Projects like GitHub\'s.' }) : details('projects')),
       linkIssue: () => details('linkIssue'),
       editPR: () => (data?.pr.user.login === me || rights?.update ? dispatchEvent(new Event('lgtm:edit-pr')) : setNotice({ ok: true, text: "You can't edit this one's title." })),
-      newIssue: () => ((el) => el ? dispatchEvent(new CustomEvent('lgtm:new-issue', { detail: { text: (el.querySelector('.md') as HTMLElement | null)?.innerText.trim() ?? '', url: el.dataset.url ?? el.querySelector<HTMLAnchorElement>('a[href*="#"]')?.href ?? data?.pr.html_url ?? '' } })) : setNotice({ ok: true, text: 'Point at a comment first.' }))(commentUnderMouse()),
+      newIssue: () => ((el) => el ? dispatchEvent(new CustomEvent('lgtm:new-issue', { detail: { thread: isLab(repo) ? allThreads.find((t) => !t.isResolved && 't-' + t.id === el.closest('details.thread')?.id)?.id : undefined, text: (el.querySelector('.md') as HTMLElement | null)?.innerText.trim() ?? '', url: el.dataset.url ?? el.querySelector<HTMLAnchorElement>('a[href*="#"]')?.href ?? data?.pr.html_url ?? '' } })) : setNotice({ ok: true, text: 'Point at a comment first.' }))(commentUnderMouse()),
       copyCheckout: () => void copyText(checkoutCmd(repo, n)).then(() => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: 'Checkout command copied', ms: 2500 } }))),
       openDiff: () => void openExternal(`${prWebUrl(repo, n)}.diff`),
       openPatch: () => void openExternal(`${prWebUrl(repo, n)}.patch`),
@@ -2709,6 +2720,8 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       newCommits: () => newFrom >= 0 && showCommit(commits[newFrom].sha, commits.at(-1)!.sha),
       revertCommit: () => void revertShown(),
       cherryPick: () => (canPick ? pickShown() : pickMerged()),
+      browseCommit: () => (commitView && toSha ? void openExternal(treeWebUrl(headRepo, toSha)) : setNotice({ ok: true, text: 'Show a commit first (its files are browsed as they were then).' })),
+      threadsIssue: () => (threadsIssue ? threadsIssue() : setNotice({ ok: true, text: isLab(repo) ? 'No unresolved threads.' : 'GitLab only: GitHub has no issue that resolves threads.' })),
       ownFiles: () => ownSome && (setOnlyOwned((v) => !v), scrollTo({ top: 0 })),
       merge: () => dispatchEvent(new Event('lgtm:merge')),
       mergeAfter: () => dispatchEvent(new Event('lgtm:merge-after')),
@@ -2889,10 +2902,10 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
             <BranchDialog repo={repo} title={<><b>Cherry-pick</b> {picking.what} into:</>} skip={[picking.from]} busyWord="Picking…" option={`Start a new ${pageTerm().pr} with these changes`} onClose={() => setPicking(null)}
               act={(b, asMR) => cherryPick(repo, picking.sha, b, asMR, picking.title, picking.ref).then((made) => (made ? ((location.hash = `/${repo}/pull/${made}`), `Opened ${numRef(repo, made)} into ${b}.`) : `Picked into ${b}.`))} />
           )}
-          {prDialog && <NewIssueDialog repo={repo} keys={jiraKeys(pr.title, pr.head.ref)} {...prDialog} onClose={() => setPrDialog(null)} />}
+          {prDialog && <NewIssueDialog repo={repo} n={n} keys={jiraKeys(pr.title, pr.head.ref)} {...prDialog} onClose={() => setPrDialog(null)} />}
           {submitPanel()}
           {/* ⋯ last, as an overflow menu sits */}
-          {((p) => (askQa || p || dependabot || revoke || newPipeline || (rights && (rights.close || rights.updateBranch || rights.restoreMerged))) && <StateMenu rights={rights} draft={!!pr.draft} acting={acting} act={stateAct} askQa={askQa} merge={p} dependabot={dependabot} revoke={revoke} run={newPipeline} />)(
+          {((p) => (askQa || p || dependabot || revoke || newPipeline || threadsIssue || (rights && (rights.close || rights.updateBranch || rights.restoreMerged))) && <StateMenu rights={rights} draft={!!pr.draft} acting={acting} act={stateAct} askQa={askQa} merge={p} dependabot={dependabot} revoke={revoke} run={newPipeline} threadsIssue={threadsIssue} />)(
             !mine && !!rights?.merge && pr.state === 'open' && !pr.draft && !(pr.user.type === 'Bot' || bots.has(pr.user.login)),
           )}
         </div>
@@ -3335,6 +3348,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
                   <button disabled={toSha === commits.at(-1)?.sha} onClick={() => stepCommit(1)} title={`Next commit${hint(bindings.nextCommit)}`}>Next ›</button>
                   {canRevert && <button onClick={revertShown} title={`Revert this commit on ${pr.head.ref} (asks first)${hint(bindings.revertCommit)}`}>Revert…</button>}
                   {canPick && <button onClick={pickShown} title={`This commit onto another branch, as GitLab's Cherry-pick${hint(bindings.cherryPick)}`}>Cherry-pick…</button>}
+                  <button onClick={() => void openExternal(treeWebUrl(headRepo, toSha!))} title={`The repository's files at ${toSha!.slice(0, 7)}, on ${site(repo)}${hint(bindings.browseCommit)}`}>Browse files</button>
                   <button onClick={() => showCommit(null)}>Show all changes</button>
                 </>
               ) : since ? (
@@ -6131,7 +6145,7 @@ function ThreadView({ t, ctx }: { t: Thread; ctx: Ctx }) {
           {c.state === 'PENDING' && <span class="badge"> · pending</span>}
           {c.state === 'SENDING' && <span class="badge"> · sending…</span>}
           <AgentsMenu repo={ctx.repo} prUrl={ctx.pr.html_url} prompt={commentPrompt({ author: c.author?.login ?? 'ghost', text: c.bodyText, url: c.url }, ctx.pr, ctx.repo, { path: t.path, line: t.line })} />
-          {c.state !== 'PENDING' && <><ReactPick id={c.id} /><CommentMenu id={c.id} toIssue={() => dispatchEvent(new CustomEvent('lgtm:new-issue', { detail: { text: c.body ?? c.bodyText, url: c.url } }))} onEdit={c.body != null ? () => setEditingC(c.databaseId) : undefined} onDelete={c.id ? () => delC(c.id!) : undefined} /></>}
+          {c.state !== 'PENDING' && <><ReactPick id={c.id} /><CommentMenu id={c.id} toIssue={() => dispatchEvent(new CustomEvent('lgtm:new-issue', { detail: { text: c.body ?? c.bodyText, url: c.url, thread: isLab(ctx.repo) && !t.isResolved ? t.id : undefined } }))} onEdit={c.body != null ? () => setEditingC(c.databaseId) : undefined} onDelete={c.id ? () => delC(c.id!) : undefined} /></>}
           {c.state === 'PENDING' && c.id ? (
             <PendingComment c={c} ctx={ctx} path={t.path} t={t} />
           ) : editingC === c.databaseId && c.id ? (

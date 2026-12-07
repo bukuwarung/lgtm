@@ -1260,8 +1260,12 @@ export async function labLinkedIssues(repo: string, n: number): Promise<{ issues
 
 // A pipeline stopped, and a new issue on the MR's project (github.ts cancelRun, createIssue).
 export const cancelLabPipeline = (repo: string, id: string) => send(split(repo).host, `/projects/${pid(repo)}/pipelines/${id}/cancel`, 'POST').then(() => {});
-export const createLabIssue = async (repo: string, title: string, description: string) => {
-  const i = await send(split(repo).host, `/projects/${pid(repo)}/issues`, 'POST', { title, description });
+export const createLabIssue = async (repo: string, title: string, description: string, resolve?: { n: number; thread?: string }) => {
+  const i = await send(split(repo).host, `/projects/${pid(repo)}/issues`, 'POST', {
+    title,
+    ...(description.trim() || !resolve ? { description } : {}),
+    ...(resolve ? { merge_request_to_resolve_discussions_of: resolve.n, ...(resolve.thread ? { discussion_to_resolve: resolve.thread.slice(resolve.thread.lastIndexOf('/') + 1) } : {}) } : {}),
+  });
   return { url: i.web_url as string, ref: `#${i.iid}` };
 };
 

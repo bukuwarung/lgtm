@@ -128,6 +128,8 @@ export const numRef = (repo: string, n: number) => `${isLab(repo) ? '!' : '#'}${
 export const prWebUrl = (repo: string, n: number) => (isLab(repo) ? lab.mrUrl(repo, n) : `https://github.com/${repo}/pull/${n}`);
 export const blobWebUrl = (repo: string, ref: string, path: string, line?: number, end?: number) =>
   isLab(repo) ? lab.blobUrl(repo, ref, path, line, end) : `https://github.com/${repo}/blob/${ref}/${path}${line ? `#L${line}${end && end !== line ? `-L${end}` : ''}` : ''}`;
+// The repo's files at a commit, on its site (GitHub's Browse files).
+export const treeWebUrl = (repo: string, ref: string) => (isLab(repo) ? `${lab.webOf(repo)}/-/tree/${ref}` : `https://github.com/${repo}/tree/${ref}`);
 // A PR from its address: a github.com PR ("o/r/pull/1", with or without the site), or a GitLab MR
 // ("gitlab.example.com/group/sub/project/-/merge_requests/1"; lgtm's own route for it is "host/group/…/project/pull/1").
 export function parsePrUrl(s: string): { repo: string; n: number } | null {
@@ -2209,8 +2211,10 @@ export async function prDeployments(repo: string, sha: string): Promise<Deployme
 }
 
 // A new issue on the PR's repo (a comment turned into one: GitHub's "Reference in new issue"): its link.
-export const createIssue = async (repo: string, title: string, body: string): Promise<{ url: string; ref: string }> =>
-  isLab(repo) ? lab.createLabIssue(repo, title, body) : json(`/repos/${repo}/issues`, { method: 'POST', body: JSON.stringify({ title, body }) }).then((i: any) => ({ url: i.html_url, ref: `#${i.number}` }));
+// resolve (GitLab's Create issue to resolve thread / all threads): the MR's thread (or every unresolved one) the issue
+// is for, resolved by GitLab once it's made; an empty body leaves GitLab's own, listing them.
+export const createIssue = async (repo: string, title: string, body: string, resolve?: { n: number; thread?: string }): Promise<{ url: string; ref: string }> =>
+  isLab(repo) ? lab.createLabIssue(repo, title, body, resolve) : json(`/repos/${repo}/issues`, { method: 'POST', body: JSON.stringify({ title, body }) }).then((i: any) => ({ url: i.html_url, ref: `#${i.number}` }));
 
 // GitHub Projects the PR can go on (its owner's, newest first), the ones it's on with their Status, and setting it.
 // They need gh's project scope (gh auth refresh -s project): without it GitHub says so, and the error says how.

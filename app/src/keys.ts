@@ -36,6 +36,8 @@ export const ACTIONS = [
   ['prevCommit', 'Previous commit on its own (from all changes: the last one)', '<'],
   ['nextCommit', 'Next commit on its own (from all changes: the first; after the last, all changes again)', '>'],
   ['newCommits', 'The commits pushed since your last review, together', 'C'],
+  ['browseCommit', words('Browse the files at the commit on show, on the site'), '"'],
+  ['threadsIssue', words('A new issue for the unresolved threads, which resolves them (GitLab)'), "'"],
   ['revertCommit', words('Revert the commit on show on its own (your PR; asks first)'), 'Z'],
   ['cherryPick', words('Cherry-pick the commit on show, or the merged PR, into another branch (GitLab)'), 'W'],
   ['quoteReply', 'Quote the text selected in a comment in a reply', 'r'],
