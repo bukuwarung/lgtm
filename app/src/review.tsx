@@ -7281,12 +7281,12 @@ function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads
             <Octicon name="pencil" />
           </button>
         )}
-        {/* Where it goes, as GitHub's "wants to merge into base from head" (a fork's branch with its owner); click copies.
+        {/* Where it goes: base ← head (a fork's branch with its owner), as branch chips; click copies.
             Last, and one piece: on the author's line when it fits, else a line of its own (the buttons above stay with
             the author), long names cut in the middle (Branch). No "·" before it: it would hang at a wrapped line's end. */}
         {' '}
         <span class="pr-branches" title={`${pr.merged ? 'Merged' : 'To merge'} into ${pr.base.ref}, from ${pr.head.ref}`}>
-          into <Branch name={pr.base.ref} /> from{' '}
+          <Branch name={pr.base.ref} /> <Octicon name="arrow-left" />{' '}
           <Branch name={pr.head.repo && pr.head.repo.full_name !== repo ? `${pr.head.repo.owner.login}:${pr.head.ref}` : pr.head.ref} text={pr.head.ref} />
         </span>
         {editing ? (
