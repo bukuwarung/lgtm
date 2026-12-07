@@ -748,11 +748,17 @@ export async function getLabChecks(repo: string, n: number): Promise<Check[]> {
 const DEPLOY_STATE: Record<string, string> = { success: 'success', failed: 'failure', running: 'in_progress', created: 'queued', blocked: 'pending' }; // canceled, skipped: none
 export async function labDeployments(repo: string, sha: string): Promise<Deployment[]> {
   const { host } = split(repo);
-  const all = (await json(host, `/projects/${pid(repo)}/deployments?order_by=updated_at&sort=desc&per_page=50`)) as any[];
+  // ponytail: the first 100 environments still up; more pages if a project ever keeps more review apps running.
+  const [all, up] = await Promise.all([
+    json(host, `/projects/${pid(repo)}/deployments?order_by=updated_at&sort=desc&per_page=50`) as Promise<any[]>,
+    (json(host, `/projects/${pid(repo)}/environments?states=available&per_page=100`) as Promise<any[]>).then((es) => new Set(es.map((e) => e.id as number)), () => new Set<number>()),
+  ]);
   const latest = new Map<string, any>();
   for (const d of all) if (d.sha === sha && d.environment?.name && !latest.has(d.environment.name)) latest.set(d.environment.name, d);
-  return [...latest.values()].flatMap((d) => (DEPLOY_STATE[d.status] ? [{ env: d.environment.name, state: DEPLOY_STATE[d.status], url: d.environment.external_url ?? '', log: d.deployable?.web_url ?? '' }] : []));
+  return [...latest.values()].flatMap((d) => (DEPLOY_STATE[d.status] ? [{ env: d.environment.name, state: DEPLOY_STATE[d.status], url: d.environment.external_url ?? '', log: d.deployable?.web_url ?? '', stop: up.has(d.environment.id) ? (d.environment.id as number) : undefined }] : []));
 }
+// Stop environment: GitLab runs its stop job, if it has one, and marks it stopped.
+export const stopLabEnvironment = (repo: string, id: number) => send(split(repo).host, `/projects/${pid(repo)}/environments/${id}/stop`, 'POST', {});
 // A job's unit test report, as the MR's Test summary shows it: the count, then each failed test with its error. The
 // pipeline's whole report, asked once per pipeline (every test case is in it).
 const testReports = new Map<string, Promise<any>>();

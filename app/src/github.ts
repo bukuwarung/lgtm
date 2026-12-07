@@ -2195,7 +2195,9 @@ async function fetchLinked(repo: string, n: number): Promise<{ issues: LinkedIss
 
 // Where the PR runs: its head commit's deployments, the latest per environment, with its status's link (GitHub's
 // environment_url, what its "View deployment" opens) or its log. GitLab: its environments' (gitlab.ts labDeployments).
-export type Deployment = { env: string; state: string; url: string; log: string };
+// stop: a GitLab environment still up, by id: Stop environment (its widget's) may take it down.
+export type Deployment = { env: string; state: string; url: string; log: string; stop?: number };
+export const stopEnvironment = (repo: string, id: number) => lab.stopLabEnvironment(repo, id);
 export async function prDeployments(repo: string, sha: string): Promise<Deployment[]> {
   if (!sha) return [];
   if (isLab(repo)) return lab.labDeployments(repo, sha);

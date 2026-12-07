@@ -16,7 +16,7 @@ import {
   getChecks, onlyOptionalFail, readNotifications, doneNotifications, baseChecks, onBaseOf, getStatus, requiredChecks, neverRan, getCompare, requestReview, unrequestReview, ownersToAsk, siteBusy, signRelativeImages, signRepoImages, suggestReviewers, whoWrote, type ReviewerPick, unnamedGroup, getBlobInfo, getConversation, slackRecipients, getEmojis, getFiles, getMyLastReview, getPR, getRaw, listDir, getDownloadUrl, getStack, getThreads, getViewed, getViewer,
   isStalePush, awaitsMe, commitSuggestions, getBuildRoots, getHead, getActivity, editPosted, deletePosted, commentOnCommit, editCommitComment, deleteCommitComment, getPushPoints, prCommits, revertCommit, deleteFileOnBranch, revokeApproval, runPipeline, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, renderGfm, reply, resolveThread, setViewed, submitReview, suggestionOf, type Suggestion,
   discardReview, deleteReviewComment, editReviewComment, getPendingReview, type PendingReview, type Check, type PRFile, type StackLayer, type ConversationItem, type OnCommit, type Draft, type PR, type ReviewEvent, type Thread,
-  ticketPRs, linkedIssues, prDeployments, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, treeWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, reopenPR, convertToDraft, setMaintainerEdits, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
+  ticketPRs, linkedIssues, prDeployments, stopEnvironment, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, treeWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, reopenPR, convertToDraft, setMaintainerEdits, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
 import { highlightBlocks, highlightCode, highlightHunks, languageFor, majorityLanguage, splitLines } from './highlight.ts';
 import { loadLanguages } from './languages.ts';
 import { isMarkdown, md, onDocClick, renderChunks, tidyDoc, toggleTask } from './markdown.ts';
@@ -1827,6 +1827,17 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   // GitLab's Create issue to resolve all threads: the unresolved ones, an issue for them (the ⋯ menu).
   const toIssueN = isLab(repo) && pr.state === 'open' ? allThreads.filter((t) => !t.isResolved).length : 0;
   const threadsIssue = toIssueN ? () => setPrDialog({ text: '', url: pr.html_url, all: toIssueN, title: `Follow-up from "${pr.title}"` }) : undefined;
+  // GitLab's Stop environment (a deploy pill's menu, or `): its stop job runs, and it's marked stopped.
+  const stopEnv = async (d: Deployment) => {
+    if (!d.stop || !(await ask(`Stop ${d.env}? GitLab runs its stop job, if it has one, and marks it stopped; the next deploy brings it back.`, 'Stop environment', true))) return;
+    try {
+      await stopEnvironment(repo, d.stop);
+      setNotice({ ok: true, text: `Stopping ${d.env}.` });
+      prDeployments(repo, pr.head.sha).then(setDeploys, () => {});
+    } catch (e) {
+      setNotice({ ok: false, text: `Couldn't stop ${d.env}: ${(e as Error).message}` });
+    }
+  };
   const canRevert = commitView && firstSha === toSha && pr.state === 'open' && !!rights?.update;
   const revertShown = async () => {
     const c = commits[ci(toSha)];
@@ -2720,6 +2731,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       newCommits: () => newFrom >= 0 && showCommit(commits[newFrom].sha, commits.at(-1)!.sha),
       revertCommit: () => void revertShown(),
       cherryPick: () => (canPick ? pickShown() : pickMerged()),
+      stopEnv: () => ((up) => (up.length === 1 ? void stopEnv(up[0]) : setNotice({ ok: true, text: up.length ? 'More than one is up: pick it from its pill.' : isLab(repo) ? 'No environment of it is up.' : 'GitLab only: GitHub has no Stop environment.' })))(deploys.filter((d) => d.stop)),
       browseCommit: () => (commitView && toSha ? void openExternal(treeWebUrl(headRepo, toSha)) : setNotice({ ok: true, text: 'Show a commit first (its files are browsed as they were then).' })),
       threadsIssue: () => (threadsIssue ? threadsIssue() : setNotice({ ok: true, text: isLab(repo) ? 'No unresolved threads.' : 'GitLab only: GitHub has no issue that resolves threads.' })),
       ownFiles: () => ownSome && (setOnlyOwned((v) => !v), scrollTo({ top: 0 })),
@@ -3045,7 +3057,12 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
             {/* What needs you, or blocks the merge */}
             {waitingOnMe > 0 && <span class="pill p-reply"><Tg i="reply" n={waitingOnMe} t="awaiting your reply" /></span>}
             {deploys.map((d) =>
-              d.state === 'success' && d.url ? (
+              d.state === 'success' && d.stop ? (
+                <PillMenu cls="p-ok" label={<Tg i="deploy" t={`${d.url ? 'view ' : ''}${d.env}`} />} head={`Deployed to ${d.env}:`}>
+                  {d.url && <a href={d.url} target="_blank" rel="noopener" title={d.url}><Octicon name="link-external" /> Open it</a>}
+                  <button onClick={() => void stopEnv(d)} title={`Take it down, as GitLab's Stop environment (asks first)${hint(bindings.stopEnv)}`}><Octicon name="x" /> Stop environment…</button>
+                </PillMenu>
+              ) : d.state === 'success' && d.url ? (
                 <a class="pill p-ok" href={d.url} target="_blank" rel="noopener" title={`Deployed to ${d.env}: open it (${d.url})`}><Tg i="deploy" t={`view ${d.env}`} /></a>
               ) : ['failure', 'error'].includes(d.state) ? (
                 <a class="pill p-bad" href={d.log || undefined} target="_blank" rel="noopener" title={`Deploying to ${d.env} failed${d.log ? ': its log' : ''}`}><Tg i="deploy" t={`${d.env} deploy failed`} /></a>
