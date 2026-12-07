@@ -7285,10 +7285,7 @@ function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads
   }, []);
   const del = (c: ConversationItem) => void changePosted(c.node!, null, () => (c.onCommit ? deleteCommitComment(repo, Number(c.id.slice(1))) : deletePosted(c.node!, 'comment'))).catch((e) => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Couldn't delete it: ${e.message}`, ms: 4000 } })));
   return (
-    <details class="conversation" id="conversation" open={!folded}>
-      <summary>
-        Conversation <span class="badge">· {items.length} comment{items.length === 1 ? '' : 's'}</span>
-      </summary>
+    <>
       <div class="comment" id="pr-description" data-social={pr.node_id}>
         <div class="c-head">
         <Avatar login={lead.login} src={lead === pr.user ? pr.user.avatar_url : undefined} /> <b class="person-link" title={lead === pr.user ? `@${lead.login}` : `Assigned; opened by @${pr.user.login}`} onClick={toPerson(lead.login, repo)}>{shownName(lead.login, repo)}</b><BotMark login={lead.login} />
@@ -7333,6 +7330,10 @@ function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads
           </div>
         )}
       </div>
+    <details class="conversation" id="conversation" open={!folded}>
+      <summary>
+        Conversation <span class="badge">· {items.length} comment{items.length === 1 ? '' : 's'}</span>
+      </summary>
       {(() => {
         // Plain approvals (no text, no comments on the code) one after another: one line, "Approved by budi, rina and ana".
         const reviewThreads = (c: ConversationItem) => threads.filter((t) => t.comments.nodes.some((x) => x.pullRequestReview?.databaseId === Number(c.id.slice(1))));
@@ -7475,6 +7476,7 @@ function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads
         </details>
       )}
     </details>
+    </>
   );
 }
 

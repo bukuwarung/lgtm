@@ -1211,8 +1211,9 @@ export function ShortcutIndex({ filter, commits = [], atCommit, fromCommit, read
       </Section>
 
       <DetailsSec repo={repo} pr={pr} canEdit={canLabel} />
-      <Section title="Conversation" count={conversation.length - replaced.size + 1 + sortedThreads.length + drafts.length} extra={<ConvToggles repo={repo} n={pr.number} prNode={pr.node_id} canEdit={canLabel} threads={tiers.mine.length > 0} />}>
-        <Entry label="Description" onClick={() => jumpTo('pr-description')} />
+      {/* The description, its own thing: a heading of its own, a click going there. */}
+      <button type="button" class="ix-sec-link" onClick={() => jumpTo('pr-description')}>Description</button>
+      <Section title="Conversation" count={conversation.length - replaced.size + sortedThreads.length + drafts.length} extra={<ConvToggles repo={repo} n={pr.number} prNode={pr.node_id} canEdit={canLabel} threads={tiers.mine.length > 0} />}>
         {/* Where someone @-mentions me (why it's under "Mentioned you" in the list): their comments, and threads. */}
         {(atMe.conv.length > 0 || atMe.threads.length > 0) && (
           <Fold k="ix-at-me" class="ix-ckgroup">

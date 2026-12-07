@@ -384,6 +384,8 @@ html.ix-right .review:not(.no-index) .scroll-marks { right: calc(var(--index-w, 
 
 /* PR Shortcut Index */
 .index { padding: 4px 0 24px; }
+.ix-sec-link { display: block; width: 100%; padding: 6px 8px; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; font-size: calc(12px * var(--ts)); text-align: left; cursor: pointer; }
+.ix-sec-link:hover { background: var(--soft); }
 .ix-sec > summary { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding: 6px 8px; background: var(--bg); font-weight: 600; font-size: calc(12px * var(--ts)); cursor: pointer; }
 .ix-item { display: grid; gap: 1px; width: 100%; padding: 3px 8px 3px 14px; border: 0; border-radius: 0; background: none; text-align: left; font-size: calc(12px * var(--ts)); color: var(--fg); text-decoration: none; }
 .ix-item:hover { background: var(--soft); text-decoration: none; }
@@ -661,10 +663,11 @@ html.strike-removed .removed pre { text-decoration: line-through; }
 /* The conversation's posts as cards, as GitHub draws them: a box each, its header (who, when, its buttons) on a tinted
    strip; one-line ones (approvals, hidden, folded) a box of one line. Thread replies keep the line between them. */
 #conversation { padding: 0; border: none; } /* its posts are the boxes: none around them */
-#conversation > .comment { margin-top: 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; }
-#conversation > .comment:has(> .c-head) { padding-top: 0; }
-#conversation > .comment > .c-head code.branch { background: var(--bg); } /* on the tint, the page behind it: as readable as elsewhere */
-#conversation > .comment > .c-head { margin: 0 -12px 8px; padding: 6px 12px; background: var(--soft); border-bottom: 1px solid var(--border); border-radius: 6px 6px 0 0; }
+:is(#conversation > .comment, #pr-description) { margin-top: 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; }
+:is(#conversation > .comment, #pr-description):has(> .c-head) { padding-top: 0; }
+#pr-description { margin-bottom: 16px; } /* its own card, the conversation below */
+#pr-description > .c-head code.branch { background: var(--bg); } /* on the tint, the page behind it: as readable as elsewhere */
+:is(#conversation > .comment, #pr-description) > .c-head { margin: 0 -12px 8px; padding: 6px 12px; background: var(--soft); border-bottom: 1px solid var(--border); border-radius: 6px 6px 0 0; }
 .c-avatar { width: 18px; height: 18px; border-radius: 50%; vertical-align: -4px; }
 .comment .md > :last-child { margin-bottom: 0; }
 time { color: var(--muted); font-size: calc(12px * var(--ts)); }
