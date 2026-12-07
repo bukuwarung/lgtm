@@ -291,6 +291,7 @@ mark.sx-ch { color: inherit; border-radius: 4px; background: color-mix(in srgb, 
 .spec-peek { position: fixed; z-index: 40; width: min(560px, calc(100vw - 32px)); max-height: 300px; overflow: hidden; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px var(--shadow); cursor: pointer; }
 .spec-peek-h { padding: 6px 10px; border-bottom: 1px solid var(--border); font-size: calc(12px * var(--ts)); }
 .spec-peek-h small { color: var(--muted); }
+.spec-peek-note { display: block; }
 /* The README's picture of a preview: in place under its link, not floating. */
 .scene-peek { position: static; width: auto; margin: -6px 14px 14px 44px; }
 .scene .scene-rm .bar { position: relative; top: 0; z-index: 20; }

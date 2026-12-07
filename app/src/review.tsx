@@ -5049,8 +5049,7 @@ function linkSpecRefs(root: HTMLElement | null, ix: CodeIndex, tasks = true) {
     if (to) {
       c.setAttribute('data-jump', to.path);
       if (to.line) c.setAttribute('data-line', String(to.line));
-      c.classList.add('spec-ref');
-      c.title = `${to.path}${to.line ? `:${to.line}` : ''}: go there`;
+      c.classList.add('spec-ref'); // no title: its preview (useRefPeek) names the file, and a tooltip would cover it
     }
   }
   if (!tasks || !root.querySelector('[data-jump]')) return; // a spec that names no code: its tasks aren't about this PR's files
@@ -5119,7 +5118,7 @@ function jumpToLine(path: string, line?: number, old = false) {
 
 // Hovering a link to the code (linkSpecRefs) or a spec chip previews what it names, after a moment; the preview stays
 // while the mouse is on it, and a click on it goes there.
-type PeekAt = { path: string; line?: number; at: DOMRect; go: () => void };
+type PeekAt = { path: string; line?: number; at: DOMRect; go: () => void; note?: string };
 function useRefPeek(ix: CodeIndex) {
   const [peek, setPeek] = useState<PeekAt | null>(null);
   const timer = useRef(0);
@@ -5184,6 +5183,7 @@ function SpecPeek({ p, ix, onEnter, onLeave, onGo }: { p: PeekAt; ix: CodeIndex;
       <div class="spec-peek-h">
         <b>{base(p.path)}</b>
         {p.line ? `:${p.line}` : ''} <small>{rest(dir(p.path), p.path)}</small>
+        {p.note && <small class="spec-peek-note">{p.note}</small>}
       </div>
       {doc ? (
         ((look) => <div class={`rich ${look.class}`} style={look.style} dangerouslySetInnerHTML={{ __html: md.render(docSnippet(ix.patches.get(p.path) ?? '', p.line!)) }} />)(mdStyleProps(mdStyle))
@@ -5203,7 +5203,7 @@ function SpecPeek({ p, ix, onEnter, onLeave, onGo }: { p: PeekAt; ix: CodeIndex;
   );
 }
 
-// A changed file's header: where the specs name it, a chip per spec (its first mention; all of them on hover).
+// A changed file's header: where the specs name it, a chip per spec (its first mention; all of them in its preview).
 function SpecChips({ refs, ix }: { refs?: SpecRef[]; ix: CodeIndex }) {
   const peek = useRefPeek(ix);
   if (!refs?.length) return null;
@@ -5211,9 +5211,9 @@ function SpecChips({ refs, ix }: { refs?: SpecRef[]; ix: CodeIndex }) {
   const chip = (l: SpecRef[], cls: string, text: ComponentChildren) => (
     <button
       class={cls}
-      title={`Named in ${l.map((r) => r.label).join(', ')}: go there`}
+      aria-label={`Named in ${l.map((r) => r.label).join(', ')}: go there`} // no title: the preview says it, and a tooltip would cover it
       onClick={() => jumpToSpec(l[0])}
-      onMouseEnter={(e) => peek.show({ path: l[0].spec, line: l[0].line, go: () => jumpToSpec(l[0]) }, e.currentTarget)}
+      onMouseEnter={(e) => peek.show({ path: l[0].spec, line: l[0].line, go: () => jumpToSpec(l[0]), note: l.length > 1 ? `Named in ${l.map((r) => r.label).join(', ')}` : undefined }, e.currentTarget)}
       onMouseLeave={peek.out}
     >
       {text}
