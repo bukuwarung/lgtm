@@ -26,7 +26,7 @@ import { renderMath } from './math.ts';
 import { Editor, setCodeNames } from './editor.tsx';
 import { StaleActions, MergeBox, MergedActions, mergeOnceApproved } from './merge.tsx';
 import { StackNav } from './stacknav.tsx';
-import { AgentMark, BotMark, CheckMark, DECISION, Empty, errorAction, Octicon, Tg, Who, Time, Lines, num, CopyCode, Retry, ThreadCode, CodeSnippet } from './tags.tsx';
+import { AgentMark, Branch, BotMark, CheckMark, DECISION, Empty, errorAction, Octicon, Tg, Who, Time, Lines, num, CopyCode, Retry, ThreadCode, CodeSnippet } from './tags.tsx';
 import { ACTIONS, FIXED, hint, keyLabel, keyOf, readBindings, useBindings, type Action } from './keys.ts';
 import { unblockPrompt, claudeContinueLink, claudeNewLink, askPrompt, ciPrompt, fixPrompt, reindent, prAskPrompt, reviewDonePrompt, commentPrompt, prPrompt } from './prompts.ts';
 import { vectorToSvg } from './vector.ts';
@@ -2877,7 +2877,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
               else will). Anyone else's I may merge: from the ⋯ menu (Merge…) or m, the button showing while it's open. */}
           {(mine || !!rights?.merge) && pr.state === 'open' && !pr.draft && <MergeBox title={pr.title} hidden={!mine && !(pr.user.type === 'Bot' || bots.has(pr.user.login))} repo={repo} n={n} revert={!!undoes} asked={(pr.requested_reviewers ?? []).map((u) => u.login)} url={pr.html_url} checks={checks} onChange={() => onSubmitted()} tickets={jiraKeys(pr.title, pr.head.ref)} openThreads={openThreads} qa={((t) => t && { url: t.url, thread: qa })(slackThreads.find((t) => t.login === '#qa'))} />}
           {basePick && (
-            <BranchDialog repo={repo} title={<><b>Change base</b> from <code>{pr.base.ref}</code> to:</>} skip={[pr.base.ref, pr.head.ref]} busyWord="Changing…" onClose={() => setBasePick(false)}
+            <BranchDialog repo={repo} title={<><b>Change base</b> from <Branch name={pr.base.ref} /> to:</>} skip={[pr.base.ref, pr.head.ref]} busyWord="Changing…" onClose={() => setBasePick(false)}
               act={(b) => changeBase(repo, n, b).then(() => (dispatchEvent(new Event('lgtm:refresh')), `Its base is ${b} now.`))} />
           )}
           {picking && (
@@ -6520,19 +6520,6 @@ function DraftForm({ ctx }: { ctx: Ctx }) {
         </button>
       </div>
     </div>
-  );
-}
-
-// A branch's name, copied on click; too long for its line, its start gives way and its last part stays
-// ("BUKU-14991-saku-…/1-state-and-viewmodel": what tells a stack's branches apart).
-function Branch({ name, text }: { name: string; text?: string }) {
-  const slash = name.lastIndexOf('/');
-  const at = slash > 0 && name.length - slash <= 32 ? slash : Math.max(0, name.length - 16);
-  return (
-    <CopyCode text={text ?? name}>
-      {at > 0 && <span class="br-head">{name.slice(0, at)}</span>}
-      <span class="br-tail">{name.slice(at)}</span>
-    </CopyCode>
   );
 }
 

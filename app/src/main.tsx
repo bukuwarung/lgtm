@@ -14,7 +14,7 @@ import { Editor } from './editor.tsx';
 import { NoticeText, Review, linkLater, swapReviewer } from './review.tsx';
 import { jumpTo, showReviewers } from './shortcuts.tsx';
 import { awayWhere, isAway, statusText } from './slackmsg.ts';
-import { AgentMark, CheckMark, DECISION, Octicon, Tg, Who, Time, exactTime, Lines, num, CopyCode, Fold, Retry, Empty, errorAction, AppIcon, Stats, type Stat } from './tags.tsx';
+import { AgentMark, Branch, CheckMark, DECISION, Octicon, Tg, Who, Time, exactTime, Lines, num, CopyCode, Fold, Retry, Empty, errorAction, AppIcon, Stats, type Stat } from './tags.tsx';
 import { setRainbow } from './highlight.ts';
 import { findStacks } from './stacks.ts';
 import { estimateLabel } from './files.ts';
@@ -275,7 +275,7 @@ function NewPR() {
   return (
     <dialog ref={box} class="ask new-pr" aria-label={`${anA(t.PR)} ${t.PR}`} onClose={() => setP(null)}>
       <p>
-        <b>{anA(t.PR)} {t.PR}</b> from <code>{p.branch}</code> <small>· {repoLabel(p.repo)} · {p.commits} commit{p.commits === 1 ? '' : 's'}</small>
+        <b>{anA(t.PR)} {t.PR}</b> from <Branch name={p.branch} /> <small>· {repoLabel(p.repo)} · {p.commits} commit{p.commits === 1 ? '' : 's'}</small>
       </p>
       <label class="new-pr-into">Into <input value={base} onInput={(e) => setBase(e.currentTarget.value)} aria-label="Base branch" /></label>
       <input class="new-pr-title" value={title} onInput={(e) => setTitle(e.currentTarget.value)} aria-label="Title" placeholder="Title" autoFocus />
@@ -310,7 +310,7 @@ function StaleBranches() {
       {step === 'confirm' ? (
         <>
           <p>Delete these branches on {viewAs() ? 'GitLab' : 'GitHub'}? Their {T.PRs} are merged.</p>
-          <ul>{list.map((b) => <li><CopyCode>{b.headRefName}</CopyCode> <small>{repoLabel(b.repo)}#{b.number}</small></li>)}</ul>
+          <ul>{list.map((b) => <li><Branch name={b.headRefName} /> <small>{repoLabel(b.repo)}#{b.number}</small></li>)}</ul>
           <div class="acts"><button onClick={() => setStep('')}>Cancel</button><button class="primary" onClick={go}>Delete {list.length} branch{list.length > 1 ? 'es' : ''}</button></div>
         </>
       ) : (

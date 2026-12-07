@@ -139,17 +139,27 @@ export const Lines = ({ n = 3 }: { n?: number }) => (
 export const num = (n: number) => n.toLocaleString();
 
 // A branch name or commit SHA that copies on click (`text`: the whole of it, when what shows is shortened).
-export function CopyCode({ children, text }: { children: string; text?: string } | { children: ComponentChildren; text: string }) {
+export function CopyCode({ children, text, cls }: ({ children: string; text?: string } | { children: ComponentChildren; text: string }) & { cls?: string }) {
   const [done, setDone] = useState(false);
   return (
     <code
-      class={done ? 'copyable copied' : 'copyable'}
+      class={`${cls ? cls + ' ' : ''}copyable${done ? ' copied' : ''}`}
       title={done ? 'Copied' : `Copy ${text ?? String(children)}`}
       onClick={(e) => (e.preventDefault(), e.stopPropagation(), copyText(text ?? String(children)).then(() => (setDone(true), setTimeout(() => setDone(false), 1200)), () => {}))}
     >
       {children}
     </code>
   );
+}
+
+// A branch's name as a chip (style.css code.branch), copied on click (`plain`: not, as in a checkbox's label, where a
+// click ticks it). Too long for its line, its start gives way and its last part stays ("BUKU-14991-saku-…/1-state-and-
+// viewmodel": what tells a stack's branches apart).
+export function Branch({ name, text, plain }: { name: string; text?: string; plain?: boolean }) {
+  const slash = name.lastIndexOf('/');
+  const at = slash > 0 && name.length - slash <= 32 ? slash : Math.max(0, name.length - 16);
+  const parts = <>{at > 0 && <span class="br-head">{name.slice(0, at)}</span>}<span class="br-tail">{name.slice(at)}</span></>;
+  return plain ? <code class="branch" title={text ?? name}>{parts}</code> : <CopyCode cls="branch" text={text ?? name}>{parts}</CopyCode>;
 }
 
 // A page or list with nothing in it, or that couldn't load: an icon, one line, and its action as a button.

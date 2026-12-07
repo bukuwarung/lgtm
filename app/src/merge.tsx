@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { offerConflictFix } from './agentreview.ts';
 import { Select } from './select.tsx';
 import { jumpTo, showReviewers } from './shortcuts.tsx';
-import { Octicon, Who, Retry, Updating } from './tags.tsx';
+import { Branch, Octicon, Who, Retry, Updating } from './tags.tsx';
 import { hint, readBindings } from './keys.ts';
 import { askText, type QaThread, reportError, archiveLinked, fetchJira, moveJira, useJiraStatuses, useStoredFlag, useStoredValue, type JiraIssue, type JiraStatus, useDismiss, ask, pageTerm, markDoneOnSlack, ticketsToReview } from './platform.ts';
 import { isStalePush, afterApproval, CANT_MERGE_YET, getChecks, deleteBranch, rerunFailedJobs, runOf, updateBranchAndWait, disableAutoMerge, getMergeState, setMergeAfter, getPushPoints, prCommits, mergePR, neverRan, requiredChecks, requestReview, site, type Check, type MergeMethod, type MergeState } from './github.ts';
@@ -333,7 +333,7 @@ export function MergeBox({ title = '', hidden, repo, n, revert, asked = [], url,
           )}
           {offerDelete && (
             <label class="merge-opt" title="GitHub doesn't delete this repo's merged branches by itself">
-              <input type="checkbox" checked={dropBranch} onChange={toggleDropBranch} /> Delete {s.headRefName}
+              <input type="checkbox" checked={dropBranch} onChange={toggleDropBranch} /> Delete <Branch name={s.headRefName} plain />
             </label>
           )}
           <div class="acts">
