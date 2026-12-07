@@ -662,7 +662,8 @@ html.strike-removed .removed pre { text-decoration: line-through; }
    strip; one-line ones (approvals, hidden, folded) a box of one line. Thread replies keep the line between them. */
 .conversation > .comment { margin-top: 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; }
 .conversation > .comment:has(> .c-head) { padding-top: 0; }
-.conversation > .comment > .c-head { margin: 0 -12px 8px; padding: 6px 12px; background: var(--soft); border-bottom: 1px solid var(--border); border-radius: 5px 5px 0 0; }
+.conversation > .comment > .c-head code.branch { background: var(--bg); } /* on the tint, the page behind it: as readable as elsewhere */
+.conversation > .comment > .c-head { margin: 0 -12px 8px; padding: 6px 12px; background: var(--soft); border-bottom: 1px solid var(--border); border-radius: 6px 6px 0 0; }
 .c-avatar { width: 18px; height: 18px; border-radius: 50%; vertical-align: -4px; }
 .comment .md > :last-child { margin-bottom: 0; }
 time { color: var(--muted); font-size: calc(12px * var(--ts)); }
