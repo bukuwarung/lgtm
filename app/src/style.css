@@ -765,7 +765,7 @@ img.emoji { width: 1.25em; height: 1.25em; vertical-align: -0.25em; }
 code.copyable { cursor: copy; }
 /* The description's "into base from head" (review.tsx): one unit that wraps whole, its names shrinking from the start. */
 .pr-branches { display: inline-flex; align-items: baseline; gap: .3em; max-width: 100%; min-width: 0; white-space: nowrap; vertical-align: bottom; }
-.pr-branches > code { display: inline-flex; min-width: 0; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); } /* branch chips, as GitHub's */
+.pr-branches > code { display: inline-flex; min-width: 0; color: color-mix(in srgb, var(--accent) 75%, var(--fg)); background: color-mix(in srgb, var(--accent) 10%, transparent); } /* branch chips, as GitHub's (the accent nudged toward the text colour: readable in every theme) */
 .pr-branches > .octicon { flex-shrink: 0; align-self: center; color: var(--muted); }
 .br-head { overflow: hidden; text-overflow: ellipsis; min-width: 3ch; }
 .br-tail { flex-shrink: 0; }
