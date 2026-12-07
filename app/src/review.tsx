@@ -922,11 +922,21 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
     const ro = new ResizeObserver(set);
     ro.observe(el);
     set();
-    // Pinned (the page scrolled it up to its place): a line under it, so what scrolls beneath reads as beneath.
-    const pin = () => el.classList.toggle('stuck', scrollY > 0 && el.getBoundingClientRect().top <= parseFloat(getComputedStyle(el).top) + 0.5);
-    addEventListener('scroll', pin, { passive: true });
+    // Pinned (the page scrolled it up to its place) over a box it cuts (a card, a file): a line under it, so what
+    // scrolls beneath reads as beneath. Over a gap between boxes, none.
+    let frame = 0;
+    const pin = () => {
+      frame = 0;
+      const r = el.getBoundingClientRect();
+      const pinned = scrollY > 0 && r.top <= parseFloat(getComputedStyle(el).top) + 0.5;
+      const box = (x: Element) => ((c) => parseFloat(c.borderLeftWidth) > 0 || c.backgroundColor !== 'rgba(0, 0, 0, 0)')(getComputedStyle(x)); // drawn: a border or a fill, not a wrapper
+      const cut = pinned && document.elementsFromPoint(r.left + 8, r.bottom + 1).some((x) => x !== el && x !== el.parentElement && el.parentElement!.contains(x) && x.getBoundingClientRect().top < r.bottom - 0.5 && box(x));
+      el.classList.toggle('stuck', cut);
+    };
+    const onScroll = () => void (frame ||= requestAnimationFrame(pin));
+    addEventListener('scroll', onScroll, { passive: true });
     pin();
-    return () => (ro.disconnect(), removeEventListener('scroll', pin), document.documentElement.style.removeProperty('--pills'));
+    return () => (ro.disconnect(), removeEventListener('scroll', onScroll), cancelAnimationFrame(frame), document.documentElement.style.removeProperty('--pills'));
   }, [!!data]);
   const [showNoDiff, setShowNoDiff] = useState(false);
   const [showWsOnly, setShowWsOnly] = useState(false);
