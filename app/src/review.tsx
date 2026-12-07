@@ -16,7 +16,7 @@ import {
   getChecks, onlyOptionalFail, readNotifications, doneNotifications, baseChecks, onBaseOf, getStatus, requiredChecks, neverRan, getCompare, requestReview, unrequestReview, ownersToAsk, siteBusy, signRelativeImages, signRepoImages, suggestReviewers, whoWrote, type ReviewerPick, unnamedGroup, getBlobInfo, getConversation, slackRecipients, getEmojis, getFiles, getMyLastReview, getPR, getRaw, listDir, getDownloadUrl, getStack, getThreads, getViewed, getViewer,
   isStalePush, awaitsMe, commitSuggestions, getBuildRoots, getHead, getActivity, editPosted, deletePosted, commentOnCommit, editCommitComment, deleteCommitComment, getPushPoints, prCommits, revertCommit, deleteFileOnBranch, revokeApproval, runPipeline, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, renderGfm, reply, resolveThread, setViewed, submitReview, suggestionOf, type Suggestion,
   discardReview, deleteReviewComment, editReviewComment, getPendingReview, type PendingReview, type Check, type PRFile, type StackLayer, type ConversationItem, type OnCommit, type Draft, type PR, type ReviewEvent, type Thread,
-  ticketPRs, linkedIssues, prDeployments, stopEnvironment, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, treeWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, reopenPR, convertToDraft, setMaintainerEdits, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
+  ticketPRs, linkedIssues, prDeployments, stopEnvironment, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, treeWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, reopenPR, convertToDraft, setMaintainerEdits, archivePR, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
 import { highlightBlocks, highlightCode, highlightHunks, languageFor, majorityLanguage, splitLines } from './highlight.ts';
 import { loadLanguages } from './languages.ts';
 import { isMarkdown, md, onDocClick, renderChunks, tidyDoc, toggleTask } from './markdown.ts';
@@ -412,10 +412,10 @@ function ModulesPill({ modules }: { modules?: Map<string, string> }) {
 
 // A pill that says what it counts: a click opens the list behind it (what each item is, in a line on top), each one a
 // link or a jump; a click elsewhere, or Esc, closes it.
-type StateAct = 'deleteBranch' | 'maintainers' | 'close' | 'closeBranch' | 'draft' | 'reopen' | 'restore' | 'update' | 'rebaseUpdate' | 'ready' | 'base' | 'restoreMerged';
+type StateAct = 'archive' | 'deleteBranch' | 'maintainers' | 'close' | 'closeBranch' | 'draft' | 'reopen' | 'restore' | 'update' | 'rebaseUpdate' | 'ready' | 'base' | 'restoreMerged';
 // only: just these (the idle banner: close it or park it); skip: ones shown elsewhere.
 function StateActs({ rights, draft, acting, act, only, skip }: { rights: PrRights; draft: boolean; acting: StateAct | null; act: (a: StateAct) => void; only?: StateAct[]; skip?: StateAct[] }) {
-  const ICON: Record<StateAct, string> = { deleteBranch: 'trash', maintainers: 'pencil', ready: 'git-pull-request', update: 'sync', rebaseUpdate: 'sync', restoreMerged: 'git-branch', draft: 'git-pull-request-draft', base: 'git-branch', close: 'git-pull-request-closed', closeBranch: 'git-pull-request-closed', reopen: 'git-pull-request', restore: 'git-branch' };
+  const ICON: Record<StateAct, string> = { archive: 'archive', deleteBranch: 'trash', maintainers: 'pencil', ready: 'git-pull-request', update: 'sync', rebaseUpdate: 'sync', restoreMerged: 'git-branch', draft: 'git-pull-request-draft', base: 'git-branch', close: 'git-pull-request-closed', closeBranch: 'git-pull-request-closed', reopen: 'git-pull-request', restore: 'git-branch' };
   const b = (a: StateAct, label: string, busy: string, title: string): preact.JSX.Element | null => (only && !only.includes(a)) || skip?.includes(a) ? null : <button disabled={!!acting} title={title} onClick={() => act(a)}><Octicon name={ICON[a]} /> {acting === a ? busy : label}</button>;
   const t = pageTerm().PR;
   return (
@@ -430,6 +430,7 @@ function StateActs({ rights, draft, acting, act, only, skip }: { rights: PrRight
       {rights.close && b('close', 'Close', 'Closing…', `Close without merging; it can be reopened`)}
       {rights.close && rights.branch && b('closeBranch', 'Close and delete branch', 'Closing…', `Close without merging and delete ${rights.headRefName}, unless another open ${t} builds on it`)}
       {rights.reopen && b('reopen', 'Reopen', 'Reopening…', `Open it again for review`)}
+      {rights.archive && (rights.archive === 'archive' ? b('archive', 'Archive', 'Archiving…', `Close it and mark it archived, as GitHub's Archive pull request`) : b('archive', 'Unarchive', 'Unarchiving…', `Take the archived mark off; it stays closed`))}
       {rights.deleteBranch && b('deleteBranch', 'Delete branch', 'Deleting…', `Delete ${rights.headRefName}: Restore branch makes it again`)}
       {rights.restoreMerged && b('restoreMerged', 'Restore branch', 'Restoring…', `Its branch ${rights.headRefName} was deleted after merging: make it again at the ${t}'s last commit`)}
       {rights.restore && b('restore', 'Restore branch and reopen', 'Reopening…', `Its branch ${rights.headRefName} is gone: make it again at the PR's last commit, then reopen`)}
@@ -1186,6 +1187,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       reopen: [`Reopen this ${t}?`, 'Reopen'],
       restore: [`Make ${rights.headRefName} again at this ${t}'s last commit, and reopen it?`, 'Restore and reopen'],
       update: ['', rights.rebase ? 'Rebase' : 'Update branch'], // as on GitHub, no question: it only adds the base's commits
+      archive: rights.archive === 'archive' ? [`Archive this ${t}? GitHub closes it and marks it archived; Unarchive takes the mark off.`, 'Archive'] : ['', 'Unarchive'],
       deleteBranch: [`Delete ${rights.headRefName}? Restore branch makes it again.`, 'Delete branch'],
       maintainers: ['', rights.maintainerEdits?.on ? 'Stop edits by maintainers' : 'Allow edits by maintainers'],
       rebaseUpdate: [`Rebase ${rights.headRefName} onto its base? Its commits are rewritten, so anyone with it checked out needs to reset.`, 'Update with rebase'],
@@ -1194,11 +1196,12 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       base: ['', ''],
     }[a];
     // Closing asks why (optional): a comment on the PR, and the review thread hears it.
-    const said = a === 'close' || a === 'closeBranch' ? await askText(q, yes, WHY_CLOSE, undefined, true) : a === 'update' || a === 'ready' || a === 'maintainers' || (await ask(q, yes, a === 'rebaseUpdate')) ? { text: '' } : null;
+    const said = a === 'close' || a === 'closeBranch' ? await askText(q, yes, WHY_CLOSE, undefined, true) : a === 'update' || a === 'ready' || a === 'maintainers' || (a === 'archive' && rights.archive === 'unarchive') || (await ask(q, yes, a === 'rebaseUpdate')) ? { text: '' } : null;
     if (!said) return;
     setActing(a);
     try {
-      if (a === 'deleteBranch') await deleteBranch(repo, rights);
+      if (a === 'archive') await archivePR(data.pr.node_id, rights.archive === 'archive');
+      else if (a === 'deleteBranch') await deleteBranch(repo, rights);
       else if (a === 'maintainers') await setMaintainerEdits(repo, n, !rights.maintainerEdits?.on);
       else if (a === 'draft') await convertToDraft(data.pr.node_id);
       else if (a === 'ready') await markReady(data.pr.node_id).then(() => void ticketsToReview(jiraKeys(data.pr.title, data.pr.head.ref))); // as the Merge panel's does
@@ -1213,6 +1216,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       }
       onSubmitted(); // the lists
       dispatchEvent(new Event('lgtm:refresh')); // this page, and what you may do now
+      prRights(repo, n).then(setRights, () => {}); // what's offered now (Archive ↔ Unarchive changes nothing the refresh watches)
     } catch (e) {
       setNotice({ ok: false, text: `Couldn't ${yes.toLowerCase()}: ${(e as Error).message}` });
       // Conflicts in the way: a coding agent offered to resolve them (agentreview.ts).
@@ -2748,6 +2752,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       newCommits: () => newFrom >= 0 && showCommit(commits[newFrom].sha, commits.at(-1)!.sha),
       revertCommit: () => void revertShown(),
       cherryPick: () => (canPick ? pickShown() : pickMerged()),
+      archivePR: () => (rights?.archive ? void stateAct('archive') : setNotice({ ok: true, text: isLab(repo) ? 'GitLab has no archived merge requests.' : 'Archiving needs the triage role or more.' })),
       deleteBranch: () => (rights?.deleteBranch ? void stateAct('deleteBranch') : setNotice({ ok: true, text: 'Only a merged or closed one whose branch is still there, and yours to delete.' })),
       stopEnv: () => ((up) => (up.length === 1 ? void stopEnv(up[0]) : setNotice({ ok: true, text: up.length ? 'More than one is up: pick it from its pill.' : isLab(repo) ? 'No environment of it is up.' : 'GitLab only: GitHub has no Stop environment.' })))(deploys.filter((d) => d.stop)),
       browseCommit: () => (commitView && toSha ? void openExternal(treeWebUrl(headRepo, toSha)) : setNotice({ ok: true, text: 'Show a commit first (its files are browsed as they were then).' })),
@@ -2825,12 +2830,12 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
         {/* Merged or closed: a small tag, in view as you scroll; who, when and the revert on hover, and its actions (Revert,
             Reopen, tell the review thread) in its menu. A draft: the tag alone (its banner below has Ready for review). */}
         {(pr.merged || pr.state === 'closed') && ((tip, acts) => (acts.length ? (
-          <PillMenu sum={`state-chip ${pr.merged ? 'merged' : 'closed'}`} tip={tip} head={tip} label={<><Octicon name={pr.merged ? 'git-merge' : 'git-pull-request-closed'} /> {pr.merged ? (undoneBy?.merged ? 'Reverted' : 'Merged') : 'Closed'}</>}>
+          <PillMenu sum={`state-chip ${pr.merged ? 'merged' : 'closed'}`} tip={tip} head={tip} label={<><Octicon name={pr.merged ? 'git-merge' : 'git-pull-request-closed'} /> {pr.merged ? (undoneBy?.merged ? 'Reverted' : 'Merged') : rights?.archive === 'unarchive' ? 'Archived' : 'Closed'}</>}>
             {acts}
           </PillMenu>
         ) : (
           <span class={`state-chip ${pr.merged ? 'merged' : 'closed'}`} title={tip}>
-            <Octicon name={pr.merged ? 'git-merge' : 'git-pull-request-closed'} /> {pr.merged ? (undoneBy?.merged ? 'Reverted' : 'Merged') : 'Closed'}
+            <Octicon name={pr.merged ? 'git-merge' : 'git-pull-request-closed'} /> {pr.merged ? (undoneBy?.merged ? 'Reverted' : 'Merged') : rights?.archive === 'unarchive' ? 'Archived' : 'Closed'}
           </span>
         )))(
           pr.merged
@@ -2935,7 +2940,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
           {prDialog && <NewIssueDialog repo={repo} n={n} keys={jiraKeys(pr.title, pr.head.ref)} {...prDialog} onClose={() => setPrDialog(null)} />}
           {submitPanel()}
           {/* ⋯ last, as an overflow menu sits */}
-          {((p) => (askQa || p || dependabot || revoke || newPipeline || threadsIssue || (rights && (rights.close || rights.updateBranch || rights.restoreMerged || rights.reopen || rights.restore || rights.deleteBranch))) && <StateMenu rights={rights} draft={!!pr.draft} acting={acting} act={stateAct} askQa={askQa} merge={p} dependabot={dependabot} revoke={revoke} run={newPipeline} threadsIssue={threadsIssue} />)(
+          {((p) => (askQa || p || dependabot || revoke || newPipeline || threadsIssue || (rights && (rights.close || rights.updateBranch || rights.restoreMerged || rights.reopen || rights.restore || rights.deleteBranch || rights.archive))) && <StateMenu rights={rights} draft={!!pr.draft} acting={acting} act={stateAct} askQa={askQa} merge={p} dependabot={dependabot} revoke={revoke} run={newPipeline} threadsIssue={threadsIssue} />)(
             !mine && !!rights?.merge && pr.state === 'open' && !pr.draft && !(pr.user.type === 'Bot' || bots.has(pr.user.login)),
           )}
         </div>
