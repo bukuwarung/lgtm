@@ -7403,7 +7403,8 @@ function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads
               {body}
             </details>
           );
-        const earlierOnes = earlier.get(c.id)?.map((id) => {
+        // More than two (a bot reviewing every push): behind one line of their own.
+        const earlierOnes = ((l) => (l && l.length > 2 ? <details class="earlier-verdict"><summary>{l.length} earlier reviews</summary>{l}</details> : l))(earlier.get(c.id)?.map((id) => {
               const e = items.find((x) => x.id === id)!;
               const n = threads.filter((t) => t.comments.nodes.some((x) => x.pullRequestReview?.databaseId === Number(id.slice(1)))).length;
               return (
@@ -7417,7 +7418,7 @@ function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads
                   <ReviewThreads review={e} threads={threads} reveal={reveal} />
                 </details>
               );
-            });
+            }));
         // A review whose comments on the code are all resolved or outdated: folded to one line, its text a preview.
         const own = reviewThreads(c);
         if (c.html?.trim() && own.length && own.every((t) => t.isResolved || t.isOutdated))

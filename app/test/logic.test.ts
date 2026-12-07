@@ -1231,14 +1231,15 @@ test('protectionsOff: release builds readable, debuggable, cleartext, TLS unchec
   ]);
 });
 
-test('earlierVerdicts: a person\'s replaced verdicts fold under their latest', async () => {
+test('earlierVerdicts: a person\'s replaced verdicts, and a bot\'s earlier reviews, fold under their latest', async () => {
   const { earlierVerdicts } = await import('../src/github.ts');
   const v = (id: string, author: string, state: string | undefined, at: string, bot = false) => ({ id, author, state: state as any, at, bot });
   const got = earlierVerdicts([
     v('r1', 'andika', 'CHANGES_REQUESTED', '1'), v('c2', 'andika', undefined, '2'), v('r3', 'budi', 'APPROVED', '3'),
-    v('r4', 'andika', 'APPROVED', '4'), v('r5', 'cubic', 'CHANGES_REQUESTED', '5', true), v('r6', 'cubic', 'APPROVED', '6', true),
+    v('r4', 'andika', 'APPROVED', '4'), v('r5', 'cubic', 'COMMENTED', '5', true), v('r6', 'cubic', 'COMMENTED', '6', true),
+    v('c7', 'actions', undefined, '7', true), v('c8', 'actions', undefined, '8', true), v('r9', 'andika', 'COMMENTED', '9'),
   ]);
-  assert.deepEqual([...got], [['r4', ['r1']]]); // comments, other people and bots untouched
+  assert.deepEqual([...got], [['r4', ['r1']], ['r6', ['r5']]]); // comments (a bot's reports too) and people's plain reviews untouched
 });
 
 test('markProps: a theme\'s colours for lgtm\'s marks only where they read at 4.5:1', async () => {

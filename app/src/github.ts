@@ -935,10 +935,12 @@ export async function getAskedPRs(org: string, login: string): Promise<QueueItem
   return (d.s.nodes.map(toItem) as QueueItem[]).sort((a, b) => a.waitingSince.localeCompare(b.waitingSince));
 }
 
-// A person's verdicts (approved, changes requested) that a later one of theirs replaced, by the latest one's id: the
+// A person's verdicts (approved, changes requested), or a bot's reviews, that a later one of theirs replaced, by the latest one's id: the
 // conversation folds them under it, and the index lists only the latest.
 export function earlierVerdicts(items: Pick<ConversationItem, 'id' | 'author' | 'state' | 'at' | 'bot'>[]): Map<string, string[]> {
-  const verdicts = items.filter((c) => !c.bot && (c.state === 'APPROVED' || c.state === 'CHANGES_REQUESTED')).sort((a, b) => a.at.localeCompare(b.at));
+  // A bot's reviews, whatever they say (an AI reviewer's summary on every push): only its latest is current. Its plain
+  // comments (CI reports, each its own, often edited in place) stay as they are.
+  const verdicts = items.filter((c) => (c.bot ? !!c.state && c.id.startsWith('r') : c.state === 'APPROVED' || c.state === 'CHANGES_REQUESTED')).sort((a, b) => a.at.localeCompare(b.at));
   const latest = new Map(verdicts.map((c) => [c.author, c.id]));
   const out = new Map<string, string[]>();
   for (const c of verdicts) if (latest.get(c.author) !== c.id) out.set(latest.get(c.author)!, [...(out.get(latest.get(c.author)!) ?? []), c.id]);
