@@ -615,13 +615,13 @@ main { padding: 16px; }
 .chunk [data-src], .chunk tr[data-src] > :first-child { position: relative; }
 .chunk [data-chg]:not(:has([data-chg])) { background: var(--add); box-shadow: -6px 0 0 var(--add), 6px 0 0 var(--add); }
 .chunk .demo-plus::before { /* the Settings preview's picture of the "+" (review.tsx RichView .md-plus) */
-  content: "+"; position: absolute; left: -36px; top: 0; width: 20px; height: 20px;
+  content: "+"; position: absolute; left: -36px; top: 50%; translate: 0 -50%; width: 20px; height: 20px;
   font: bold calc(14px * var(--cs))/calc(20px * var(--cs)) var(--sans); text-align: center; color: #fff; background: var(--accent); border-radius: 4px;
 }
-/* Rendered markdown's "+" (review.tsx RichView): centred on the file's left edge, level with the block pointed at. */
+/* Rendered markdown's "+" (review.tsx RichView): centred on the file's left edge, and on the height of the block pointed at. */
 .rich-file { position: relative; }
 .md-plus {
-  position: absolute; left: calc(-10px * var(--cs)); z-index: 2; width: calc(18px * var(--cs)); height: calc(18px * var(--cs)); margin-top: 2px; padding: 0; border: 0;
+  position: absolute; left: calc(-10px * var(--cs)); z-index: 2; width: calc(18px * var(--cs)); height: calc(18px * var(--cs)); translate: 0 -50%; padding: 0; border: 0;
   font: bold calc(14px * var(--cs))/calc(18px * var(--cs)) var(--sans); text-align: center; color: #fff; background: var(--accent); border-radius: 4px; cursor: pointer;
 }
 /* Comments mounted inside rendered markdown (under a list item, table row, or code line) shed the block's styling. */

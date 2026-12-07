@@ -5321,7 +5321,7 @@ function RichView({ file, hunks, ctx, threads, drafts, stand }: BodyProps) {
     if (!el || !r.contains(el) || el.hasAttribute('data-nd')) return setPlus(null);
     const [a, b] = el.getAttribute('data-src')!.split('-').map(Number);
     if (!anchor(hunks, a, b)) return setPlus(null);
-    const top = Math.round(el.getBoundingClientRect().top - box.top);
+    const rect = el.getBoundingClientRect(), top = Math.round(rect.top - box.top + rect.height / 2); // its middle (style.css centres the "+" on it)
     setPlus((p) => (p?.el === el && p.top === top ? p : { el, top }));
   };
   const commentOn = (el: Element) => {
