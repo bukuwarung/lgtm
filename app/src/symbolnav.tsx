@@ -109,7 +109,7 @@ export function SymbolNav({ ix, repoSearch, go, peek, usageKey }: { ix: CodeInde
             onMouseEnter={() => !u.old && popRef.current && peek?.show({ path: u.path, line: u.line, go: () => (setOpen(null), go(u.path, u.line, false)) }, popRef.current)}
             onFocus={() => !u.old && popRef.current && peek?.show({ path: u.path, line: u.line, go: () => (setOpen(null), go(u.path, u.line, false)) }, popRef.current)}
             onMouseLeave={() => peek?.out()}
-            title={`${u.path}:${u.line}`}
+            title={u.old ? `${u.path}:${u.line}` : undefined} // one with a preview: it names the file, and a tooltip would cover it
           >
             <span class="sym-at">{fileLabel(u.path)}:{u.line}</span>
             <code>{mark(u.text, name)}</code>

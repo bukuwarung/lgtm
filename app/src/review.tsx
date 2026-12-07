@@ -5179,7 +5179,7 @@ function SpecPeek({ p, ix, onEnter, onLeave, onGo }: { p: PeekAt; ix: CodeIndex;
   const below = p.at.bottom + 320 < innerHeight;
   const style = { left: `${Math.min(p.at.left, innerWidth - 580)}px`, ...(below ? { top: `${p.at.bottom + 6}px` } : { bottom: `${innerHeight - p.at.top + 6}px` }) };
   return (
-    <div class={doc ? 'spec-peek doc' : 'spec-peek'} style={style} onMouseEnter={onEnter} onMouseLeave={onLeave} onClick={onGo} title="Go there">
+    <div class={doc ? 'spec-peek doc' : 'spec-peek'} style={style} onMouseEnter={onEnter} onMouseLeave={onLeave} onClick={onGo} aria-label="Go there">
       <div class="spec-peek-h">
         <b>{base(p.path)}</b>
         {p.line ? `:${p.line}` : ''} <small>{rest(dir(p.path), p.path)}</small>
