@@ -1022,10 +1022,10 @@ export function ShortcutIndex({ filter, commits = [], atCommit, fromCommit, read
   const viewedCount = files.filter((f) => viewed.has(f.filename)).length;
   const failing = checks?.filter((c) => c.state === 'failure').length ?? 0;
   const rerunnable = checks?.filter((c) => c.state === 'failure' && c.jobId && runOf(c)) ?? [];
-  const bots = conversation.filter((c) => c.bot);
   // Mine first, grouped; on someone else's PR the rest of the people fold away (on mine, they're what I'm reading).
   const minePR = !!me && pr.user.login === me;
-  const replaced = new Set([...earlierVerdicts(conversation).values()].flat()); // folded under the same person's later verdict
+  const replaced = new Set([...earlierVerdicts(conversation).values()].flat()); // folded under the same person's later verdict, or a bot's later review
+  const bots = conversation.filter((c) => c.bot && !replaced.has(c.id));
   const myConv = conversation.filter((c) => !c.bot && !!me && c.author === me && !replaced.has(c.id)).length;
   const othersConv = conversation.filter((c) => !c.bot && c.author !== me && !replaced.has(c.id)).length;
   const convEntry = (c: ConversationItem, i: number) => (
@@ -1262,7 +1262,7 @@ export function ShortcutIndex({ filter, commits = [], atCommit, fromCommit, read
         {bots.length + tiers.bot.length > 0 && (
           <Fold k={`ix-bots:${minePR ? 'mine' : 'theirs'}`} initial={!foldBots} class="ix-ckgroup">
             <summary><Octicon name="dependabot" /> {bots.length + tiers.bot.length} from bots</summary>
-            {conversation.map((c, i) => c.bot && convEntry(c, i))}
+            {conversation.map((c, i) => c.bot && !replaced.has(c.id) && convEntry(c, i))}
             {tiers.bot.map((t) => threadEntry(t, 'bot'))}
           </Fold>
         )}
