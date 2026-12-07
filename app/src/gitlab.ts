@@ -26,7 +26,8 @@ const num = (g: string) => Number(g.slice(g.lastIndexOf('/') + 1));
 // Web addresses, as github.com's are built elsewhere.
 export const webOf = (repo: string) => `https://${repo}`;
 export const mrUrl = (repo: string, n: number) => `${webOf(repo)}/-/merge_requests/${n}`;
-export const blobUrl = (repo: string, ref: string, path: string, line?: number) => `${webOf(repo)}/-/blob/${ref}/${path}${line ? `#L${line}` : ''}`;
+export const blobUrl = (repo: string, ref: string, path: string, line?: number, end?: number) =>
+  `${webOf(repo)}/-/blob/${ref}/${path}${line ? `#L${line}${end && end !== line ? `-${end}` : ''}` : ''}`;
 const abs = (host: string, url?: string | null) => (url ? (url.startsWith('/') ? `https://${host}${url}` : url) : undefined);
 // GitLab renders links to its own pages ("/user", "/uploads/…") without the host.
 const absHtml = (host: string, html?: string | null) => (html ?? '').replace(/(\s(?:href|src|data-src)=")\/(?!\/)/g, `$1https://${host}/`);

@@ -5340,7 +5340,7 @@ function RichView({ file, hunks, ctx, threads, drafts, stand }: BodyProps) {
   }, [tFrom, tTo]);
   const dragPlus = (e: PointerEvent) => {
     const r = root.current, from = plus?.el;
-    if (e.button !== 0 || !r || !from) return;
+    if (e.button !== 0 || e.shiftKey || e.altKey || !r || !from) return; // shift- and ⌥-click: plusClick
     e.preventDefault();
     const x = r.getBoundingClientRect().left + parseFloat(getComputedStyle(r).paddingLeft) + 2;
     const [a0, b0] = span(from);
@@ -5366,6 +5366,42 @@ function RichView({ file, hunks, ctx, threads, drafts, stand }: BodyProps) {
     };
     addEventListener('pointermove', move);
     addEventListener('pointerup', up);
+  };
+  // A block's lines at this PR's commit on GitHub or GitLab, to share: ⌥-click its "+", or its right-click menu.
+  const blockUrl = (el: Element) => ((s) => blobWebUrl(ctx.headRepo, ctx.pr.head.sha, path, s[0], s[1]))(span(el));
+  const copyBlockLink = (el: Element) => {
+    const [a, b] = span(el);
+    const toast = (text: string) => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text, ms: 2500 } }));
+    void copyText(blockUrl(el)).then(() => toast(`Link to line${a === b ? ` ${a}` : `s ${a}–${b}`} copied`), () => toast("Couldn't copy the link"));
+  };
+  // The "+" clicked: a comment on its block; shift-click stretches the comment being written to it (as a diff's line
+  // numbers do), ⌥-click copies a link to its lines.
+  const plusClick = (e: MouseEvent, el: Element) => {
+    if (dragged.current) return;
+    if (e.altKey) return copyBlockLink(el);
+    const [a, b] = span(el);
+    const at = e.shiftKey && t?.side === 'RIGHT' && t.line ? anchor(hunks, Math.min(t.startLine ?? t.line, a), Math.max(t.line, b)) : null;
+    if (at) ctx.setTarget({ path, side: 'RIGHT', ...at });
+    else commentOn(el);
+  };
+  // Right-click a block (in the app): what its "+" does, in one menu, as a diff line's. Selected text, links, pictures
+  // and comments keep the system's own.
+  const blockMenu = async (e: MouseEvent) => {
+    const tgt = e.target as Element;
+    if (!isDesktop || tgt.closest('a, img, video, .note-host, .notes, .removed, .md-plus') || getSelection()?.toString()) return;
+    const found = tgt.closest('[data-src]'), el = found && innermost(found, e.clientY);
+    if (!el || !root.current?.contains(el)) return;
+    e.preventDefault();
+    const [a, b] = span(el), many = a !== b;
+    const { Menu } = await import('@tauri-apps/api/menu');
+    const menu = await Menu.new({
+      items: [
+        ...(!el.hasAttribute('data-nd') && anchor(hunks, a, b) ? [{ text: many ? 'Comment on These Lines' : 'Comment on This Line', action: () => commentOn(el) }] : []),
+        { text: many ? 'Copy Link to Lines' : 'Copy Link to Line', action: () => copyBlockLink(el) },
+        { text: `Open on ${site(ctx.repo)}`, action: () => void openExternal(blockUrl(el)) },
+      ],
+    });
+    await menu.popup();
   };
   // Text selected here, commented on (the Comment button under a selection): its blocks' lines, the text quoted.
   useEffect(() => {
@@ -5409,13 +5445,14 @@ function RichView({ file, hunks, ctx, threads, drafts, stand }: BodyProps) {
       ref={root}
       onPointerMove={aim}
       onPointerLeave={() => setPlus(null)}
+      onContextMenu={blockMenu}
       onMouseOver={peek.over}
       onMouseOut={peek.out}
       onClick={(e) => peek.click(e) || onDocClick(e, root.current, linkTo)}
     >
       {peek.node}
       {plus && (
-        <button class="md-plus" style={{ top: `${plus.top}px` }} title="Comment on these lines (drag for more)" aria-label="Comment on these lines" onPointerDown={dragPlus} onClick={() => !dragged.current && commentOn(plus.el)}>
+        <button class="md-plus" style={{ top: `${plus.top}px` }} title="Comment on these lines (drag for more, shift-click to stretch a comment to here, ⌥-click to copy a link)" aria-label="Comment on these lines" onPointerDown={dragPlus} onClick={(e) => plusClick(e, plus.el)}>
           +
         </button>
       )}

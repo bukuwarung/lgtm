@@ -126,8 +126,8 @@ export const site = (repo: string) => (isLab(repo) ? 'GitLab' : 'GitHub');
 // A PR's number as its site writes it: #12 on GitHub, !12 for a GitLab MR.
 export const numRef = (repo: string, n: number) => `${isLab(repo) ? '!' : '#'}${n}`;
 export const prWebUrl = (repo: string, n: number) => (isLab(repo) ? lab.mrUrl(repo, n) : `https://github.com/${repo}/pull/${n}`);
-export const blobWebUrl = (repo: string, ref: string, path: string, line?: number) =>
-  isLab(repo) ? lab.blobUrl(repo, ref, path, line) : `https://github.com/${repo}/blob/${ref}/${path}${line ? `#L${line}` : ''}`;
+export const blobWebUrl = (repo: string, ref: string, path: string, line?: number, end?: number) =>
+  isLab(repo) ? lab.blobUrl(repo, ref, path, line, end) : `https://github.com/${repo}/blob/${ref}/${path}${line ? `#L${line}${end && end !== line ? `-L${end}` : ''}` : ''}`;
 // A PR from its address: a github.com PR ("o/r/pull/1", with or without the site), or a GitLab MR
 // ("gitlab.example.com/group/sub/project/-/merge_requests/1"; lgtm's own route for it is "host/group/…/project/pull/1").
 export function parsePrUrl(s: string): { repo: string; n: number } | null {

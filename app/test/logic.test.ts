@@ -817,6 +817,14 @@ test('translations: a changed string against the other languages', async () => {
   assert.deepEqual(Object.fromEntries(translationNotes(changed, [{ ...updated, changed: new Set(['sent']) }])), {});
 });
 
+test('blobWebUrl: a line or a range, as each site writes it', async () => {
+  const { blobWebUrl } = await import('../src/github.ts');
+  assert.equal(blobWebUrl('o/r', 'abc', 'a.md', 5), 'https://github.com/o/r/blob/abc/a.md#L5');
+  assert.equal(blobWebUrl('o/r', 'abc', 'a.md', 5, 9), 'https://github.com/o/r/blob/abc/a.md#L5-L9');
+  assert.equal(blobWebUrl('o/r', 'abc', 'a.md', 5, 5), 'https://github.com/o/r/blob/abc/a.md#L5');
+  assert.equal(blobWebUrl('gitlab.com/g/p', 'abc', 'a.md', 5, 9), 'https://gitlab.com/g/p/-/blob/abc/a.md#L5-9');
+});
+
 test('collapseReviews: comments posted one by one are one review, its strongest verdict', async () => {
   const { collapseReviews } = await import('../src/github.ts');
   const at = (m: number) => new Date(Date.UTC(2026, 10, 3, 7, m)).toISOString();
