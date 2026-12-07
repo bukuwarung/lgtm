@@ -5332,6 +5332,12 @@ function RichView({ file, hunks, ctx, threads, drafts, stand }: BodyProps) {
   // Dragging the "+" down (or up) over paragraphs, items, rows: all of them, as the diff's numbers.
   const dragged = useRef(false);
   const span = (el: Element) => el.getAttribute('data-src')!.split('-').map(Number);
+  // The blocks a comment being written is on stay tinted, as a diff's lines do (data-tgt): the innermost ones it covers.
+  const [tFrom, tTo] = t?.side === 'RIGHT' && t.line ? [t.startLine ?? t.line, t.line] : [0, -1];
+  useEffect(() => {
+    const hit = (x: Element) => ((s) => s[1] >= tFrom && s[0] <= tTo)(span(x));
+    for (const x of root.current?.querySelectorAll('[data-src]:not([data-nd])') ?? []) x.classList.toggle('tgt', hit(x) && ![...x.querySelectorAll('[data-src]')].some(hit));
+  }, [tFrom, tTo]);
   const dragPlus = (e: PointerEvent) => {
     const r = root.current, from = plus?.el;
     if (e.button !== 0 || !r || !from) return;

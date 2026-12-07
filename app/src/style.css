@@ -551,8 +551,8 @@ main { padding: 16px; }
 .file:hover { content-visibility: visible; }
 .diff tr[data-tgt] > td, .diff tr.drag-sel > td, .split-row > [data-tgt], .split-row > .drag-sel { background-image: linear-gradient(color-mix(in srgb, var(--accent) 18%, transparent), color-mix(in srgb, var(--accent) 18%, transparent)); } /* the lines a comment being written is on, and those being dragged over (review.tsx dragFrom) */
 .diff tr.cover > td, .split-row > .cover { background-image: linear-gradient(color-mix(in srgb, #d4a72c 22%, transparent), color-mix(in srgb, #d4a72c 22%, transparent)); } /* a thread's lines while it's pointed at (review.tsx data-on), as GitHub's yellow */
-.rich-file [data-src].drag-sel, .rich-file [data-src].cover { border-radius: 4px; box-shadow: 0 0 0 4px var(--tint); background-color: var(--tint); }
-.rich-file [data-src].drag-sel { --tint: color-mix(in srgb, var(--accent) 14%, transparent); }
+.rich-file [data-src]:is(.drag-sel, .tgt, .cover) { border-radius: 4px; box-shadow: 0 0 0 4px var(--tint); background-color: var(--tint); }
+.rich-file [data-src]:is(.drag-sel, .tgt) { --tint: color-mix(in srgb, var(--accent) 14%, transparent); }
 .rich-file [data-src].cover { --tint: color-mix(in srgb, #d4a72c 20%, transparent); }
 .rich-file [data-src].drag-sel [data-src].drag-sel { background: none; box-shadow: none; } /* a list's items: the list's tint only */
 .diff tr:hover:not(.x) > .num + .num, .split-row > .num:not(.none):is(:hover, :has(+ .code:hover)) { background: color-mix(in srgb, var(--accent) 14%, transparent); }
