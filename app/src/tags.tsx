@@ -139,13 +139,13 @@ export const Lines = ({ n = 3 }: { n?: number }) => (
 export const num = (n: number) => n.toLocaleString();
 
 // A branch name or commit SHA that copies on click (`text`: the whole of it, when what shows is shortened).
-export function CopyCode({ children, text }: { children: string; text?: string }) {
+export function CopyCode({ children, text }: { children: string; text?: string } | { children: ComponentChildren; text: string }) {
   const [done, setDone] = useState(false);
   return (
     <code
       class={done ? 'copyable copied' : 'copyable'}
-      title={done ? 'Copied' : `Copy ${text ?? children}`}
-      onClick={(e) => (e.preventDefault(), e.stopPropagation(), copyText(text ?? children).then(() => (setDone(true), setTimeout(() => setDone(false), 1200)), () => {}))}
+      title={done ? 'Copied' : `Copy ${text ?? String(children)}`}
+      onClick={(e) => (e.preventDefault(), e.stopPropagation(), copyText(text ?? String(children)).then(() => (setDone(true), setTimeout(() => setDone(false), 1200)), () => {}))}
     >
       {children}
     </code>

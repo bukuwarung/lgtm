@@ -6523,6 +6523,19 @@ function DraftForm({ ctx }: { ctx: Ctx }) {
   );
 }
 
+// A branch's name, copied on click; too long for its line, its start gives way and its last part stays
+// ("BUKU-14991-saku-…/1-state-and-viewmodel": what tells a stack's branches apart).
+function Branch({ name, text }: { name: string; text?: string }) {
+  const slash = name.lastIndexOf('/');
+  const at = slash > 0 && name.length - slash <= 32 ? slash : Math.max(0, name.length - 16);
+  return (
+    <CopyCode text={text ?? name}>
+      {at > 0 && <span class="br-head">{name.slice(0, at)}</span>}
+      <span class="br-tail">{name.slice(at)}</span>
+    </CopyCode>
+  );
+}
+
 // The Jira ticket the PR names, so the review can be held against its intent without leaving the page.
 // Tickets as last loaded, so a PR shows its ticket at once (no jump when Jira answers); refreshed each time. The 40
 // most recent are kept.
@@ -7260,12 +7273,7 @@ function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads
             {k ? ', ' : ' · assigned to '}
             <span class="person-link" onClick={toPerson(a.login, repo)} title={`@${a.login}`}>{shownName(a.login, repo)}</span>
           </span>
-        ))}
-        {/* Where it goes, as GitHub's "wants to merge into base from head" (a fork's branch with its owner); click copies. */}
-        <span class="pr-branches" title={`${pr.merged ? 'Merged' : 'To merge'} into ${pr.base.ref}, from ${pr.head.ref}`}>
-          {' · into '}<CopyCode>{pr.base.ref}</CopyCode>{' from '}
-          <CopyCode text={pr.head.ref}>{pr.head.repo && pr.head.repo.full_name !== repo ? `${pr.head.repo.owner.login}:${pr.head.ref}` : pr.head.ref}</CopyCode>
-        </span>{' '}
+        ))}{' '}
         <Edited id={pr.node_id} /><CopyLink url={pr.html_url} />
         <ReactPick id={pr.node_id} />
         {(canEdit || me === pr.user.login) && !editing && (
@@ -7273,6 +7281,14 @@ function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads
             <Octicon name="pencil" />
           </button>
         )}
+        {/* Where it goes, as GitHub's "wants to merge into base from head" (a fork's branch with its owner); click copies.
+            Last, and one piece: on the author's line when it fits, else a line of its own (the buttons above stay with
+            the author), long names cut in the middle (Branch). No "·" before it: it would hang at a wrapped line's end. */}
+        {' '}
+        <span class="pr-branches" title={`${pr.merged ? 'Merged' : 'To merge'} into ${pr.base.ref}, from ${pr.head.ref}`}>
+          into <Branch name={pr.base.ref} /> from{' '}
+          <Branch name={pr.head.repo && pr.head.repo.full_name !== repo ? `${pr.head.repo.owner.login}:${pr.head.ref}` : pr.head.ref} text={pr.head.ref} />
+        </span>
         {editing ? (
           <EditDescription pr={pr} repo={repo} mentions={mentions} start={retryDesc} onDone={() => (setEditing(false), setRetryDesc(null))}
             onFail={(f, why) => (setRetryDesc(f), setEditing(true), dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Couldn't save it: ${why}`, ms: 5000 } })))} />
