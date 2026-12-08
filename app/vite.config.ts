@@ -44,6 +44,8 @@ export default defineConfig({
       load: (id) => (id === '\0hljs-languages' ? hljsLanguages() : undefined),
     },
   ],
-  esbuild: { jsx: 'automatic', jsxImportSource: 'preact' },
+  // light-dark() kept as written (the minifier otherwise rewrites it for older browsers, into variables an inline
+  // color-scheme can't switch: Settings' theme cards).
+  build: { cssTarget: ['safari17.5', 'chrome123', 'firefox120'] },
   define: { __APP_VERSION__: JSON.stringify(version), __DEV_BUILD__: JSON.stringify(dev), __COMMIT__: JSON.stringify(commit) },
 });
