@@ -1110,6 +1110,14 @@ async function saveImage(img: HTMLImageElement): Promise<string> {
   const { invoke } = await import('@tauri-apps/api/core');
   return invoke<string>('save_media', bytes, { headers: { 'x-name': img.dataset.name?.replace(/[^\w. -]/g, '_') || mediaName(img.currentSrc, img.alt) } });
 }
+// PDFs (a changed one's before and after, in that order) in one Preview window, saved as temp files from the bytes
+// the page has; in a browser, each in a tab of its own.
+export async function openPdfs(pdfs: { bytes: ArrayBuffer; name: string }[]) {
+  if (!isDesktop) return pdfs.forEach((p) => window.open(URL.createObjectURL(new Blob([p.bytes], { type: 'application/pdf' })), '_blank', 'noopener'));
+  const { invoke } = await import('@tauri-apps/api/core');
+  const paths = await Promise.all(pdfs.map((p) => invoke<string>('save_media', new Uint8Array(p.bytes), { headers: { 'x-name': p.name.replace(/[^\w. -]/g, '_') } })));
+  await command('open_media', { paths, app: 'Preview' });
+}
 // The pictures of a comment, description or document, in order: not emoji, avatars or badges (a bot's "Review in…"
 // button is an image too: anything under 80 pixels tall stays a link).
 // A changed image file's preview in the diff (.vector-preview: its old and new versions) is one, icons too.

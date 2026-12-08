@@ -10,6 +10,7 @@ import { isGenerated, parseGeneratedRules } from '../src/gitattributes.ts';
 import { highlightCode, highlightHunks, rainbow, languageFor, majorityLanguage, splitLines } from '../src/highlight.ts';
 import { setEmojiMap } from '../src/emoji.ts';
 import { isMarkdown, md, renderChunks, toggleTask } from '../src/markdown.ts';
+import { csvRecords, richDoc } from '../src/richfiles.ts';
 import { findStacks } from '../src/stacks.ts';
 
 const patch = [
@@ -1810,4 +1811,22 @@ test('noQuickActions: an agent line starting with / is escaped for GitLab, but n
   assert.equal(noQuickActions('Looks fine.\n/approve\n  /merge'), 'Looks fine.\n\\/approve\n  \\/merge');
   assert.equal(noQuickActions('Fix:\n```suggestion\n// a comment\n/path\n```\n/label ~x'), 'Fix:\n```suggestion\n// a comment\n/path\n```\n\\/label ~x');
   assert.equal(noQuickActions('a /b c'), 'a /b c');
+});
+
+test('CSV rows keep their lines (a quoted field over two lines, "" and the separator inside quotes)', () => {
+  assert.deepEqual(csvRecords('a,b\n1,"x, ""y""\nz"\n2,3', ','), [
+    { start: 1, end: 1, cells: ['a', 'b'] },
+    { start: 2, end: 3, cells: ['1', 'x, "y"\nz'] },
+    { start: 4, end: 4, cells: ['2', '3'] },
+  ]);
+});
+
+test("a notebook's cells, source lines and outputs carry the JSON lines they're on", () => {
+  const nb = JSON.stringify({ cells: [{ cell_type: 'code', execution_count: 1, metadata: {}, outputs: [{ output_type: 'stream', name: 'stdout', text: ['hi\n'] }], source: ['x = 1\n', 'print(x)'] }], metadata: {}, nbformat: 4, nbformat_minor: 5 }, null, 1);
+  const lines = nb.split('\n');
+  const at = (t: string) => lines.findIndex((l) => l.includes(t)) + 1;
+  const { chunks } = richDoc('ipynb', nb, new Set([at('print(x)')]));
+  assert.equal(chunks.length, 1);
+  assert.match(chunks[0].html, new RegExp(`data-src="${at('print(x)')}-${at('print(x)')}" data-chg=""`));
+  assert.match(chunks[0].html, new RegExp(`class="nb-out" data-src="${at('"output_type"') - 1}-`));
 });

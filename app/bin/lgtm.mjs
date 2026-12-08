@@ -1183,7 +1183,7 @@ const INLINE = (() => {
     return '';
   }
 })();
-const CSP = `default-src 'self'; script-src 'self'${INLINE}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self' https:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'`;
+const CSP = `default-src 'self'; script-src 'self'${INLINE}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; frame-src blob:; font-src 'self' data:; connect-src 'self' https:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'`;
 const server = createServer(async (req, res) => {
   // DNS-rebinding guard: a hostile site resolving its own name to 127.0.0.1 sends its own Host header.
   if (!HOSTS.has(req.headers.host ?? '')) return res.writeHead(403).end();

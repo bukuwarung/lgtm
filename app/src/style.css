@@ -2209,3 +2209,35 @@ button.link.commit-reply { display: inline-flex; align-items: center; gap: 4px; 
 .ix-notes { list-style: none; margin: 0 8px 6px 22px; padding: 0; font-size: calc(12px * var(--ts)); }
 .ix-notes li { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ix-notes li .octicon { vertical-align: -2px; margin-right: 4px; }
+
+/* CSV and TSV, rendered (richfiles.ts): a table per row, each column as wide in all of them, scrolling sideways together;
+   the line number first. A comment under a row stays in view (sticky) however far the table is scrolled. */
+.rich-scroll { overflow-x: auto; margin-left: -44px; padding-left: 44px; } /* room for the Removed rows' "+" */
+.rich-file table.csv { display: table; table-layout: fixed; max-width: none; margin: 0; overflow: visible; border-collapse: collapse; font: calc(12px * var(--ts))/1.5 var(--mono); }
+.rich-file table.csv :is(td, th) { padding: 2px 8px; border: 0; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; background: none; }
+.rich-file table.csv .csv-n { border-left: 1px solid var(--border); color: var(--muted); text-align: right; -webkit-user-select: none; user-select: none; }
+.rich-file table.csv thead :is(td, th) { border-top: 1px solid var(--border); background: var(--soft); font-weight: 600; }
+.rich-file table.csv .note-tr > td { padding: 4px 0; white-space: normal; overflow: visible; border-right: 0; }
+.rich-file table.csv .note-host { position: sticky; left: 0; max-width: min(820px, 80vw); }
+.removed-rich table.csv { margin: 0; }
+.removed-rich table.csv td { background: var(--del); color: var(--muted); }
+html.strike-removed .removed-rich :is(td, pre) { text-decoration: line-through; }
+.removed-rich pre { margin: 0; white-space: pre-wrap; color: var(--muted); font-size: calc(12px * var(--ts)); }
+
+/* Jupyter notebooks, rendered (richfiles.ts): each cell boxed, code with its run number and outputs under it. */
+.rich-file .nb-cell { margin: 0 0 12px; }
+.rich-file .nb-code, .rich-file .nb-raw { padding: 6px 10px 8px; border: 1px solid var(--border); border-radius: 6px; }
+.rich-file .nb-in { color: var(--muted); font: calc(11px * var(--ts)) var(--mono); margin-bottom: 2px; }
+.rich-file .nb-cell > pre { margin: 0; }
+.rich-file .nb-out { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border); overflow-x: auto; }
+.rich-file .nb-out pre { margin: 0; background: none; padding: 0; font-size: calc(12px * var(--ts)); }
+.rich-file .nb-out img { max-width: 100%; background: #fff; }
+.rich-file .nb-err { color: var(--delfg); }
+
+/* A PDF, drawn (review.tsx PdfPreview): before and after side by side, or the one version. */
+.pdf-pair, .pdf-one { display: grid; gap: 12px; padding: 12px 16px; }
+.pdf-pair { grid-template-columns: 1fr 1fr; }
+.pdf-pair figure, .pdf-one figure { margin: 0; }
+.pdf-pair figcaption { margin-bottom: 4px; font-size: calc(12px * var(--ts)); color: var(--muted); }
+.pdf-view { display: block; width: 100%; height: 70vh; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+.pdf-acts { margin: 0; padding-bottom: 0 !important; }

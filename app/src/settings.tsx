@@ -583,7 +583,7 @@ export function Settings() {
           <Flag k="centerFit" initial={false} label="Fill the window when a line in the diff is wider than that"  demo />
         </Flag>
         <Flag k="fileFooter" initial={false} label="Show a bar at the end of each file" hint="Name, Comment and Viewed, as in the header."  demo />
-        <Flag k="richMarkdown" initial={true} label="Show markdown files rendered" hint="Comment on any block. <> beside a file shows its source." demo>
+        <Flag k="richMarkdown" initial={true} label="Show markdown, CSV, notebook and Mermaid files rendered" hint="Comment on any block, row, cell or line. <> beside a file shows its source." demo>
           <Flag k="strikeRemoved" initial={false} label="Strike through removed text"   demo />
         </Flag>
         <MermaidLayout />

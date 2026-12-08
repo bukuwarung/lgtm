@@ -19,7 +19,8 @@ import {
   ticketPRs, linkedIssues, prDeployments, stopEnvironment, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, treeWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, reopenPR, convertToDraft, setMaintainerEdits, archivePR, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
 import { highlightBlocks, highlightCode, highlightHunks, languageFor, majorityLanguage, splitLines } from './highlight.ts';
 import { loadLanguages } from './languages.ts';
-import { isMarkdown, md, onDocClick, renderChunks, tidyDoc, toggleTask } from './markdown.ts';
+import { isMarkdown, md, onDocClick, tidyDoc, toggleTask } from './markdown.ts';
+import { richDoc, richKind } from './richfiles.ts';
 import { changePosted, CommentMenu, Edited, ReactPick, Reactions, editUnderMouse, loadSocial, postedNow, menuUnderMouse, commentUnderMouse, reactUnderMouse, useSocial } from './social.tsx';
 import { renderMermaid } from './mermaid.ts';
 import { renderMath } from './math.ts';
@@ -35,7 +36,7 @@ import { fillSlack, firstParagraph, isAway, lateFor, prValues, QA_CHANNEL, slack
 import { EmojiTextarea, SlackPreview, StatusMark, useSlackEmoji } from './emojibox.tsx';
 import { docBlocks, docParts, docSyntax, editedDocBlocks, lineCommentBlocks, lineCommentSyntax, testPhase, type DocBlock } from './docs.ts';
 import { isArchivedSpec, deletedTests, inTests, moduleLabel, moduleName, modulesOf, moduleView, PLAN_AT, reviewOrder, reviewPlan, stepIcon, stepOrder, untested, type BuildRoot, type PlanStep, fileLabel, knowFiles } from './files.ts';
-import { setPageName, closeOnBackdrop, checkSlackChannel, composing, dropNotices, markDoneOnSlack, slackSeen, notifyAgentDone, noteReadSaved, getSlackPeople, slackFindsByEmail, rememberPR, agentMod, MOD_INSTALL, qaSeen, qaThreads, seeQa, type QaThread, fetchIntegrations, postSlack, SLACK_CHANNEL, slackPresence, type SlackPresence, reportError, ask, askText, slackRequest, type SlackRequest, ticketsToReview, againInThread, askFor, slackReply, slackSentTo, closeTold, closedOnSlack, ticketsToQa, copyText, own, useStoredValue, mapOnSlack, rememberPeople, ago, backToSession, archiveLinked, claudeSessionState, linkNewClaude, seenClaudePR, unlinkSession, type SessionState, linkedSession, prCache, claudeFolder, agentSkill, openExternal, isDesktop, fetchJira, useFoldBots, slackEscape, getClaudeSessions, type ClaudeSession, notifySlack, openAppLink, slackStatus, storage, useBots, useStoredFlag, type JiraIssue, type SlackThread, type SlackSent, slackDelete, useDismiss, repoLabel, shortLogin, offerUndo, useMedia, faceOf, personKey, pictureOf, pageTerm, shownName, shownAt, WHY_CLOSE, lookedDrafts, markLooked, createJira } from './platform.ts';
+import { openPdfs, setPageName, closeOnBackdrop, checkSlackChannel, composing, dropNotices, markDoneOnSlack, slackSeen, notifyAgentDone, noteReadSaved, getSlackPeople, slackFindsByEmail, rememberPR, agentMod, MOD_INSTALL, qaSeen, qaThreads, seeQa, type QaThread, fetchIntegrations, postSlack, SLACK_CHANNEL, slackPresence, type SlackPresence, reportError, ask, askText, slackRequest, type SlackRequest, ticketsToReview, againInThread, askFor, slackReply, slackSentTo, closeTold, closedOnSlack, ticketsToQa, copyText, own, useStoredValue, mapOnSlack, rememberPeople, ago, backToSession, archiveLinked, claudeSessionState, linkNewClaude, seenClaudePR, unlinkSession, type SessionState, linkedSession, prCache, claudeFolder, agentSkill, openExternal, isDesktop, fetchJira, useFoldBots, slackEscape, getClaudeSessions, type ClaudeSession, notifySlack, openAppLink, slackStatus, storage, useBots, useStoredFlag, type JiraIssue, type SlackThread, type SlackSent, slackDelete, useDismiss, repoLabel, shortLogin, offerUndo, useMedia, faceOf, personKey, pictureOf, pageTerm, shownName, shownAt, WHY_CLOSE, lookedDrafts, markLooked, createJira } from './platform.ts';
 import { adfToMarkdown, jiraKeys, knowJiraKeys, withKey } from './jira.ts';
 import { changedRange, changedStrings, isLocaleDir, isStringsXml, parseString, stringHtml, stringsOf, translationNotes } from './strings.ts';
 import { agentRunOf, offerConflictFix, reviewNow } from './agentreview.ts';
@@ -4080,7 +4081,7 @@ function FileSection({ file, ctx, threads: all, drafts, viewed, collapsed, onTog
     });
     await menu.popup();
   };
-  const canRich = isMarkdown(file.filename) && file.status !== 'removed' && !!file.patch;
+  const canRich = !!richKind(file.filename) && file.status !== 'removed' && !!file.patch; // Markdown, CSV/TSV, notebooks (richfiles.ts)
   const [stringsView] = useStoredFlag('stringsView', true);
   const [translationChecks] = useStoredFlag('translationChecks', true);
   const [lintBaselines] = useStoredFlag('lintBaselines', true);
@@ -4219,6 +4220,11 @@ function FileSection({ file, ctx, threads: all, drafts, viewed, collapsed, onTog
       {manifestSummary && isManifest(path) && (near || ctx.renderAll) && <ManifestSummary file={file} ctx={ctx} />}
       {canPreview && preview && (near || ctx.renderAll) ? (
         <ImagePreview file={file} ctx={ctx} onFail={() => (setCanPreview(false), setPreview(false))} />
+      ) : PDF.test(path) && !file.patch && file.status !== 'renamed' && (near || ctx.renderAll) ? (
+        <>
+          {checkBinaries && <BinaryInfo file={file} ctx={ctx} />}
+          <PdfPreview file={file} ctx={ctx} />
+        </>
       ) : checkBinaries && !file.patch && !file.additions && !file.deletions && file.status !== 'renamed' && (near || ctx.renderAll) ? (
         <BinaryInfo file={file} ctx={ctx} />
       ) : !file.patch ? (
@@ -4278,6 +4284,53 @@ const BINARY_KINDS: [RegExp, string][] = [
 ];
 const BIG = 1024 * 1024;
 const bytes = (n: number) => (n < 1024 ? `${n} B` : n < BIG ? `${(n / 1024).toFixed(1)} KB` : `${(n / BIG).toFixed(1)} MB`);
+// A PDF drawn as GitHub shows one (the version before and after, when changed): fetched and shown from a blob of
+// lgtm's own, typed PDF, so the browser's viewer draws it. Comments on it are the file's (its header's button).
+const PDF = /\.pdf$/i;
+function PdfPreview({ file, ctx }: { file: File; ctx: Ctx }) {
+  const path = file.filename;
+  type Pdf = { url: string; bytes: ArrayBuffer } | null;
+  const [pdfs, setPdfs] = useState<{ was: Pdf; now: Pdf } | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    const made: string[] = [];
+    const one = async (repo: string, p: string, ref: string): Promise<Pdf> => {
+      const u = await getDownloadUrl(repo, p, ref);
+      if (!u) return null;
+      const bytes = await (await fetch(u)).arrayBuffer();
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+      return made.push(url), { url, bytes };
+    };
+    Promise.all([
+      file.status === 'added' ? null : one(ctx.repo, file.previous_filename ?? path, ctx.pr.base.sha),
+      file.status === 'removed' ? null : one(ctx.headRepo, path, ctx.pr.head.sha),
+    ]).then(([was, now]) => setPdfs({ was, now }), (e) => setErr(e.message));
+    return () => made.forEach((u) => URL.revokeObjectURL(u));
+  }, [file.sha]);
+  if (err) return <p class="error pad">Couldn't load the PDF: {err}</p>;
+  if (!pdfs) return <div class="pad"><Lines n={3} /></div>;
+  const both = pdfs.was && pdfs.now;
+  const name = path.split('/').pop()!.replace(/\.pdf$/i, '');
+  const open = () =>
+    openPdfs([pdfs.was && { bytes: pdfs.was.bytes, name: both ? `${name} (before).pdf` : `${name}.pdf` }, pdfs.now && { bytes: pdfs.now.bytes, name: both ? `${name} (after).pdf` : `${name}.pdf` }].filter((x) => !!x)).catch((e) =>
+      dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Couldn't open it: ${e.message}`, ms: 4000 } })));
+  return (
+    <>
+      <p class="pdf-acts pad">
+        <button onClick={open} title={both ? 'Both versions in one Preview window, before first' : undefined}>{isDesktop ? 'Open in Preview' : 'Open'}</button>
+      </p>
+      <div class={both ? 'pdf-pair' : 'pdf-one'}>
+        {([['was', 'Before'], ['now', 'After']] as const).map(([k, label]) => pdfs[k] && (
+          <figure>
+            {both && <figcaption>{label}</figcaption>}
+            <iframe class="pdf-view" src={pdfs[k]!.url} title={`${path}, ${label.toLowerCase()}`} />
+          </figure>
+        ))}
+      </div>
+    </>
+  );
+}
+
 function BinaryInfo({ file, ctx }: { file: File; ctx: Ctx }) {
   const path = file.filename;
   const [info, setInfo] = useState<{ was?: { size: number; lfs: boolean } | null; now?: { size: number; lfs: boolean } | null } | null>(null);
@@ -5383,7 +5436,8 @@ function RichView({ file, hunks, ctx, threads, drafts, stand }: BodyProps) {
   }, [src === undefined]);
   // Only diff lines take line comments, so sections outside the diff fold away (expandable, read-only).
   const inDiff = useMemo(() => new Set(hunks.flatMap((h) => h.lines.flatMap((l) => l.new ?? []))), [hunks]);
-  const chunks = useMemo(() => (src ? renderChunks(src, file.status === 'added' ? new Set() : addedLines(hunks), inDiff, ctx.mainLang) : []), [src, hunks]);
+  const doc = useMemo(() => (src ? richDoc(richKind(path) ?? 'md', src, file.status === 'added' ? new Set() : addedLines(hunks), inDiff, ctx.mainLang) : null), [src, hunks]);
+  const chunks = doc?.chunks ?? [];
   const [openRuns, setOpenRuns] = useState<Set<number>>(new Set());
   const removed = useMemo(() => removedRuns(hunks), [hunks]);
 
@@ -5417,7 +5471,7 @@ function RichView({ file, hunks, ctx, threads, drafts, stand }: BodyProps) {
     while (i > 0 && !chunks[i - 1].inDiff && !holdsNote(i - 1)) i--;
     return i;
   };
-  const hidden = (i: number) => !chunks[i].inDiff && !holdsNote(i) && !openRuns.has(runStart(i));
+  const hidden = (i: number) => !chunks[i].inDiff && !chunks[i].keep && !holdsNote(i) && !openRuns.has(runStart(i)); // keep: a table's header
 
   // The "+" for the block under the pointer (a paragraph, list item, table row, code line), as the diff's: centred on
   // the file's left edge, level with the block's first line, so it covers none of the text. One button for the view,
@@ -5554,7 +5608,7 @@ function RichView({ file, hunks, ctx, threads, drafts, stand }: BodyProps) {
           +
         </button>}
         <span class="removed-label">Removed</span>
-        <pre>{r.lines.join('\n')}</pre>
+        {doc?.removed ? <div class="removed-rich" dangerouslySetInnerHTML={{ __html: doc.removed(r.lines) }} /> : <pre>{r.lines.join('\n')}</pre>}
         <Notes
           ctx={ctx}
           threads={leftT.filter((x) => inRun(r, x.line))}
@@ -5565,25 +5619,9 @@ function RichView({ file, hunks, ctx, threads, drafts, stand }: BodyProps) {
     );
   };
 
-  return (
-    <div
-      class={`rich rich-file ${look.class}`}
-      style={look.style}
-      ref={root}
-      onPointerMove={aim}
-      onPointerLeave={() => setPlus(null)}
-      onContextMenu={blockMenu}
-      onMouseOver={peek.over}
-      onMouseOut={peek.out}
-      onClick={(e) => peek.click(e) || onDocClick(e, root.current, linkTo)}
-    >
-      {peek.node}
-      {plus && (
-        <button class="md-plus" style={{ top: `${plus.top}px` }} title="Comment on these lines (drag for more, shift-click to stretch a comment to here, ⌥-click to copy a link)" aria-label="Comment on these lines" onPointerDown={dragPlus} onClick={(e) => plusClick(e, plus.el)}>
-          +
-        </button>
-      )}
-      <Notes ctx={ctx} threads={orphanT} drafts={orphanD} form={t?.side === 'LEFT' && !removed.some((r) => inRun(r, t.line))} />
+  // The blocks, folded runs and removed lines; a table's rows scroll sideways together (.rich-scroll), the "+" outside it.
+  const body = (
+    <>
       {chunks.map((c, i) => {
         if (hidden(i)) {
           // The first of a run of folded sections stands in for the whole run.
@@ -5594,7 +5632,7 @@ function RichView({ file, hunks, ctx, threads, drafts, stand }: BodyProps) {
             <>
               {removed.filter((r) => markerSlot(r) === i).map(marker)}
               <button class="md-gap" onClick={() => setOpenRuns((s) => new Set(s).add(i))}>
-                ↕ Show {j - i} unchanged section{j - i === 1 ? '' : 's'}
+                ↕ Show {j - i} unchanged {j - i === 1 ? doc!.unit.slice(0, -1) : doc!.unit}
               </button>
             </>
           );
@@ -5624,6 +5662,28 @@ function RichView({ file, hunks, ctx, threads, drafts, stand }: BodyProps) {
         );
       })}
       {removed.filter((r) => markerSlot(r) === chunks.length).map(marker)}
+    </>
+  );
+  return (
+    <div
+      class={`rich rich-file ${look.class}`}
+      style={look.style}
+      ref={root}
+      onPointerMove={aim}
+      onPointerLeave={() => setPlus(null)}
+      onContextMenu={blockMenu}
+      onMouseOver={peek.over}
+      onMouseOut={peek.out}
+      onClick={(e) => peek.click(e) || onDocClick(e, root.current, linkTo)}
+    >
+      {peek.node}
+      {plus && (
+        <button class="md-plus" style={{ top: `${plus.top}px` }} title="Comment on these lines (drag for more, shift-click to stretch a comment to here, ⌥-click to copy a link)" aria-label="Comment on these lines" onPointerDown={dragPlus} onClick={(e) => plusClick(e, plus.el)}>
+          +
+        </button>
+      )}
+      <Notes ctx={ctx} threads={orphanT} drafts={orphanD} form={t?.side === 'LEFT' && !removed.some((r) => inRun(r, t.line))} />
+      {doc?.unit === 'rows' ? <div class="rich-scroll">{body}</div> : body}
     </div>
   );
 }
