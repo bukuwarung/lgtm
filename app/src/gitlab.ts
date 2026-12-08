@@ -517,6 +517,20 @@ export async function submitLabReview(prId: string, commitOID: string, event: Re
 // takes: a comment on a range says so for its suggestion blocks.
 export const noteBody = (x: Pick<Draft, 'body' | 'line' | 'startLine'>) =>
   x.startLine && x.line && x.startLine < x.line ? x.body.replace(/^```suggestion[ \t]*$/gm, '```suggestion:-' + (x.line - x.startLine) + '+0') : x.body;
+// An agent's text, made inert for GitLab: a line starting with "/" would run as a quick action, as me (/approve, /merge,
+// /assign_reviewer), when the note is posted or its draft published, and an agent reads untrusted MR text. Escaped
+// (\/ shows as /), outside code blocks, where GitLab runs none and a suggestion must stay as written.
+export function noQuickActions(s: string) {
+  let code = '';
+  return s
+    .split('\n')
+    .map((l) => {
+      const fence = l.match(/^\s*(`{3,}|~{3,})/)?.[1];
+      if (fence && (!code || fence[0] === code[0] && fence.length >= code.length)) return (code = code ? '' : fence), l;
+      return code ? l : l.replace(/^(\s*)\//, '$1\\/');
+    })
+    .join('\n');
+}
 // An agent's findings (agentreview.ts): as draft notes of mine, not published (pending), or as discussions posted now
 // (comment: not as drafts, which publishing would send with any of mine), the summary with them.
 export async function postLabAgentFindings(repo: string, n: number, drafts: Draft[], summary: string, mode: 'pending' | 'comment') {
@@ -529,6 +543,8 @@ export async function postLabAgentFindings(repo: string, n: number, drafts: Draf
     const where = { base_sha: refs.baseSha, start_sha: refs.startSha, head_sha: refs.headSha, old_path: f?.previous_filename ?? x.path, new_path: x.path };
     return x.line ? { ...where, position_type: 'text', ...(await linePosition(x, f?.patch)) } : { ...where, position_type: 'file' };
   };
+  summary = noQuickActions(summary);
+  drafts = drafts.map((x) => ({ ...x, body: noQuickActions(x.body) }));
   if (mode === 'pending') {
     if (summary) await send(host, `${base}/draft_notes`, 'POST', { note: summary }); // none for a draft put back (Undo)
     for (const x of drafts) await send(host, `${base}/draft_notes`, 'POST', { note: noteBody(x), position: await positionOf(x) });

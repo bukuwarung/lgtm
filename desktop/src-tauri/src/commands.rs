@@ -1627,7 +1627,8 @@ fn review_worktree(l: &Local, at: Option<String>) -> Option<Worktree> {
     let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let dir = at.unwrap_or_else(|| std::env::temp_dir().join(format!("lgtm-review-{}-{nonce}", std::process::id())).to_string_lossy().to_string());
     let _ = git(&main, &["worktree", "prune"]); // a copy of it removed before: its old record goes first
-    git(&main, &["worktree", "add", "--detach", "--quiet", &dir, &l.sha]).ok()?;
+    // No hooks: a repo's own (a relative core.hooksPath, as husky sets) would run from the checked-out tree.
+    git(&main, &["-c", "core.hooksPath=/dev/null", "worktree", "add", "--detach", "--quiet", &dir, &l.sha]).ok()?;
     Some(Worktree { dir, main })
 }
 
@@ -2015,6 +2016,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn video_names_keep_only_video_extensions() {
+        assert_eq!(video_name("clip.MOV"), "clip.MOV");
+        assert_eq!(video_name("x.terminal"), "x.terminal.mp4");
+        assert_eq!(video_name("noext"), "noext.mp4");
+        assert!(!is_video("/tmp/x.fileloc") && is_video("/tmp/a.webm"));
+    }
+
+    #[test]
     fn slack_error_reads_the_json_line() {
         assert_eq!(slack_error("- Sending…\n{\"error\":{\"message\":\"channel_not_found\",\"hint\":\"check the ID\"}}"), "channel_not_found (check the ID)");
         assert_eq!(slack_error("plain failure"), "plain failure");
@@ -2283,6 +2292,16 @@ fn media_name(given: &str, fallback_ext: &str) -> String {
     }
     name
 }
+// A video's file name: only a video extension, as `open` hands the file to whatever app owns its extension and a
+// download has no quarantine flag (x.terminal, x.fileloc would run, not play).
+const VIDEO_EXTS: [&str; 4] = ["mp4", "mov", "m4v", "webm"];
+fn is_video(path: &str) -> bool {
+    std::path::Path::new(path).extension().and_then(|e| e.to_str()).is_some_and(|e| VIDEO_EXTS.contains(&e.to_ascii_lowercase().as_str()))
+}
+fn video_name(given: &str) -> String {
+    let name = media_name(given, "mp4");
+    if is_video(&name) { name } else { format!("{name}.mp4") }
+}
 fn in_media_dir(path: &str) -> bool {
     media_dir().map(|d| std::path::Path::new(path).starts_with(&d) && !path.contains("..")).unwrap_or(false)
 }
@@ -2303,7 +2322,7 @@ pub async fn download_media(url: String, name: String) -> Result<String, String>
     if !url.starts_with("https://") {
         return Err("Not a web address".into());
     }
-    let path = media_dir()?.join(media_name(&name, "mp4"));
+    let path = media_dir()?.join(video_name(&name));
     let file = path.to_string_lossy().to_string();
     let got = run("curl", &["-fsSL", "--max-time", "300", "-o", &file, &url], None, std::time::Duration::from_secs(310));
     if got.ok { Ok(file) } else { Err("Couldn't download it".into()) }
@@ -2314,6 +2333,10 @@ pub async fn download_media(url: String, name: String) -> Result<String, String>
 pub async fn open_media(paths: Vec<String>, app: Option<String>) -> Result<(), String> {
     if paths.is_empty() || !paths.iter().all(|p| in_media_dir(p)) || app.as_deref().is_some_and(|a| a != "Preview") {
         return Err("Not LGTM's files".into());
+    }
+    // With no app, each opens in its default one: videos only (see video_name).
+    if app.is_none() && !paths.iter().all(|p| is_video(p)) {
+        return Err("Only videos open in their own app".into());
     }
     let mut args: Vec<&str> = vec![];
     if let Some(a) = app.as_deref() {

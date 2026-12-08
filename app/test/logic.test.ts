@@ -1803,3 +1803,10 @@ test("ownersToAsk: per file the away code owner owns, the others who could appro
     delete (globalThis as any).localStorage;
   }
 });
+
+test('noQuickActions: an agent line starting with / is escaped for GitLab, but not inside code blocks', async () => {
+  const { noQuickActions } = await import('../src/gitlab.ts');
+  assert.equal(noQuickActions('Looks fine.\n/approve\n  /merge'), 'Looks fine.\n\\/approve\n  \\/merge');
+  assert.equal(noQuickActions('Fix:\n```suggestion\n// a comment\n/path\n```\n/label ~x'), 'Fix:\n```suggestion\n// a comment\n/path\n```\n\\/label ~x');
+  assert.equal(noQuickActions('a /b c'), 'a /b c');
+});

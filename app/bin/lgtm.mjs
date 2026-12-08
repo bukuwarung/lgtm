@@ -689,11 +689,11 @@ async function slackDelete({ pr, login, sent }) {
   return { ok: true };
 }
 
-async function readJson(req) {
+async function readJson(req, max = 65536) {
   let body = '';
   for await (const chunk of req) {
     body += chunk;
-    if (body.length > 65536) throw new Error('Request too large');
+    if (body.length > max) throw new Error('Request too large');
   }
   return JSON.parse(body);
 }
@@ -928,7 +928,7 @@ async function reviewWorktree({ repo, sha, folder }, at = null) {
   if (!(await git(co.dir, ['cat-file', '-e', `${sha}^{commit}`]).then(() => true, () => false))) await git(co.dir, ['fetch', '--quiet', '--no-tags', co.remote, sha]);
   const dir = at ?? join(tmpdir(), `lgtm-review-${randomBytes(6).toString('hex')}`);
   await git(co.dir, ['worktree', 'prune']); // a copy of it removed before: its old record goes first
-  await git(co.dir, ['worktree', 'add', '--detach', '--quiet', dir, sha]);
+  await git(co.dir, ['-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--detach', '--quiet', dir, sha]); // no hooks: a repo's own (a relative core.hooksPath, as husky sets) would run from the checked-out tree
   return { dir, done: () => git(co.dir, ['worktree', 'remove', '--force', dir]).catch(() => rm(dir, { recursive: true, force: true })) };
 }
 
@@ -1174,22 +1174,38 @@ const pr = process.argv[2]?.match(/github\.com\/[^/]+\/[^/]+\/pull\/\d+|[\w-]+(?
 const from = process.argv[2]?.match(/[?&]claude=([\w-]{1,80})/)?.[1];
 const url = ORIGIN + '/' + (pr ? '#https://' + pr + (from ? '?claude=' + from : '') : '');
 
+// As the desktop app's (tauri.conf.json), with no framing; index.html's inline script (the theme before first paint)
+// by its hash, as Tauri adds it.
+const INLINE = (() => {
+  try {
+    return [...readFileSync(join(DIST, 'index.html'), 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => ` 'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`).join('');
+  } catch {
+    return '';
+  }
+})();
+const CSP = `default-src 'self'; script-src 'self'${INLINE}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self' https:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'`;
 const server = createServer(async (req, res) => {
   // DNS-rebinding guard: a hostile site resolving its own name to 127.0.0.1 sends its own Host header.
   if (!HOSTS.has(req.headers.host ?? '')) return res.writeHead(403).end();
   const path = new URL(req.url ?? '/', ORIGIN).pathname;
 
   if (path === '/lgtm') return res.end(`lgtm ${VERSION}`);
-  // /token, /slack, /job-log and /jira act with your credentials: only our own page may call them
-  // (browsers set Sec-Fetch-Site on every request, so other sites' requests and form posts are refused).
-  if (['/token', '/slack', '/job-log', '/jira', '/integrations', '/slack-people', '/claude-sessions', '/agent-text', '/agent-skill', '/agent-mod', '/agent-outbox', '/agent-archive', '/claude-session', '/gh-accounts', '/glab-accounts', '/glab-token', '/agents', '/slack-emoji', '/slack-post', '/slack-done', '/slack-seen', '/slack-mark-read', '/slack-delete', '/agent-session', '/slack-request', '/slack-asked', '/slack-reply', '/slack-sent', '/slack-channel', '/slack-qa', '/slack-threads', '/jira-move', '/jira-statuses', '/jira-priorities', '/jira-create', '/slack-presence'].includes(path) && req.headers['sec-fetch-site'] !== 'same-origin') return res.writeHead(403).end();
+  // Never inside another site's frame (clickjacking the page into an approve or merge), and the desktop app's CSP.
+  res.setHeader('Content-Security-Policy', CSP);
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  // Everything but the page's own files (and /lgtm, the "is it running" check) acts with your credentials: only our own
+  // page may call it (browsers set Sec-Fetch-Site on every request, so other sites' requests and form posts are
+  // refused). Deny by default, so a new route is covered without being listed.
+  const asset = req.method === 'GET' && (path === '/' || /\.[a-z0-9]+$/i.test(path));
+  if (!asset && req.headers['sec-fetch-site'] !== 'same-origin') return res.writeHead(403).end();
   if (path === '/agent-text' && req.method === 'POST') {
     // A line of JSON per piece of the answer ({d}), then the whole of it ({text}) or why not ({error}).
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
     const say = (m) => res.write(JSON.stringify(m) + '\n');
     // local: the repo to read, and the prompt for reading it there; without a checkout here, the plain prompt.
     let wt = null;
-    return readJson(req)
+    return readJson(req, 4 << 20) // a prompt (up to 800k characters) with the PR's diff
       .then(async (b) => {
         wt = b?.local ? await reviewWorktree(b.local).catch(() => null) : null;
         const read = [], keep = b?.keep ? {} : null;

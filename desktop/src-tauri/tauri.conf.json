@@ -29,7 +29,10 @@
         "img-src": "'self' data: blob: https:",
         "media-src": "'self' blob: https:",
         "font-src": "'self' data:",
-        "connect-src": "'self' ipc: http://ipc.localhost https:"
+        "connect-src": "'self' ipc: http://ipc.localhost https:",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "object-src": "'none'"
       }
     }
   },
