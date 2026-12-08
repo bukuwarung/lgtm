@@ -9,7 +9,7 @@ import { AGENTS, useAgents, type AgentId } from './agents.ts';
 import { fileIcon, folderIcon, iconOf } from './fileicons.ts';
 import { Fragment, type ComponentChildren } from 'preact';
 import { jiraKeys, withKey, withoutKey } from './jira.ts';
-import { type Artifact, soleOwner, getArtifacts, artifactUrl, getCommitChecks, site, prProjects, addToProject, removeFromProject, setProjectField, type ProjectInfo, linkedIssues, parseLinkRef, forgetLinked, closesIn, withoutCloses, updatePR, type LinkedIssue, repoLabels, setLabel, type Label, getPrMeta, getAssignable, getMilestones, setAssignees, setMilestone, setSubscribed, setLocked, addTodo, doneTodo, type PrMeta, type Milestone, type PushPoint, agentSays, awaitsMe, checkReport, earlierVerdicts, repeatedFindings, jobLog, playJob, rerunFailedJobs, rerunJob, runOf, rerunRun, cancelRun, waitingRuns, approveRun, reviewDeployment, isLab, type WaitingRun, threadTiers, type Check, type ConversationItem, type Draft, type PR, type PRFile, type Thread } from './github.ts';
+import { type Artifact, soleOwner, getArtifacts, artifactUrl, getCommitChecks, site, prProjects, addToProject, removeFromProject, setProjectField, type ProjectInfo, linkedIssues, unlinkIssue, parseLinkRef, forgetLinked, closesIn, withoutCloses, updatePR, type LinkedIssue, repoLabels, setLabel, type Label, getPrMeta, getAssignable, getMilestones, setAssignees, setMilestone, setSubscribed, setLocked, addTodo, doneTodo, type PrMeta, type Milestone, type PushPoint, agentSays, awaitsMe, checkReport, earlierVerdicts, repeatedFindings, jobLog, playJob, rerunFailedJobs, rerunJob, runOf, rerunRun, cancelRun, waitingRuns, approveRun, reviewDeployment, isLab, type WaitingRun, threadTiers, type Check, type ConversationItem, type Draft, type PR, type PRFile, type Thread } from './github.ts';
 
 // noDiff: renamed/copied/mode-changed with no content change, or an empty file added or deleted: nothing to review.
 export type File = PRFile & { generated: boolean; noDiff: boolean; untested?: boolean; lfs?: boolean }; // lfs: .gitattributes puts it in Git LFS
@@ -233,7 +233,8 @@ function AssigneeRows({ repo, n, canEdit, adding, onDone, skip, slack }: { repo:
 
 // What the PR is and where it's tracked, in one section: its labels, its milestone, its GitHub Projects (each with its
 // Status) and the Jira tickets and issues it's linked to. The header's icons add each (their keys: l, M, P, L); a chip's
-// × takes it off (a ticket from the title, an issue's "Closes #12" from the description; one linked otherwise stays).
+// × takes it off (a ticket from the title, an issue's "Closes #12" from the description, one linked in GitHub's sidebar
+// there).
 type Adding = 'label' | 'milestone' | 'project' | 'link' | null;
 function DetailsSec({ repo, pr, canEdit }: { repo: string; pr: PR; canEdit: boolean }) {
   const n = pr.number, lab = isLab(repo);
@@ -420,7 +421,8 @@ function DetailsSec({ repo, pr, canEdit }: { repo: string; pr: PR; canEdit: bool
             {issues.map((i) => (
               <span class="label-chip">
                 <button class="chip-btn" title={`${i.title} (${i.open ? 'open' : 'closed'}): its card above the conversation`} onClick={() => jumpTo(`issue-${i.repo}#${i.number}`)}><Octicon name={i.open ? 'issue-opened' : 'issue-closed'} /> {refOf(i)}</button>
-                {canEdit && closesIn(pr.body ?? '', refOf(i)) && <button class="label-x" aria-label={`Unlink ${refOf(i)}`} title={`Unlink ${refOf(i)}: its "Closes" out of the description`} onClick={() => void edit({ title: pr.title, body: withoutCloses(pr.body ?? '', refOf(i)) }, `Unlinked ${refOf(i)}.`)}>×</button>}
+                {canEdit && closesIn(pr.body ?? '', refOf(i)) ? <button class="label-x" aria-label={`Unlink ${refOf(i)}`} title={`Unlink ${refOf(i)}: its "Closes" out of the description`} onClick={() => void edit({ title: pr.title, body: withoutCloses(pr.body ?? '', refOf(i)) }, `Unlinked ${refOf(i)}.`)}>×</button>
+                  : canEdit && i.id && i.pr && <button class="label-x" aria-label={`Unlink ${refOf(i)}`} title={`Unlink ${refOf(i)}: it was linked in GitHub's sidebar (Development)`} onClick={() => void (setErr(''), unlinkIssue(i).then(() => (forgetLinked(repo, n), setIssues((x) => x.filter((y) => y !== i)), dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Unlinked ${refOf(i)}.`, ms: 2500 } }))), fail))}>×</button>}
               </span>
             ))}
           </>

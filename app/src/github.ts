@@ -2145,7 +2145,7 @@ export function labelRank(label: string): number | null {
 // The issues a PR closes (GitHub's linked issues: "Fixes #12", or linked in its sidebar; GitLab's "Closes #12"), and
 // the other PRs on them (each issue's cross-references and links; GitLab's related MRs), for the cards above the
 // conversation. html: GitHub's rendering; md: GitLab's markdown, rendered here.
-export type LinkedIssue = { repo: string; number: number; title: string; url: string; open: boolean; labels: string[]; assignees: string[]; milestone?: string; html?: string; md?: string };
+export type LinkedIssue = { repo: string; number: number; title: string; url: string; open: boolean; labels: string[]; assignees: string[]; milestone?: string; html?: string; md?: string; id?: string; pr?: string }; // id, pr: the issue's and PR's node IDs (GitHub), to unlink one linked in the sidebar
 // Kept a minute per PR: its cards and the index's Linked section ask together.
 const linkedSeen = new Map<string, { at: number; p: Promise<{ issues: LinkedIssue[]; prs: TicketPR[] }> }>();
 export const forgetLinked = (repo: string, n: number) => linkedSeen.delete(`${repo}#${n}`);
@@ -2181,11 +2181,14 @@ export function parseLinkRef(repo: string, s: string): { jira: string } | { issu
   const at = isLab(repo) ? `${url[1]}/${url[2]}` : url[2];
   return { issue: at === repo ? `#${url[3]}` : `${url[2]}#${url[3]}` };
 }
+// An issue linked to the PR in GitHub's sidebar (Development), unlinked; a "Closes #12" in the description stays (withoutCloses).
+export const unlinkIssue = (i: LinkedIssue) =>
+  graphql(`mutation($i:ID!,$p:[ID!]!){removeCloseIssueReferences(input:{issueId:$i,pullRequestIds:$p}){clientMutationId}}`, { i: i.id, p: [i.pr] });
 async function fetchLinked(repo: string, n: number): Promise<{ issues: LinkedIssue[]; prs: TicketPR[] }> {
   const [o, r] = repo.split('/');
   const d = await graphql(
-    `query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){closingIssuesReferences(first:5){nodes{
-      number title state url bodyHTML repository{nameWithOwner} labels(first:10){nodes{name}} assignees(first:5){nodes{login}} milestone{title}
+    `query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){id closingIssuesReferences(first:5){nodes{
+      id number title state url bodyHTML repository{nameWithOwner} labels(first:10){nodes{name}} assignees(first:5){nodes{login}} milestone{title}
       timelineItems(last:40,itemTypes:[CROSS_REFERENCED_EVENT,CONNECTED_EVENT]){nodes{...on CrossReferencedEvent{source{...P}} ...on ConnectedEvent{subject{...P}}}}}}}}}
     fragment P on PullRequest{number title state isDraft author{login} repository{nameWithOwner}}`,
     { o, r, n },
@@ -2201,7 +2204,7 @@ async function fetchLinked(repo: string, n: number): Promise<{ issues: LinkedIss
       const had = prs.get(k);
       prs.set(k, had ? { ...had, keys: [...new Set([...had.keys, ref])] } : { repo: p.repository.nameWithOwner, number: p.number, title: p.title, state: p.state, isDraft: p.isDraft, author: p.author?.login ?? 'ghost', keys: [ref] });
     }
-    return { repo: i.repository.nameWithOwner, number: i.number, title: i.title, url: i.url, open: i.state === 'OPEN', labels: i.labels.nodes.map((l: any) => l.name), assignees: i.assignees.nodes.map((a: any) => a.login), milestone: i.milestone?.title, html: i.bodyHTML };
+    return { repo: i.repository.nameWithOwner, number: i.number, title: i.title, url: i.url, open: i.state === 'OPEN', labels: i.labels.nodes.map((l: any) => l.name), assignees: i.assignees.nodes.map((a: any) => a.login), milestone: i.milestone?.title, html: i.bodyHTML, id: i.id, pr: d.repository.pullRequest.id };
   });
   return { issues, prs: [...prs.values()] };
 }
