@@ -4201,7 +4201,7 @@ function FileSection({ file, ctx, threads: all, drafts, viewed, collapsed, onTog
         {canStrings && <DiffMode rich={strings} set={setStrings} />}
         {canLint && <DiffMode rich={lint} set={setLint} />}
         {canPreview && <DiffMode rich={preview} set={setPreview} />}
-        {!(canRich && rich && !viewer) && !(canStrings && strings) && !(canLint && lint) && !(canPreview && preview) && hunks.length > 0 && <SplitToggle k={`${ctx.repo}#${ctx.pr.number}:${path}`} />}
+        {!(canRich && rich) && !(canStrings && strings) && !(canLint && lint) && !(canPreview && preview) && hunks.length > 0 && <SplitToggle k={`${ctx.repo}#${ctx.pr.number}:${path}`} />}
         {file.status !== 'removed' && <OpenInEditor headRepo={ctx.headRepo} pr={ctx.pr} path={path} line={hunks.flatMap((h) => h.lines).find((l) => l.kind === '+')?.new ?? hunks[0]?.lines.find((l) => l.new)?.new} />}
         <button class="icon-btn" title={`Comment on this file${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').fileComment)}`} aria-label="Comment on this file" onClick={() => ctx.setTarget({ path, side: 'RIGHT' })}>
           <Octicon name="comment" />
@@ -4221,8 +4221,16 @@ function FileSection({ file, ctx, threads: all, drafts, viewed, collapsed, onTog
         form={t?.path === path && t.line == null && !t.atEnd}
       />
       {manifestSummary && isManifest(path) && (near || ctx.renderAll) && <ManifestSummary file={file} ctx={ctx} />}
-      {viewer && rich && (near || ctx.renderAll) && (kind === 'stl' ? <ModelPreview file={file} ctx={ctx} /> : <MapPreview file={file} ctx={ctx} hunks={hunks} />)}
-      {canPreview && preview && (near || ctx.renderAll) ? (
+      {viewer && rich && (near || ctx.renderAll) ? (
+        // A model or map in place of its source, as the other rich views (<> shows the source): the comments on its
+        // lines (a map feature's) under it, with the form for a new one.
+        <>
+          {kind === 'stl' ? <ModelPreview file={file} ctx={ctx} /> : <MapPreview file={file} ctx={ctx} hunks={hunks} />}
+          <div class="viewer-notes">
+            <Notes ctx={ctx} threads={body.threads} drafts={body.drafts} form={t?.path === path && t.line != null} />
+          </div>
+        </>
+      ) : canPreview && preview && (near || ctx.renderAll) ? (
         <ImagePreview file={file} ctx={ctx} onFail={() => (setCanPreview(false), setPreview(false))} />
       ) : PDF.test(path) && !file.patch && file.status !== 'renamed' && (near || ctx.renderAll) ? (
         <>
@@ -4244,7 +4252,7 @@ function FileSection({ file, ctx, threads: all, drafts, viewed, collapsed, onTog
         <div style={{ height: body.stand }} />
       ) : canLint && lint ? (
         <LintBaselineView file={file} ctx={ctx} />
-      ) : rich && !viewer ? (
+      ) : rich ? (
         <RichView {...body} />
       ) : (
         <DiffView {...body} strings={strings} sxNotes={sxNotes} />
@@ -4339,7 +4347,7 @@ function ModelPreview({ file, ctx }: { file: File; ctx: Ctx }) {
 }
 
 // A map file (maps.ts, with Leaflet, loaded for it): its features on a map, what changed coloured; a feature in the
-// diff takes a comment on its lines, which go in the diff under the map.
+// diff takes a comment on its lines (shown under the map, and in the source view on those lines).
 function MapPreview({ file, ctx, hunks }: { file: File; ctx: Ctx; hunks: Hunk[] }) {
   const box = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<'loading' | string>('loading');
@@ -4358,7 +4366,6 @@ function MapPreview({ file, ctx, hunks }: { file: File; ctx: Ctx; hunks: Hunk[] 
           go: (start, end) => {
             const a = anchor(hunksNow.current, start, end)!;
             ctx.setTarget({ path: file.filename, side: 'RIGHT', ...a });
-            jumpToLine(file.filename, a.line);
           },
         });
         map = shown;
