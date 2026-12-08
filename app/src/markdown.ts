@@ -169,7 +169,7 @@ md.renderer.rules.emoji = (tokens, i) => {
   return `<img class="emoji" alt=":${name}:" title=":${name}:" src="${md.utils.escapeHtml(tokens[i].meta as unknown as string)}">`;
 };
 
-export type Chunk = { start: number; end: number; html: string; inDiff: boolean };
+export type Chunk = { start: number; end: number; html: string; inDiff: boolean; keep?: boolean }; // keep: always shown (a table's header)
 
 // Split into top-level blocks so threads and drafts can be rendered between them. `inDiff` = head lines inside the
 // diff's hunks; blocks outside it are marked so the view can fold them and keep them uncommentable.
@@ -198,6 +198,16 @@ export function renderChunks(src: string, added: Set<number>, inDiff?: Set<numbe
 }
 
 export const isMarkdown = (path: string) => /\.(md|mdx|markdown)$/i.test(path);
+// Files with a rich view (GitHub's "non-code files"), by name alone, so nothing loads to decide: Markdown here; the
+// rest drawn by richfiles.ts (tables, notebooks, diagrams, other markup), models.ts (3D) and maps.ts, each loaded only
+// for a PR that has such a file. markup: what GitHub renders through github/markup (AsciiDoc, reStructuredText…).
+export type RichKind = 'md' | 'csv' | 'tsv' | 'ipynb' | 'mermaid' | 'markup' | 'stl' | 'geo';
+const RICH: [RegExp, RichKind][] = [
+  [/\.(md|mdx|markdown)$/i, 'md'], [/\.csv$/i, 'csv'], [/\.tsv$/i, 'tsv'], [/\.ipynb$/i, 'ipynb'], [/\.(mmd|mermaid)$/i, 'mermaid'],
+  [/\.(adoc|asciidoc|asc|rst|rest|rst\.txt|org|textile|rdoc|creole|mediawiki|wiki|pod|pod6)$/i, 'markup'],
+  [/\.stl$/i, 'stl'], [/\.(geojson|topojson)$/i, 'geo'],
+];
+export const richKind = (path: string): RichKind | null => RICH.find(([re]) => re.test(path))?.[1] ?? null;
 
 // GitHub's anchor for a heading: lowercase, punctuation dropped, spaces to dashes (a repeat gets -1, -2…).
 export const headingSlug = (text: string) =>

@@ -1,15 +1,12 @@
 // Rich diffs for files other than Markdown, as GitHub renders them (docs: "Working with non-code files"): CSV and TSV
-// as a table, Jupyter notebooks as their cells and outputs, Mermaid files as their diagram. Each comes as Chunks for review.tsx RichView, every block
+// as a table, Jupyter notebooks as their cells and outputs, Mermaid files as their diagram, other markup (AsciiDoc,
+// reStructuredText, Org…) as GitHub renders it. Loaded only for a PR with such a file (review.tsx RichView). Each comes as Chunks for review.tsx RichView, every block
 // marked with the head lines it's made of (data-src), so line comments work on a row, a cell, a code line or an output.
-import { md, renderChunks, isMarkdown, type Chunk } from './markdown.ts';
+import { md, renderChunks, type Chunk, type RichKind } from './markdown.ts';
 import { highlightCode, splitLines } from './highlight.ts';
 
-export type RichKind = 'md' | 'csv' | 'tsv' | 'ipynb' | 'mermaid';
-export const richKind = (path: string): RichKind | null =>
-  isMarkdown(path) ? 'md' : /\.csv$/i.test(path) ? 'csv' : /\.tsv$/i.test(path) ? 'tsv' : /\.ipynb$/i.test(path) ? 'ipynb' : /\.(mmd|mermaid)$/i.test(path) ? 'mermaid' : null;
-
 // unit: what the view's folded runs are of ("Show 12 unchanged rows"); removed: deleted lines as the view draws them.
-export type RichDoc = { chunks: (Chunk & { keep?: boolean })[]; unit: string; removed?: (lines: string[]) => string };
+export type RichDoc = { chunks: Chunk[]; unit: string; removed?: (lines: string[]) => string };
 
 const esc = md.utils.escapeHtml;
 const anyIn = (s: Set<number>, a: number, b: number) => {
@@ -19,7 +16,9 @@ const anyIn = (s: Set<number>, a: number, b: number) => {
 const marks = (added: Set<number>, inDiff: Set<number> | undefined, a: number, b: number) =>
   (anyIn(added, a, b) ? ' data-chg=""' : '') + (inDiff && !anyIn(inDiff, a, b) ? ' data-nd=""' : '');
 
-export function richDoc(kind: RichKind, src: string, added: Set<number>, inDiff?: Set<number>, lang?: string): RichDoc {
+// html: GitHub's rendering of a markup file (github.ts getRendered), for kind 'markup'.
+export function richDoc(kind: RichKind, src: string, added: Set<number>, inDiff?: Set<number>, lang?: string, html?: string): RichDoc {
+  if (kind === 'markup' && html != null) return markupDoc(src, html, added, inDiff);
   if (kind === 'csv' || kind === 'tsv') return csvDoc(src, kind === 'csv' ? ',' : '\t', added, inDiff);
   if (kind === 'ipynb') {
     try {
@@ -80,8 +79,8 @@ function csvDoc(src: string, sep: string, added: Set<number>, inDiff?: Set<numbe
 }
 
 // JSON with the lines each value spans: a notebook's cells, sources and outputs are placed by them.
-type J = { s: number; e: number; items?: J[]; keys?: Record<string, J> };
-function jsonLines(src: string): J {
+export type J = { s: number; e: number; items?: J[]; keys?: Record<string, J> };
+export function jsonLines(src: string): J {
   let i = 0, line = 1;
   const ws = () => {
     for (; i < src.length && ' \t\r\n'.includes(src[i]); i++) if (src[i] === '\n') line++;
@@ -176,4 +175,61 @@ function notebookDoc(src: string, added: Set<number>, inDiff?: Set<number>): Ric
       return typeof t === 'string' ? (t.length > 200 ? t.slice(0, 200) + '…' : t) : t;
     }).join('\n'))}</pre>`;
   return { chunks, unit: 'cells', removed };
+}
+
+// Markup GitHub rendered (AsciiDoc, reStructuredText, Org, Textile…): its HTML carries no line numbers, so each block
+// (paragraph, heading, item, row, code) is found in the source by its text, in order: its first words give its first
+// line, its last words its last. Section wrappers are opened so each block is a chunk of its own (folding as Markdown's).
+// ponytail: text matching; a block whose words the markup rewrites (a generated table of contents) isn't commentable.
+const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+function markupDoc(src: string, html: string, added: Set<number>, inDiff?: Set<number>): RichDoc {
+  const page = new DOMParser().parseFromString(html, 'text/html');
+  const root = page.querySelector('article') ?? page.body;
+  root.querySelectorAll('a.anchor, .octicon-link').forEach((x) => x.remove()); // GitHub's heading links: lgtm adds its own
+  // The source as one run of letters and digits, each one's line known.
+  let flat = '';
+  const lineOf: number[] = [];
+  src.split('\n').forEach((l, i) => {
+    const n = norm(l);
+    flat += n;
+    for (let k = 0; k < n.length; k++) lineOf.push(i + 1);
+  });
+  let cursor = 0;
+  const KEY = 24;
+  for (const el of root.querySelectorAll<HTMLElement>('p, h1, h2, h3, h4, h5, h6, li, pre, tr, dt, dd')) {
+    const t = norm(el.textContent ?? '');
+    if (!t) continue;
+    const head = flat.indexOf(t.slice(0, KEY), cursor);
+    if (head < 0) continue;
+    const tailKey = t.slice(-KEY);
+    const tail = t.length <= KEY ? head + t.length - 1 : flat.indexOf(tailKey, head) + tailKey.length - 1;
+    if (tail < head) continue;
+    const a = lineOf[head], b = lineOf[Math.min(tail, lineOf.length - 1)];
+    el.setAttribute('data-src', `${a}-${b}`);
+    if (anyIn(added, a, b)) el.setAttribute('data-chg', '');
+    if (inDiff && !anyIn(inDiff, a, b)) el.setAttribute('data-nd', '');
+    // An item or row's own text is found again inside it: its children search from its start.
+    cursor = el.matches('li, tr, dd') ? head : tail + 1;
+  }
+  // Top-level blocks: wrappers (a section, AsciiDoc's divs) opened up.
+  const blocks: Element[] = [];
+  const open = (el: Element) => {
+    for (const c of el.children)
+      if (/^(DIV|SECTION)$/.test(c.tagName) && !c.matches('.markdown-heading') && c.children.length > 1 && ![...c.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())) open(c);
+      else blocks.push(c);
+  };
+  open(root);
+  const chunks: RichDoc['chunks'] = [];
+  for (const b of blocks) {
+    const spans = [b, ...b.querySelectorAll('[data-src]')].map((x) => x.getAttribute('data-src')).filter(Boolean).map((x) => x!.split('-').map(Number));
+    if (!spans.length) {
+      // Nothing of the source found in it (a rule, an anchor): it goes with the block before.
+      if (chunks.length) chunks[chunks.length - 1].html += b.outerHTML;
+      else chunks.push({ start: 1, end: 1, inDiff: !inDiff || inDiff.has(1), html: b.outerHTML });
+      continue;
+    }
+    const start = Math.min(...spans.map((x) => x[0])), end = Math.max(...spans.map((x) => x[1]));
+    chunks.push({ start, end, inDiff: !inDiff || anyIn(inDiff, start, end), html: b.outerHTML });
+  }
+  return { chunks, unit: 'sections' };
 }

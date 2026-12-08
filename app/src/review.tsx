@@ -16,11 +16,10 @@ import {
   getChecks, onlyOptionalFail, readNotifications, doneNotifications, baseChecks, onBaseOf, getStatus, requiredChecks, neverRan, getCompare, requestReview, unrequestReview, ownersToAsk, siteBusy, signRelativeImages, signRepoImages, suggestReviewers, whoWrote, type ReviewerPick, unnamedGroup, getBlobInfo, getConversation, slackRecipients, getEmojis, getFiles, getMyLastReview, getPR, getRaw, listDir, getDownloadUrl, getStack, getThreads, getViewed, getViewer,
   isStalePush, awaitsMe, commitSuggestions, getBuildRoots, getHead, getActivity, editPosted, deletePosted, commentOnCommit, editCommitComment, deleteCommitComment, getPushPoints, prCommits, revertCommit, deleteFileOnBranch, editFileOnBranch, revokeApproval, runPipeline, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, renderGfm, reply, resolveThread, setViewed, submitReview, suggestionOf, type Suggestion,
   discardReview, deleteReviewComment, editReviewComment, getPendingReview, type PendingReview, type Check, type Annotation, type PRFile, type StackLayer, type ConversationItem, type OnCommit, type Draft, type PR, type ReviewEvent, type Thread,
-  ticketPRs, linkedIssues, prDeployments, stopEnvironment, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, treeWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, reopenPR, convertToDraft, setMaintainerEdits, archivePR, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
+  ticketPRs, linkedIssues, prDeployments, stopEnvironment, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, treeWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, getRendered, reopenPR, convertToDraft, setMaintainerEdits, archivePR, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
 import { highlightBlocks, highlightCode, highlightHunks, languageFor, majorityLanguage, splitLines } from './highlight.ts';
 import { loadLanguages } from './languages.ts';
-import { isMarkdown, md, onDocClick, tidyDoc, toggleTask } from './markdown.ts';
-import { richDoc, richKind } from './richfiles.ts';
+import { isMarkdown, md, onDocClick, renderChunks, richKind, tidyDoc, toggleTask } from './markdown.ts';
 import { changePosted, CommentMenu, Edited, ReactPick, Reactions, editUnderMouse, loadSocial, postedNow, menuUnderMouse, commentUnderMouse, reactUnderMouse, useSocial } from './social.tsx';
 import { renderMermaid } from './mermaid.ts';
 import { renderMath } from './math.ts';
@@ -4081,7 +4080,11 @@ function FileSection({ file, ctx, threads: all, drafts, viewed, collapsed, onTog
     });
     await menu.popup();
   };
-  const canRich = !!richKind(file.filename) && file.status !== 'removed' && !!file.patch; // Markdown, CSV/TSV, notebooks (richfiles.ts)
+  // Markdown, CSV/TSV, notebooks, Mermaid and other markup drawn in place of the diff (RichView); 3D models and maps
+  // over it (viewer), the diff under them taking the comments. Markup is GitHub's rendering, so not on GitLab.
+  const kind = richKind(file.filename);
+  const viewer = kind === 'stl' || kind === 'geo';
+  const canRich = !!kind && file.status !== 'removed' && (viewer || !!file.patch) && !(kind === 'markup' && isLab(ctx.repo));
   const [stringsView] = useStoredFlag('stringsView', true);
   const [translationChecks] = useStoredFlag('translationChecks', true);
   const [lintBaselines] = useStoredFlag('lintBaselines', true);
@@ -4198,7 +4201,7 @@ function FileSection({ file, ctx, threads: all, drafts, viewed, collapsed, onTog
         {canStrings && <DiffMode rich={strings} set={setStrings} />}
         {canLint && <DiffMode rich={lint} set={setLint} />}
         {canPreview && <DiffMode rich={preview} set={setPreview} />}
-        {!(canRich && rich) && !(canStrings && strings) && !(canLint && lint) && !(canPreview && preview) && hunks.length > 0 && <SplitToggle k={`${ctx.repo}#${ctx.pr.number}:${path}`} />}
+        {!(canRich && rich && !viewer) && !(canStrings && strings) && !(canLint && lint) && !(canPreview && preview) && hunks.length > 0 && <SplitToggle k={`${ctx.repo}#${ctx.pr.number}:${path}`} />}
         {file.status !== 'removed' && <OpenInEditor headRepo={ctx.headRepo} pr={ctx.pr} path={path} line={hunks.flatMap((h) => h.lines).find((l) => l.kind === '+')?.new ?? hunks[0]?.lines.find((l) => l.new)?.new} />}
         <button class="icon-btn" title={`Comment on this file${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').fileComment)}`} aria-label="Comment on this file" onClick={() => ctx.setTarget({ path, side: 'RIGHT' })}>
           <Octicon name="comment" />
@@ -4218,6 +4221,7 @@ function FileSection({ file, ctx, threads: all, drafts, viewed, collapsed, onTog
         form={t?.path === path && t.line == null && !t.atEnd}
       />
       {manifestSummary && isManifest(path) && (near || ctx.renderAll) && <ManifestSummary file={file} ctx={ctx} />}
+      {viewer && rich && (near || ctx.renderAll) && (kind === 'stl' ? <ModelPreview file={file} ctx={ctx} /> : <MapPreview file={file} ctx={ctx} hunks={hunks} />)}
       {canPreview && preview && (near || ctx.renderAll) ? (
         <ImagePreview file={file} ctx={ctx} onFail={() => (setCanPreview(false), setPreview(false))} />
       ) : PDF.test(path) && !file.patch && file.status !== 'renamed' && (near || ctx.renderAll) ? (
@@ -4240,7 +4244,7 @@ function FileSection({ file, ctx, threads: all, drafts, viewed, collapsed, onTog
         <div style={{ height: body.stand }} />
       ) : canLint && lint ? (
         <LintBaselineView file={file} ctx={ctx} />
-      ) : rich ? (
+      ) : rich && !viewer ? (
         <RichView {...body} />
       ) : (
         <DiffView {...body} strings={strings} sxNotes={sxNotes} />
@@ -4284,6 +4288,97 @@ const BINARY_KINDS: [RegExp, string][] = [
 ];
 const BIG = 1024 * 1024;
 const bytes = (n: number) => (n < 1024 ? `${n} B` : n < BIG ? `${(n / 1024).toFixed(1)} KB` : `${(n / BIG).toFixed(1)} MB`);
+// A file's bytes at a commit (a PDF, a model): through its download link, as images are; null if it isn't there.
+async function fileBytes(repo: string, path: string, ref: string): Promise<ArrayBuffer | null> {
+  const u = await getDownloadUrl(repo, path, ref);
+  if (!u) return null;
+  const res = await fetch(u);
+  if (!res.ok) throw new Error(`${res.status} fetching ${path}`);
+  return res.arrayBuffer();
+}
+// Both versions of a changed file (the one there is, if added or deleted): the base's, the head's.
+const bothVersions = <T,>(file: File, ctx: Ctx, get: (repo: string, path: string, ref: string) => Promise<T | null>) =>
+  Promise.all([
+    file.status === 'added' ? null : get(ctx.repo, file.previous_filename ?? file.filename, ctx.pr.base.sha),
+    file.status === 'removed' ? null : get(ctx.headRepo, file.filename, ctx.pr.head.sha),
+  ]);
+
+// A 3D model (models.ts, with three.js, loaded for it): before and after side by side, turning together. GitHub's
+// limit: none over 10 MB.
+function ModelPreview({ file, ctx }: { file: File; ctx: Ctx }) {
+  const box = useRef<HTMLDivElement>(null);
+  const view = useRef<{ wireframe(on: boolean): void; dispose(): void } | null>(null);
+  const [state, setState] = useState<'loading' | 'shown' | string>('loading');
+  const [wire, setWire] = useState(false);
+  useEffect(() => {
+    let gone = false;
+    bothVersions(file, ctx, fileBytes)
+      .then(async ([was, now]) => {
+        if (Math.max(was?.byteLength ?? 0, now?.byteLength ?? 0) > 10e6) throw new Error('Over 10 MB: too big to draw (as on GitHub)');
+        const { showModels } = await import('./models.ts');
+        if (gone || !box.current) return;
+        const list = [was && { label: 'Before', bytes: was }, now && { label: 'After', bytes: now }].filter((x) => !!x);
+        view.current = showModels(box.current, list);
+        setState('shown');
+      })
+      .catch((e) => setState(`Couldn't draw it: ${e.message}`));
+    return () => ((gone = true), view.current?.dispose(), (view.current = null));
+  }, [file.sha]);
+  return (
+    <div class="model-view">
+      {state === 'loading' ? <div class="pad"><Lines n={3} /></div> : state !== 'shown' && <p class="error pad">{state}</p>}
+      {state === 'shown' && (
+        <p class="model-acts">
+          <span class="note">Drag to turn, right-drag to move, scroll to zoom</span>
+          <button aria-pressed={wire} onClick={() => (view.current?.wireframe(!wire), setWire(!wire))}>Wireframe</button>
+        </p>
+      )}
+      <div ref={box} class="model-pair" />
+    </div>
+  );
+}
+
+// A map file (maps.ts, with Leaflet, loaded for it): its features on a map, what changed coloured; a feature in the
+// diff takes a comment on its lines, which go in the diff under the map.
+function MapPreview({ file, ctx, hunks }: { file: File; ctx: Ctx; hunks: Hunk[] }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [state, setState] = useState<'loading' | string>('loading');
+  const [counts, setCounts] = useState<{ added: number; removed: number } | null>(null);
+  const hunksNow = useRef(hunks);
+  hunksNow.current = hunks;
+  useEffect(() => {
+    let gone = false, map: { dispose(): void } | null = null;
+    bothVersions(file, ctx, getRaw)
+      .then(async ([was, now]) => {
+        if (Math.max(was?.length ?? 0, now?.length ?? 0) > 10e6) throw new Error('Over 10 MB: too big to draw (as on GitHub)');
+        const { showMap } = await import('./maps.ts');
+        if (gone || !box.current) return;
+        const shown = showMap(box.current, was, now, ctx.since ? undefined : {
+          can: (start, end) => !!anchor(hunksNow.current, start, end),
+          go: (start, end) => {
+            const a = anchor(hunksNow.current, start, end)!;
+            ctx.setTarget({ path: file.filename, side: 'RIGHT', ...a });
+            jumpToLine(file.filename, a.line);
+          },
+        });
+        map = shown;
+        setCounts(shown.counts);
+        setState('');
+      })
+      .catch((e) => setState(`Couldn't draw it: ${e.message}`));
+    return () => ((gone = true), map?.dispose());
+  }, [file.sha]);
+  return (
+    <div class="map-view">
+      {state === 'loading' ? <div class="pad"><Lines n={3} /></div> : state && <p class="error pad">{state}</p>}
+      {counts && (counts.added > 0 || counts.removed > 0) && (
+        <p class="note map-acts"><span class="map-key added">{counts.added} added</span> <span class="map-key removed">{counts.removed} removed</span> · click a feature for its properties</p>
+      )}
+      <div ref={box} class="map-box" hidden={!!state && state !== 'loading'} />
+    </div>
+  );
+}
+
 // A PDF drawn as GitHub shows one (the version before and after, when changed): fetched and shown from a blob of
 // lgtm's own, typed PDF, so the browser's viewer draws it. Comments on it are the file's (its header's button).
 const PDF = /\.pdf$/i;
@@ -4295,9 +4390,8 @@ function PdfPreview({ file, ctx }: { file: File; ctx: Ctx }) {
   useEffect(() => {
     const made: string[] = [];
     const one = async (repo: string, p: string, ref: string): Promise<Pdf> => {
-      const u = await getDownloadUrl(repo, p, ref);
-      if (!u) return null;
-      const bytes = await (await fetch(u)).arrayBuffer();
+      const bytes = await fileBytes(repo, p, ref);
+      if (!bytes) return null;
       const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
       return made.push(url), { url, bytes };
     };
@@ -5415,6 +5509,8 @@ function SpecChips({ refs, ix }: { refs?: SpecRef[]; ix: CodeIndex }) {
   );
 }
 
+// richfiles.ts, once a file needs it.
+let richFiles: typeof import('./richfiles.ts') | undefined;
 function RichView({ file, hunks, ctx, threads, drafts, stand }: BodyProps) {
   const [mdStyle] = useMdStyle();
   const look = mdStyleProps(mdStyle); // Settings → Markdown files
@@ -5436,13 +5532,27 @@ function RichView({ file, hunks, ctx, threads, drafts, stand }: BodyProps) {
   }, [src === undefined]);
   // Only diff lines take line comments, so sections outside the diff fold away (expandable, read-only).
   const inDiff = useMemo(() => new Set(hunks.flatMap((h) => h.lines.flatMap((l) => l.new ?? []))), [hunks]);
-  const doc = useMemo(() => (src ? richDoc(richKind(path) ?? 'md', src, file.status === 'added' ? new Set() : addedLines(hunks), inDiff, ctx.mainLang) : null), [src, hunks]);
+  // Markdown draws here; other kinds with richfiles.ts, loaded the first time a PR has one (markup: with GitHub's
+  // rendering of it too).
+  const kind = richKind(path) ?? 'md';
+  const [rf, setRf] = useState(richFiles);
+  const [rendered, setRendered] = useState<string | null | undefined>(kind === 'markup' ? undefined : null);
+  useEffect(() => {
+    if (kind !== 'md' && !rf) import('./richfiles.ts').then((m) => setRf((richFiles = m)), () => {});
+    if (kind === 'markup' && rendered === undefined) getRendered(ctx.headRepo, path, ctx.pr.head.sha).then(setRendered, () => setRendered(null));
+  }, [rendered === undefined]);
+  const loaded = kind === 'md' || (!!rf && rendered !== undefined);
+  const doc = useMemo(() => {
+    if (!src || !loaded) return null;
+    const added = file.status === 'added' ? new Set<number>() : addedLines(hunks);
+    return kind === 'md' ? { chunks: renderChunks(src, added, inDiff, ctx.mainLang), unit: 'sections', removed: undefined } : rf!.richDoc(kind, src, added, inDiff, ctx.mainLang, rendered ?? undefined);
+  }, [src, hunks, loaded]);
   const chunks = doc?.chunks ?? [];
   const [openRuns, setOpenRuns] = useState<Set<number>>(new Set());
   const removed = useMemo(() => removedRuns(hunks), [hunks]);
 
   // As many grey lines as it may have (a new one-line note: one), so the page doesn't shrink when it's drawn.
-  if (src === undefined) return <div class="pad" style={{ minHeight: stand }}><Lines n={file.status === 'added' ? Math.min(6, Math.max(1, file.additions)) : 6} /></div>;
+  if (src === undefined || (src && !doc)) return <div class="pad" style={{ minHeight: stand }}><Lines n={file.status === 'added' ? Math.min(6, Math.max(1, file.additions)) : 6} /></div>;
   if (src === null) return <p class="error pad">Couldn't load this file. <Retry onClick={() => setSrc(undefined)} /></p>;
 
   const t = ctx.target?.path === path ? ctx.target : null;

@@ -1371,6 +1371,15 @@ async function fetchRaw(repo: string, path: string, ref: string): Promise<string
   return (await ok(res)).text();
 }
 
+// A markup file (AsciiDoc, reStructuredText, Org…) as GitHub renders it, through the same github/markup as its file
+// view (the contents API's html form); null on GitLab, whose API renders only Markdown.
+export async function getRendered(repo: string, path: string, ref: string): Promise<string | null> {
+  if (isLab(repo)) return null;
+  const res = await gh(`/repos/${repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${ref}&html`, atCommit(ref), 'application/vnd.github.html+json');
+  if (res.status === 404) return null;
+  return (await ok(res)).text();
+}
+
 // A reviewer's suggested change: the ```suggestion block in a comment, to replace lines start..end of the head file.
 export type Suggestion = { id: number; thread: string; path: string; start: number; end: number; text: string; author: Comment['author'] };
 export function suggestionOf(t: Thread, c: Comment): Suggestion | null {
