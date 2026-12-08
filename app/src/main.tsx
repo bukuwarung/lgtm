@@ -6,7 +6,7 @@ import './fadeout.ts'; // menus, panels and toasts fade as they close
 import { Setup } from './signin.tsx';
 import '@fontsource-variable/jetbrains-mono';
 import { render } from 'preact';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { type AgentRun, agentBusy, agentLimit, agentReviewOn, agentRunOf, offerConflictFix, retryAgent, reviewWithAgents } from './agentreview.ts';
 import { labMe, labStuckTimes, syncSavedReplies } from './gitlab.ts';
 import { labelRank, priorityRank, freshMedia, isOffline, offlineWhere, pingGitHub, closedPRs, forgetAllThreadStatus, getMentionStatus, getStaleBranches, deleteBranch, type StaleBranch, readyToMerge, stuck, neverRan, requiredChecks, getNeverRan, getOptionalFailing, failsOptional, getThreads, getConversation, jobLog, setPractice, disableAutoMerge, getChecks, slackRecipients, getMergeState, markReady, mergePR, requestReview, getEstimates, rerunFailedJobs, runOf, updateBranch, renderGfm, getReviewQueue, getOwnedDrafts, getTeamPRs, getAskedPRs, getTeams, getThreadStatus, getViewer, getGitHubViewer, site, isLab, loadPR, queueNews, withAnswered, type Answered, type ReviewEvent, loadToken, type LoadedPR, type QueueItem, prWebUrl, parsePrUrl, gistId, numRef, revertsOfMine, slackAskedPRs, searchRepos, getMyTeams, myActiveRepos, browseOrgs, orgMembers, takeReview, getPushedBranches, pushedNow, prTemplate, createPR, cardFor, type Pushed } from './github.ts';
@@ -1588,6 +1588,25 @@ const MERGE_PILL: Partial<Record<QueueItem['mergeState'], [string, string, strin
   DIRTY: ['conflicts', 'p-bad', 'conflict'],
 };
 
+// A pill's one-line menu, in the top layer: under its pill, kept inside the window, never cut off by the list it's in.
+function QuickMenu({ at, onClick, children }: { at: { current: HTMLElement | null }; onClick: (e: MouseEvent) => void; children: ComponentChildren }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const m = ref.current;
+    if (!m) return;
+    m.showPopover();
+    const place = () => {
+      const r = at.current!.getBoundingClientRect();
+      m.style.left = `${Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8))}px`;
+      m.style.top = `${r.bottom + 3}px`;
+    };
+    place();
+    addEventListener('scroll', place, { capture: true, passive: true });
+    return () => removeEventListener('scroll', place, { capture: true });
+  }, []);
+  return <button ref={ref} class="quick-menu" popover="manual" onClick={onClick}>{children}</button>;
+}
+
 // A pill on your PR with its fix in a little menu (so a stray click on the list does nothing): idle, working, done, or
 // failed (open the menu again to retry).
 function QuickPill({ icon, tone, idle, action, busy, done, title, run }: { icon: string | preact.ComponentChildren; tone: string; idle: string; action: string; busy: string; done: string; title: string; run: () => Promise<unknown> }) {
@@ -1624,7 +1643,7 @@ function QuickPill({ icon, tone, idle, action, busy, done, title, run }: { icon:
         {step === 'done' ? <Tg i={icon} t={done} /> : <Tg i={icon} t={step === 'busy' ? busy : step === 'idle' ? idle : "couldn't"} />}
         {step !== 'done' && step !== 'busy' && <span class="caret" aria-hidden="true" />}
       </button>
-      {open && <button class="quick-menu" onClick={go}>{failed ? `${action} again` : action}</button>}
+      {open && <QuickMenu at={box} onClick={go}>{failed ? `${action} again` : action}</QuickMenu>}
     </span>
   );
 }
@@ -1873,9 +1892,9 @@ function SessionPill({ cls, title, face, open }: { cls: string; title: string; f
         <span class="caret" aria-hidden="true" />
       </button>
       {menu && (
-        <button class="quick-menu" onClick={(e) => (stop(e), setMenu(false), open().catch((err: Error) => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Couldn't open the session: ${err.message}` } }))))}>
+        <QuickMenu at={box} onClick={(e) => (stop(e), setMenu(false), open().catch((err: Error) => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Couldn't open the session: ${err.message}` } }))))}>
           Open the session
-        </button>
+        </QuickMenu>
       )}
     </span>
   );
