@@ -14,7 +14,7 @@ import { addedLines, interdiff, hiddenChanges, moveRuns, wholeFromPatch, type Mo
 import { inLfs, isGenerated, parseGeneratedRules } from './gitattributes.ts';
 import {
   getChecks, onlyOptionalFail, readNotifications, doneNotifications, baseChecks, onBaseOf, getStatus, requiredChecks, neverRan, getCompare, requestReview, unrequestReview, ownersToAsk, siteBusy, signRelativeImages, signRepoImages, suggestReviewers, whoWrote, type ReviewerPick, unnamedGroup, getBlobInfo, getConversation, slackRecipients, getEmojis, getFiles, getMyLastReview, getPR, getRaw, listDir, getDownloadUrl, getStack, getThreads, getViewed, getViewer,
-  isStalePush, awaitsMe, commitSuggestions, getBuildRoots, getHead, getActivity, editPosted, deletePosted, commentOnCommit, editCommitComment, deleteCommitComment, getPushPoints, prCommits, revertCommit, deleteFileOnBranch, revokeApproval, runPipeline, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, renderGfm, reply, resolveThread, setViewed, submitReview, suggestionOf, type Suggestion,
+  isStalePush, awaitsMe, commitSuggestions, getBuildRoots, getHead, getActivity, editPosted, deletePosted, commentOnCommit, editCommitComment, deleteCommitComment, getPushPoints, prCommits, revertCommit, deleteFileOnBranch, editFileOnBranch, revokeApproval, runPipeline, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, renderGfm, reply, resolveThread, setViewed, submitReview, suggestionOf, type Suggestion,
   discardReview, deleteReviewComment, editReviewComment, getPendingReview, type PendingReview, type Check, type PRFile, type StackLayer, type ConversationItem, type OnCommit, type Draft, type PR, type ReviewEvent, type Thread,
   ticketPRs, linkedIssues, prDeployments, stopEnvironment, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, treeWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, reopenPR, convertToDraft, setMaintainerEdits, archivePR, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
 import { highlightBlocks, highlightCode, highlightHunks, languageFor, majorityLanguage, splitLines } from './highlight.ts';
@@ -94,6 +94,7 @@ type Ctx = {
   secrets: Map<string, Map<number, string>>; // added lines that look like a secret, per file: line → what (secrets.ts)
   hardcoded: Map<string, Map<number, string>>; // added UI text written in code, not strings.xml: line → the text (hardcoded.ts)
   deleteFile?: (path: string) => void; // Delete File… (GitHub: a PR I may push to), after asking
+  editFile?: (path: string) => void; // Edit File… (a PR I may push to): its dialog
   flagged: Map<string, Map<number, { bad: boolean; why: string }>>; // other line findings (switched off, protections, focused tests, raw HTML, @Transactional): line → its colour and reason
 };
 type SinceComment = { kind: 'same' | 'gone' | 'unknown' } | { kind: 'changed'; lines: Line[] };
@@ -509,6 +510,47 @@ function NewIssueDialog({ repo, n, keys, text, url, thread, all, title: given, o
         {err && <p class="error">{err}</p>}
         <button type="button" onClick={() => box.current?.close()}>Cancel</button>
         <button class="primary" disabled={busy || !title.trim()}>{busy ? 'Creating…' : 'Create'}</button>
+      </form>
+    </dialog>
+  );
+}
+
+// Edit File… (GitHub's Files changed menu): the file as the branch has it, changed here and committed to the branch,
+// with your message or GitHub's "Update <path>". Refused if the branch moved since it opened (nothing's overwritten).
+// A line-ending file (CRLF) keeps its endings.
+function EditFileDialog({ repo, branch, head, path, onClose, onDone }: { repo: string; branch: string; head: string; path: string; onClose: () => void; onDone: (said: string) => void }) {
+  const box = useRef<HTMLDialogElement>(null);
+  const [was, setWas] = useState<string | null>(null);
+  const [text, setText] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => void (box.current?.showModal(), closeOnBackdrop(box.current)), []);
+  useEffect(() => {
+    getRaw(repo, path, head).then(
+      (s) => (s == null ? setErr(`${path} isn't on ${branch}`) : s.includes('\0') ? setErr("It's a binary file: it can't be edited here") : (setWas(s), setText(s.replace(/\r\n/g, '\n')))),
+      (e) => setErr(e.message),
+    );
+  }, [repo, path, head]);
+  const crlf = !!was?.includes('\r\n');
+  const out = crlf ? text.replace(/\r?\n/g, '\r\n') : text;
+  const go = (e: Event) => {
+    e.preventDefault();
+    setBusy(true), setErr('');
+    editFileOnBranch(repo, branch, head, path, out, message).then(
+      () => (onDone(`Committed ${path.slice(path.lastIndexOf('/') + 1)} to ${branch}.`), box.current?.close()),
+      (e2) => setErr(/expected|moved on/i.test(e2.message) ? `${branch} has moved on since: reload, then edit again` : e2.message),
+    ).finally(() => setBusy(false));
+  };
+  return (
+    <dialog ref={box} class="ask pr-dialog edit-file" aria-label={`Edit ${path}`} onClose={onClose}>
+      <p>Edit <code>{path}</code> on <Branch name={branch} /></p>
+      <form onSubmit={go}>
+        <textarea class="code" value={text} disabled={was == null} spellcheck={false} autoFocus onInput={(e) => setText(e.currentTarget.value)} aria-label="The file" />
+        <input value={message} onInput={(e) => setMessage(e.currentTarget.value)} aria-label="Commit message" placeholder={`Update ${path}`} />
+        {err && <p class="error">{err}</p>}
+        <button type="button" onClick={() => box.current?.close()}>Cancel</button>
+        <button class="primary" disabled={busy || was == null || out === was}>{busy ? 'Committing…' : 'Commit changes'}</button>
       </form>
     </dialog>
   );
@@ -1888,6 +1930,9 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
         }
       }
     : undefined;
+  // A file edited on the branch, as GitHub's Files changed menu does (a PR I may push to): EditFileDialog.
+  const [editingFile, setEditingFile] = useState<string | null>(null);
+  const editFile = pr.state === 'open' && (isLab(repo) ? rights?.push : rights?.update) ? (path: string) => setEditingFile(path) : undefined;
   // Revoke approval (GitLab's): my latest verdict here is an approval, on an open MR.
   const iApproved = isLab(repo) && pr.state === 'open' && !!me && conversation.filter((c) => c.author === me && (c.state === 'APPROVED' || c.state === 'REVOKED')).at(-1)?.state === 'APPROVED';
   const revoke = iApproved
@@ -2202,6 +2247,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   };
   const ctx: Ctx = {
     deleteFile,
+    editFile,
     codeIx,
     specRefs: refs,
     secrets: secrets.byPath,
@@ -2669,6 +2715,12 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       fileComments: () => path && toggleQuiet(path),
       runPipeline: () => (newPipeline ? void newPipeline() : dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: isLab(repo) ? 'You may not run pipelines here' : 'GitHub has no Run pipeline: a workflow is re-run instead', ms: 3000 } }))),
       revokeApproval: () => (revoke ? void revoke() : dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: isLab(repo) ? "You haven't approved it" : 'GitHub has no revoke: a review is dismissed instead', ms: 3000 } }))),
+      editFile: () => {
+        const f = path && files.find((x) => x.filename === path);
+        if (!f) return;
+        if (!editFile || f.status === 'removed') return void dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: f.status === 'removed' ? 'This file is deleted' : `Only on a ${pageTerm().PR} you may push to`, ms: 3000 } }));
+        editFile(path);
+      },
       deleteFile: () => {
         const f = path && files.find((x) => x.filename === path);
         if (!f) return;
@@ -2938,6 +2990,10 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
           {picking && (
             <BranchDialog repo={repo} title={<><b>Cherry-pick</b> {picking.what} into:</>} skip={[picking.from]} busyWord="Picking…" option={`Start a new ${pageTerm().pr} with these changes`} onClose={() => setPicking(null)}
               act={(b, asMR) => cherryPick(repo, picking.sha, b, asMR, picking.title, picking.ref).then((made) => (made ? ((location.hash = `/${repo}/pull/${made}`), `Opened ${numRef(repo, made)} into ${b}.`) : `Picked into ${b}.`))} />
+          )}
+          {editingFile && (
+            <EditFileDialog repo={headRepo} branch={pr.head.ref} head={pr.head.sha} path={editingFile} onClose={() => setEditingFile(null)}
+              onDone={(said) => (setNotice({ ok: true, text: said }), dispatchEvent(new Event('lgtm:refresh')))} />
           )}
           {prDialog && <NewIssueDialog repo={repo} n={n} keys={jiraKeys(pr.title, pr.head.ref)} {...prDialog} onClose={() => setPrDialog(null)} />}
           {submitPanel()}
@@ -3997,7 +4053,9 @@ function FileSection({ file, ctx, threads: all, drafts, viewed, collapsed, onTog
         { text: 'Comment on This File', action: () => ctx.setTarget({ path: p, side: 'RIGHT' }) },
         ...(all.length ? [{ text: quiet ? 'Show Comments' : 'Hide Comments', action: onQuiet }] : []),
         { text: viewed ? 'Mark as Not Viewed' : 'Mark as Viewed', action: onToggleViewed },
-        ...(ctx.deleteFile && file.status !== 'removed' ? [{ item: 'Separator' as const }, { text: 'Delete File…', action: () => ctx.deleteFile!(p) }] : []),
+        ...((ctx.editFile || ctx.deleteFile) && file.status !== 'removed' ? [{ item: 'Separator' as const }] : []),
+        ...(ctx.editFile && file.status !== 'removed' ? [{ text: 'Edit File…', action: () => ctx.editFile!(p) }] : []),
+        ...(ctx.deleteFile && file.status !== 'removed' ? [{ text: 'Delete File…', action: () => ctx.deleteFile!(p) }] : []),
       ],
     });
     await menu.popup();
