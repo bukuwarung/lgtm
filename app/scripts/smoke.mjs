@@ -132,6 +132,8 @@ try {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   // A ResizeObserver loop is a notice (platform.ts); a request cut off by the run's own reload isn't the app's failure.
   let reloading = false;
+  const cut = (globalThis.cutRequests = []); // requests that failed, for a failure's report
+  page.on('requestfailed', (r) => cut.push(`${reloading ? '(reloading) ' : ''}${r.url().replace(/^http:\/\/127\.0\.0\.1:\d+/, '')}: ${r.failure()?.errorText}`));
   page.on('pageerror', (e) => /^ResizeObserver loop/.test(e.message) || (reloading && /access control checks|Load failed|cancelled/i.test(e.message)) || problems.push(`Uncaught: ${e.message}`));
   const reload = async () => {
     reloading = true;
@@ -870,6 +872,7 @@ try {
 }
 for (const p of problems) console.log(`  ✗ ${p}`);
 if (failed || problems.length) {
+  if (globalThis.cutRequests?.length) console.log('Requests that failed:\n  ' + globalThis.cutRequests.join('\n  '));
   console.log('Smoke test failed.');
   process.exit(1);
 }

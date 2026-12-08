@@ -73,7 +73,14 @@ export async function renderMermaid(root: ParentNode | null) {
   if (!todo.length) return;
   for (const el of todo) el.dataset.done = '1'; // before awaiting, so overlapping calls don't render twice
   lib ??= import('mermaid').then(({ default: m }) => m);
-  const m = await lib;
+  let m: Mermaid;
+  try {
+    m = await lib;
+  } catch {
+    lib = undefined; // a failed load isn't kept: the next render tries again
+    for (const el of todo) delete el.dataset.done;
+    return;
+  }
   const base = { startOnLoad: false, securityLevel: 'strict', theme: 'base', themeVariables: colours(), suppressErrorRendering: true } as const;
   for (const el of todo) {
     el.classList.remove('mermaid-error');
