@@ -1280,6 +1280,7 @@ test('merge box: do-not-merge signs, and required checks that never ran', async 
   const done = [{ name: 'CI / build', state: 'success' as const }, { name: 'lint', state: 'failure' as const }];
   assert.deepEqual(neverRan(['build', 'lint', 'e2e'], done), ['e2e']);
   assert.deepEqual(neverRan(['e2e'], [...done, { name: 'CI / test', state: 'pending' as const }]), []); // still running: may yet come
+  assert.deepEqual(neverRan(['build', 'e2e'], []), []); // none at all: just pushed, not started (a filter skips some, never all)
 });
 
 test('expertise: who wrote the lines a PR touches', async () => {

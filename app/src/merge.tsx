@@ -26,7 +26,7 @@ export function blockers(s: MergeState, checks: Check[] | null): string[] {
     (s.mergeable === 'CONFLICTING' || s.mergeStateStatus === 'DIRTY') && 'Conflicts with the base branch',
     s.mergeStateStatus === 'BEHIND' && 'Behind the base branch',
     s.reviewDecision === 'CHANGES_REQUESTED' && 'Changes requested',
-    s.reviewDecision === 'REVIEW_REQUIRED' && 'Review required',
+    s.reviewDecision === 'REVIEW_REQUIRED' && (s.ownersAsked?.length ? `Waiting on code owner review from ${s.ownersAsked.map((o) => '@' + o).join(', ')}` : 'Review required'),
     failing > 0 && `${failing} failing check${failing > 1 ? 's' : ''}`,
     pending > 0 && `${pending} check${pending > 1 ? 's' : ''} running`,
   ].filter((x): x is string => !!x);

@@ -1356,11 +1356,17 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
 
   // Checks are secondary: a failure here shouldn't block the review.
   const [checksErr, setChecksErr] = useState('');
-  const loadChecks = () => {
-    setChecks(null);
+  // While some are running, or none have started (just pushed), looked at again every 30 seconds, as GitHub's page
+  // updates its own; quietly, keeping what's on show meanwhile.
+  const checksAgain = useRef(0);
+  useEffect(() => () => clearTimeout(checksAgain.current), [repo, n]);
+  const loadChecks = (quiet = false) => {
+    clearTimeout(checksAgain.current);
+    if (!quiet) setChecks(null);
     setChecksErr('');
     getChecks(repo, n).then((cs) => {
       setChecks(cs);
+      if (!cs.length || cs.some((c) => c.state === 'pending')) checksAgain.current = window.setTimeout(() => loadChecks(true), 30_000);
       // A failing check: is it failing on the base branch too (not this PR's doing)?
       if (!cs.some((c) => c.state === 'failure')) return;
       getPR(repo, n)
@@ -3035,7 +3041,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
               onToggleSettled={setShowSettled}
               drafts={drafts}
               checks={checks}
-              onRefreshChecks={loadChecks}
+              onRefreshChecks={() => loadChecks()}
               files={noTests.size ? shown.map((f) => (noTests.has(f.filename) ? { ...f, untested: true } : f)) : shown}
               viewed={seen}
               onViewed={markViewed}

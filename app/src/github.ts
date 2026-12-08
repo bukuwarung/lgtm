@@ -2065,6 +2065,7 @@ export type MergeState = {
   viewerCanEnableAutoMerge: boolean;
   viewerCanDisableAutoMerge: boolean;
   viewerCanUpdateBranch: boolean;
+  ownersAsked?: string[]; // code owners asked to review who haven't yet (people, or org/team): GitHub's "Waiting on code owner review"
   ruleNotes?: string[]; // what the base branch's rules still ask (unresolved conversations, a code owner…): why BLOCKED
   viewerCanDeleteHeadRef: boolean; // only once merged or closed
   isCrossRepository: boolean; // from a fork: its branch isn't ours to delete
@@ -2107,8 +2108,9 @@ export function requiredChecks(repo: string, branch: string): Promise<string[]> 
 }
 // Required checks with no run at all on the head commit, once nothing is still running (a path filter skipped its
 // workflow, say): GitHub waits for them for ever. Our names are "Workflow / job"; required ones are the job's.
+// None at all on the commit: they haven't started yet (just pushed), not skipped; a filter skips some, never all.
 export const neverRan = (required: string[], checks: Pick<Check, 'name' | 'state'>[] | null) =>
-  !checks || checks.some((c) => c.state === 'pending') ? [] : required.filter((r) => !checks.some((c) => c.name === r || c.name.endsWith(` / ${r}`)));
+  !checks?.length || checks.some((c) => c.state === 'pending') ? [] : required.filter((r) => !checks.some((c) => c.name === r || c.name.endsWith(` / ${r}`)));
 
 // My blocked PRs whose checks passed, but whose required checks never ran (merge.tsx says so in the merge box): asked
 // only of those, once per head commit; the list puts them in To fix.
@@ -2324,6 +2326,7 @@ const MERGE_STATE = `query($owner:String!,$name:String!,$n:Int!){repository(owne
     title labels(first:20){nodes{name}} commits(last:1){nodes{commit{messageHeadline}}}
     isCrossRepository viewerCanDeleteHeadRef headRefName baseRefName headRef{id}
     autoMergeRequest{mergeMethod enabledBy{login}} stack{id}
+    asked:reviewRequests(first:20){nodes{asCodeOwner requestedReviewer{...on User{login} ...on Team{combinedSlug}}}}
     viewerCanMergeAsAdmin viewerCanEnableAutoMerge viewerCanDisableAutoMerge viewerCanUpdateBranch
     mt:viewerMergeHeadlineText(mergeType:MERGE) mb:viewerMergeBodyText(mergeType:MERGE)
     st:viewerMergeHeadlineText(mergeType:SQUASH) sb:viewerMergeBodyText(mergeType:SQUASH)
@@ -2333,7 +2336,7 @@ export async function getMergeState(repo: string, n: number): Promise<MergeState
   if (isLab(repo)) return lab.getLabMergeState(repo, n, holdSigns);
   const [owner, name] = repo.split('/');
   const r = (await graphql(MERGE_STATE, { owner, name, n })).repository;
-  const { mt, mb, st, sb, title, labels, commits, open, ...pr } = r.pullRequest;
+  const { mt, mb, st, sb, title, labels, commits, open, asked, ...pr } = r.pullRequest;
   const unresolved = (open?.nodes ?? []).filter((t: { isResolved: boolean }) => !t.isResolved).length;
   const ruleNotes = pr.mergeStateStatus === 'BLOCKED' ? await branchRules(repo, pr.baseRefName).then((rs) => notesOf(rs, unresolved, pr.reviewDecision), () => []) : [];
   const allowed = (['MERGE', 'SQUASH', 'REBASE'] as const).filter((m) => r[`${m.toLowerCase()}${m === 'MERGE' ? 'Commit' : 'Merge'}Allowed`]);
@@ -2345,6 +2348,7 @@ export async function getMergeState(repo: string, n: number): Promise<MergeState
     methods: allowed.sort((a, b) => +(b === r.viewerDefaultMergeMethod) - +(a === r.viewerDefaultMergeMethod)),
     message: { MERGE: { title: mt, body: mb }, SQUASH: { title: st, body: sb }, REBASE: { title: '', body: '' } },
     ruleNotes,
+    ownersAsked: (asked?.nodes ?? []).filter((q: any) => q.asCodeOwner).map((q: any) => q.requestedReviewer?.login ?? q.requestedReviewer?.combinedSlug).filter(Boolean),
   };
 }
 
