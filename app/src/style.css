@@ -315,7 +315,7 @@ body.resizing { cursor: col-resize; user-select: none; }
 .pr-group { margin-bottom: 4px; }
 .pr-group > summary { padding: 4px; font-weight: 600; font-size: calc(12px * var(--ts)); cursor: pointer; }
 .gdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin: 0 2px; }
-.pr-tabs { position: sticky; top: -8px; z-index: 3; display: flex; align-items: stretch; box-sizing: border-box; height: var(--bar); margin: -8px -8px 8px; padding: 0 8px; background: var(--bg); border-bottom: 1px solid var(--border); } /* as tall as the PR's header beside it: their lines level */ /* pinned atop the list as it scrolls (-8px: over the list's own padding) */
+.pr-tabs { position: sticky; top: -8px; z-index: 3; display: flex; align-items: stretch; box-sizing: border-box; height: var(--bar); margin: -8px -8px 8px; padding: 0 8px; background: var(--soft); border-bottom: 1px solid var(--border); } /* the header band's colour, as the PR's header beside it */ /* as tall as the PR's header beside it: their lines level */ /* pinned atop the list as it scrolls (-8px: over the list's own padding) */
 .pr-tabs button { flex: 1 1 auto; min-width: 0; gap: 4px; display: flex; justify-content: center; align-items: center; white-space: nowrap; /* a narrow sidebar or large text: "Review…" with its count whole, not a word broken over two lines, nor Browse pushed out; the name in full on hover */ padding: 2px 4px 0; border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; font-weight: 600; font-size: calc(13px * var(--ts)); color: var(--muted); cursor: pointer; } /* the row's height, words on its middle (level with the PR's title beside it) */
 .pr-tabs .tab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pr-tabs .count { flex-shrink: 0; margin: 0; } /* each tab as wide as its words (equal thirds cut "Reviewing" while Browse had room), its count close by */
@@ -1213,7 +1213,7 @@ mark.wd-add { background: var(--wd-add); color: inherit; padding: 0; }
   --glass-line: light-dark(rgb(0 0 0 / .09), rgb(255 255 255 / .09));
   --glass-blur: blur(22px) saturate(180%);
 }
-.glass :is(.top, .bar) { background: var(--glass-bg); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border-bottom-color: var(--glass-line); }
+.glass :is(.top, .bar, .pr-tabs) { background: var(--glass-bg); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); border-bottom-color: var(--glass-line); }
 .glass .file-h { background: var(--glass-solid); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
 .glass :is(.find-bar, .toast, .cmd-list, .panel, .agents-note, .ask-panel, .whats-new, .help, .blame-pop) {
   background: var(--glass-solid); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
