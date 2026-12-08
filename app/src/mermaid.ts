@@ -46,7 +46,7 @@ new MutationObserver(again).observe(document.documentElement, { attributes: true
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', again);
 addEventListener('lgtm:pref', (e) => (e as CustomEvent).detail === 'mermaidNew' && again());
 
-// Settings → Diff: Mermaid's newer look (ELK layout, neo style) or the classic one (dagre). A diagram's data-look
+// Settings → Diff: Mermaid's neo look (ELK layout) or the classic one (dagre layout). A diagram's data-look
 // (Settings' own off/on demo) overrides it.
 const LOOKS = { classic: { layout: 'dagre', look: 'classic' }, new: { layout: 'elk', look: 'neo' } } as const;
 const storedLook = () => {

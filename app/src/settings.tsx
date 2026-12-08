@@ -586,7 +586,7 @@ export function Settings() {
         <Flag k="richMarkdown" initial={true} label="Show markdown files rendered" hint="Comment on any block. <> beside a file shows its source." demo>
           <Flag k="strikeRemoved" initial={false} label="Strike through removed text"   demo />
         </Flag>
-        <Flag k="mermaidNew" initial={false} label="Draw Mermaid diagrams in Mermaid's newer look" hint="The ELK layout and neo style Mermaid 12 brought. Off: the classic layout." demo />
+        <Flag k="mermaidNew" initial={false} label="Mermaid diagrams in the neo look" hint="With the ELK layout. Off: the classic look, dagre layout." demo />
         <Flag k="previewImages" initial={true} label="Show images and vector drawables as pictures" demo />
       </section>
 

@@ -171,7 +171,7 @@ export const DEMOS: Record<string, Demo> = {
     ),
   },
   mermaidNew: {
-    title: 'Mermaid diagrams in the newer look',
+    title: 'Mermaid diagrams in the neo look',
     off: <Diagram look="classic" />,
     on: <Diagram look="new" />,
   },
