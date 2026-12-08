@@ -1056,8 +1056,9 @@ async function blameShares(repo: string, owner: string, name: string, base: stri
   );
 }
 
-// only: just these people (a team asked on the PR), whether or not they review here.
-export async function suggestReviewers(repo: string, skip: Set<string>, team: string, knows: Knows[] = [], only?: string[]): Promise<ReviewerPick[]> {
+// only: just these people (a team asked on the PR), whether or not they review here. n: the PR, for GitHub's own
+// suggestions (its reviewer picker's: people who changed or commented on these files), ranked with those who know the code.
+export async function suggestReviewers(repo: string, skip: Set<string>, team: string, knows: Knows[] = [], only?: string[], n?: number): Promise<ReviewerPick[]> {
   const [owner, name] = repo.split('/');
   // Who reviewed the last 40 PRs here, kept a day.
   const count = new Map(await kept(`reviewers:${repo}`, async () => {
@@ -1073,7 +1074,7 @@ export async function suggestReviewers(repo: string, skip: Set<string>, team: st
     return [...c];
   }));
   const fit = (p: { login: string }) => !skip.has(p.login) && !p.login.endsWith('[bot]');
-  let people: { login: string; why: string; knows?: number }[] = [...count].sort((a, b) => b[1] - a[1]).map(([login, k]) => ({ login, why: `reviewed ${k} of the last 40 PRs here` })).filter(fit);
+  let people: { login: string; why: string; knows?: number; gh?: boolean }[] = [...count].sort((a, b) => b[1] - a[1]).map(([login, k]) => ({ login, why: `reviewed ${k} of the last 40 PRs here` })).filter(fit);
   if (only) people = only.filter((login) => fit({ login })).map((login) => people.find((p) => p.login === login) ?? { login, why: 'in the team asked' });
   else if (!people.length && team && !team.startsWith('repos:') && isLab(team) === isLab(repo)) people = (await getTeamMembers(team)).map((login) => ({ login, why: `in ${isLab(team) ? team.slice(team.lastIndexOf('/') + 1) : team.split('/')[1]}` })).filter(fit);
   // Whoever wrote a real share (10%+) of the code being changed: named for it, and in the list even if they don't review here.
@@ -1083,7 +1084,21 @@ export async function suggestReviewers(repo: string, skip: Set<string>, team: st
     if (p) (p.knows = k.share), (p.why = `${said}; ${p.why}`);
     else people.push({ login: k.login, why: said, knows: k.share });
   }
-  people = people.sort((a, b) => (b.knows ?? 0) - (a.knows ?? 0)).slice(0, 30);
+  const suggested: { isAuthor: boolean; isCommenter: boolean; reviewer: { login: string } }[] =
+    n && !isLab(repo)
+      ? await graphql(`query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){suggestedReviewers{isAuthor isCommenter reviewer{login}}}}}`, { o: owner, r: name, n }).then(
+          (d) => d.repository?.pullRequest?.suggestedReviewers ?? [],
+          () => [],
+        )
+      : [];
+  for (const g of suggested.filter((g) => fit(g.reviewer) && (!only || only.includes(g.reviewer.login)))) {
+    const said = `GitHub suggests them: they ${[g.isAuthor && 'changed', g.isCommenter && 'commented on'].filter(Boolean).join(' and ') || 'worked on'} these files`;
+    const p = people.find((p) => p.login === g.reviewer.login);
+    if (p) (p.gh = true), (p.why = `${said}; ${p.why}`);
+    else people.push({ login: g.reviewer.login, why: said, gh: true });
+  }
+  const knowsIt = (p: { knows?: number; gh?: boolean }) => +((p.knows ?? 0) >= 0.1 || !!p.gh);
+  people = people.sort((a, b) => knowsIt(b) - knowsIt(a) || (b.knows ?? 0) - (a.knows ?? 0)).slice(0, 30);
   if (!people.length) return [];
   const logins = people.map((p) => p.login);
   let load: (k: number) => number, busy: Busy;
@@ -1098,10 +1113,11 @@ export async function suggestReviewers(repo: string, skip: Set<string>, team: st
     );
     (load = (k) => l[`r${k}`].issueCount), (busy = busyOf(l, logins));
   }
-  // Whoever isn't busy first, then who knows the code, then the least asked; someone who wrote little of it counts as not knowing it.
+  // Whoever isn't busy first, then who knows the code (GitHub suggests them, or they wrote 10%+ of it), then the least asked.
   return people
-    .map((p, k) => ({ ...p, load: load(k), busy: busy[p.login] }))
-    .sort((a, b) => +!!a.busy - +!!b.busy || +((b.knows ?? 0) >= 0.1) - +((a.knows ?? 0) >= 0.1) || a.load - b.load || a.login.localeCompare(b.login));
+    .map(({ gh, ...p }, k) => ({ ...p, load: load(k), busy: busy[p.login], k: knowsIt({ ...p, gh }) }))
+    .sort((a, b) => +!!a.busy - +!!b.busy || b.k - a.k || a.load - b.load || a.login.localeCompare(b.login))
+    .map(({ k: _, ...p }) => p);
 }
 
 export const requestReview = (repo: string, n: number, login: string) =>

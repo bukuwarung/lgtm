@@ -257,7 +257,7 @@ function AskReviewer({ pr, repo, n, skip, slackOk, onAsked, findings = [], files
     () =>
       void whoWrote(repo, pr.base.sha, files)
         .catch(() => [])
-        .then((knows) => suggestReviewers(repo, skip, team, knows))
+        .then((knows) => suggestReviewers(repo, skip, team, knows, undefined, pr.number))
         .then(setPicks, (e) => setErr(e.message)),
     [team],
   );
@@ -865,7 +865,7 @@ function pruneVisits() {
 // files will do (GitHub needs an owner's approval), in the suggestions' order. With Slack set up, they get your "ask"
 // message there too, as asking from the Reviewers list does. Who was asked, and a sentence saying how.
 export async function swapReviewer(repo: string, n: number, away: string, skip: string[], pr: { title: string; url: string; author: string }) {
-  const [files, suggested] = await Promise.all([ownersToAsk(repo, n, away), suggestReviewers(repo, new Set([away, ...skip]), localStorage.getItem(own('team')) ?? '')]); // the team watched (Settings)
+  const [files, suggested] = await Promise.all([ownersToAsk(repo, n, away), suggestReviewers(repo, new Set([away, ...skip]), localStorage.getItem(own('team')) ?? '', [], undefined, n)]); // the team watched (Settings)
   if (files?.some((o) => !o.length)) throw new Error(`@${away} is the only code owner of some of these files: GitHub needs their approval, so no one else can stand in.`);
   const owners = files && [...new Set(files.flat())];
   let picks: { login: string; busy?: string }[] = suggested.slice(0, 8);
@@ -1302,7 +1302,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
     setTeamPick(null);
     if (myOpenPR && data && !data.pr.draft)
       unnamedGroup(repo, n, data.pr, reviewedYet)
-        .then((g) => g && suggestReviewers(repo, new Set([me, ...bots]), '', [], g.members).then((l) => ((p) => p && setTeamPick({ ...p, group: g.label }))(l.find((p) => !p.busy))))
+        .then((g) => g && suggestReviewers(repo, new Set([me, ...bots]), '', [], g.members, n).then((l) => ((p) => p && setTeamPick({ ...p, group: g.label }))(l.find((p) => !p.busy))))
         .catch(() => {});
   }, [repo, n, myOpenPR, data?.pr.requested_reviewers?.length, reviewedYet]);
   useEffect(() => {
