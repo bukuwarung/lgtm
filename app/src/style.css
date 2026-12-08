@@ -1614,7 +1614,9 @@ dialog.pr-dialog { width: min(480px, calc(100vw - 32px)); }
 dialog.pr-dialog form > :is(textarea, .select, select, small, .error) { flex: 1 0 100%; }
 dialog.pr-dialog textarea { min-height: 120px; resize: vertical; font: inherit; }
 dialog.pr-dialog.edit-file { width: min(1000px, calc(100vw - 32px)); }
-dialog.edit-file textarea.code { height: 60vh; font-family: var(--mono); font-size: calc(12px * var(--ts)); white-space: pre; tab-size: 4; }
+dialog.edit-file input.code { flex: 1 0 100%; font-family: var(--mono); font-size: calc(12px * var(--ts)); }
+dialog.edit-file textarea.edit-body { min-height: 0; }
+dialog.edit-file textarea.code { height: 55vh; font-family: var(--mono); font-size: calc(12px * var(--ts)); white-space: pre; tab-size: 4; }
 .project-list { display: grid; gap: 6px; margin-bottom: 12px; max-height: 50vh; overflow: auto; }
 .project-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 /* A spec chip's menu in a file's header: over the file (content-visibility would clip it), opening leftward */

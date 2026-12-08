@@ -2526,13 +2526,19 @@ export const deleteFileOnBranch = (headRepo: string, branch: string, head: strin
   graphql(`mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid}}}`, {
     input: { branch: { repositoryNameWithOwner: headRepo, branchName: branch }, expectedHeadOid: head, fileChanges: { deletions: [{ path }] }, message: { headline: `Delete ${path}` } },
   });
-// A file of the PR changed on its branch, as Files changed → Edit file does: one commit (your message, else GitHub's
-// "Update <path>"), refused if the branch moved since. GitLab's through its commits API.
-export async function editFileOnBranch(headRepo: string, branch: string, head: string, path: string, content: string, message: string) {
-  const headline = message.trim() || `Update ${path}`;
-  if (isLab(headRepo)) return void (await lab.commitLabSuggestions(headRepo, branch, head, [{ path, content }], headline));
+// A file of the PR changed on its branch, as Files changed → Edit file does, and renamed (moved) when `to` differs: one
+// commit, your message (and description) or GitHub's words for it, refused if the branch moved since.
+export async function editFileOnBranch(headRepo: string, branch: string, head: string, path: string, to: string, content: string, message: string, body = '') {
+  const headline = message.trim() || (to === path ? `Update ${path}` : `Rename ${path} to ${to}`);
+  const full = body.trim() ? `${headline}\n\n${body.trim()}` : headline;
+  if (isLab(headRepo)) return void (await lab.editLabFile(headRepo, branch, head, path, to, content, full));
   await graphql(`mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid}}}`, {
-    input: { branch: { repositoryNameWithOwner: headRepo, branchName: branch }, expectedHeadOid: head, fileChanges: { additions: [{ path, contents: btoa(Array.from(new TextEncoder().encode(content), (b) => String.fromCharCode(b)).join('')) }] }, message: { headline } },
+    input: {
+      branch: { repositoryNameWithOwner: headRepo, branchName: branch },
+      expectedHeadOid: head,
+      fileChanges: { additions: [{ path: to, contents: btoa(Array.from(new TextEncoder().encode(content), (b) => String.fromCharCode(b)).join('')) }], ...(to === path ? {} : { deletions: [{ path }] }) },
+      message: { headline, ...(body.trim() ? { body: body.trim() } : {}) },
+    },
   });
 }
 // Its branch again, at the commit the PR last had (both forges keep it), so it can be reopened.

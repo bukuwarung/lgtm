@@ -515,14 +515,16 @@ function NewIssueDialog({ repo, n, keys, text, url, thread, all, title: given, o
   );
 }
 
-// Edit File… (GitHub's Files changed menu): the file as the branch has it, changed here and committed to the branch,
-// with your message or GitHub's "Update <path>". Refused if the branch moved since it opened (nothing's overwritten).
-// A line-ending file (CRLF) keeps its endings.
+// Edit File… (GitHub's Files changed menu): the file as the branch has it, changed here (its path too: renamed or moved)
+// and committed to the branch, with your message and description or GitHub's "Update <path>" / "Rename <a> to <b>".
+// Refused if the branch moved since it opened (nothing's overwritten). A line-ending file (CRLF) keeps its endings.
 function EditFileDialog({ repo, branch, head, path, onClose, onDone }: { repo: string; branch: string; head: string; path: string; onClose: () => void; onDone: (said: string) => void }) {
   const box = useRef<HTMLDialogElement>(null);
   const [was, setWas] = useState<string | null>(null);
   const [text, setText] = useState('');
+  const [to, setTo] = useState(path);
   const [message, setMessage] = useState('');
+  const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   useEffect(() => void (box.current?.showModal(), closeOnBackdrop(box.current)), []);
@@ -534,23 +536,28 @@ function EditFileDialog({ repo, branch, head, path, onClose, onDone }: { repo: s
   }, [repo, path, head]);
   const crlf = !!was?.includes('\r\n');
   const out = crlf ? text.replace(/\r?\n/g, '\r\n') : text;
+  const dest = to.trim().replace(/^\/+/, '');
+  const renamed = dest !== path;
+  const ok = !!dest && !dest.endsWith('/') && !dest.split('/').some((p) => p === '' || p === '.' || p === '..');
   const go = (e: Event) => {
     e.preventDefault();
     setBusy(true), setErr('');
-    editFileOnBranch(repo, branch, head, path, out, message).then(
-      () => (onDone(`Committed ${path.slice(path.lastIndexOf('/') + 1)} to ${branch}.`), box.current?.close()),
+    editFileOnBranch(repo, branch, head, path, dest, out, message, body).then(
+      () => (onDone(renamed ? `Renamed ${path} to ${dest} on ${branch}.` : `Committed ${path.slice(path.lastIndexOf('/') + 1)} to ${branch}.`), box.current?.close()),
       (e2) => setErr(/expected|moved on/i.test(e2.message) ? `${branch} has moved on since: reload, then edit again` : e2.message),
     ).finally(() => setBusy(false));
   };
   return (
     <dialog ref={box} class="ask pr-dialog edit-file" aria-label={`Edit ${path}`} onClose={onClose}>
-      <p>Edit <code>{path}</code> on <Branch name={branch} /></p>
+      <p>Edit on <Branch name={branch} /></p>
       <form onSubmit={go}>
+        <input class="code" value={to} onInput={(e) => setTo(e.currentTarget.value)} aria-label="Path (change it to rename or move the file)" title="Change it to rename or move the file" spellcheck={false} />
         <textarea class="code" value={text} disabled={was == null} spellcheck={false} autoFocus onInput={(e) => setText(e.currentTarget.value)} aria-label="The file" />
-        <input value={message} onInput={(e) => setMessage(e.currentTarget.value)} aria-label="Commit message" placeholder={`Update ${path}`} />
+        <input value={message} onInput={(e) => setMessage(e.currentTarget.value)} aria-label="Commit message" placeholder={renamed ? `Rename ${path} to ${dest}` : `Update ${path}`} />
+        <textarea class="edit-body" value={body} onInput={(e) => setBody(e.currentTarget.value)} aria-label="Extended description" placeholder="Add an optional extended description…" rows={2} />
         {err && <p class="error">{err}</p>}
         <button type="button" onClick={() => box.current?.close()}>Cancel</button>
-        <button class="primary" disabled={busy || was == null || out === was}>{busy ? 'Committing…' : 'Commit changes'}</button>
+        <button class="primary" disabled={busy || was == null || !ok || (out === was && !renamed)}>{busy ? 'Committing…' : 'Commit changes'}</button>
       </form>
     </dialog>
   );

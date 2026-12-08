@@ -684,6 +684,12 @@ export async function renderLabMarkdown(text: string, repo: string): Promise<str
   const { host, path } = split(repo);
   return absHtml(host, (await send(host, '/markdown', 'POST', { text, gfm: true, project: path })).html);
 }
+// A file edited, and moved when `to` differs, on the MR's branch as one commit (Edit File…); refused if the branch moved on.
+export async function editLabFile(repo: string, branch: string, head: string, path: string, to: string, content: string, message: string) {
+  const { host } = split(repo);
+  if ((await json(host, `/projects/${pid(repo)}/repository/branches/${encodeURIComponent(branch)}`)).commit.id !== head) throw new Error('The branch moved on since: reload, then commit again');
+  return send(host, `/projects/${pid(repo)}/repository/commits`, 'POST', { branch, commit_message: message, actions: [to === path ? { action: 'update', file_path: path, content } : { action: 'move', file_path: to, previous_path: path, content }] });
+}
 // Suggestions committed to the MR's branch as one commit (each file read at head, its suggestions applied); refused
 // if the branch moved on.
 // The suggestions' authors (other than me) credited as co-authors, by GitLab's no-reply address for them.
