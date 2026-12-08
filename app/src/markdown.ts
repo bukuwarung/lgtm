@@ -20,6 +20,7 @@ export const md = new MarkdownIt({
     return lang ? highlightCode(code, lang) : '';
   },
 });
+md.linkify.set({ fuzzyLink: true }); // www.example.com and example.com linked, as before linkify-it 6
 
 // HTML comments are invisible on GitHub; drop them instead of showing them as text.
 const escapeHtml = (tokens: { content: string }[], i: number) =>
@@ -65,7 +66,7 @@ md.core.ruler.after('block', 'alerts', (state) => {
     else ts.splice(i + 1, 3, title); // the marker was the whole paragraph
   }
 });
-md.renderer.rules.alert_title = (tokens, i) => ((k) => `<p class="markdown-alert-title">${svg(ALERTS[k])}${k[0].toUpperCase() + k.slice(1)}</p>\n`)(tokens[i].meta);
+md.renderer.rules.alert_title = (tokens, i) => ((k) => `<p class="markdown-alert-title">${svg(ALERTS[k])}${k[0].toUpperCase() + k.slice(1)}</p>\n`)(tokens[i].meta as unknown as string);
 
 // GitHub's math: $…$ (or $`…`$) inline, $$…$$ displayed, and ```math blocks: placeholders math.ts draws, their source
 // showing till then. An inline one starts and ends on a non-space, and isn't followed by a digit ("$5 and $10" is prose).
@@ -84,14 +85,14 @@ md.inline.ruler.after('escape', 'math', (state, silent) => {
   state.pos = found[1];
   return true;
 });
-md.renderer.rules.math_inline = (tokens, i) => mathTag(tokens[i].content, tokens[i].meta);
+md.renderer.rules.math_inline = (tokens, i) => mathTag(tokens[i].content, tokens[i].meta as unknown as boolean);
 
 // When rendering a diffed file, tag every block with its 1-based head line range, whether it has added lines
 // (data-chg), and whether it lies entirely outside the diff (data-nd: shown for context, not commentable, since
 // GitHub only takes line comments on diff lines).
 md.core.ruler.push('src_map', (state) => {
-  const added: Set<number> | undefined = state.env?.added;
-  const inDiff: Set<number> | undefined = state.env?.inDiff;
+  const added = state.env?.added as Set<number> | undefined;
+  const inDiff = state.env?.inDiff as Set<number> | undefined;
   if (!added) return;
   for (const t of state.tokens) {
     if (!t.map || t.nesting === -1 || SKIP.has(t.type)) continue;
@@ -118,9 +119,9 @@ md.renderer.rules.fence = (tokens, i, opts, env, self) => {
     if (info === 'suggestion') return `<div class="suggestion"><div class="badge">Suggested change</div>${fence(tokens, i, opts, env, self)}</div>`;
     return fence(tokens, i, opts, env, self);
   }
-  const added: Set<number> = env.added;
-  const inDiff: Set<number> | undefined = env.inDiff;
-  const lang = fenceLanguage(info, env.lang);
+  const added = env!.added as Set<number>;
+  const inDiff = env!.inDiff as Set<number> | undefined;
+  const lang = fenceLanguage(info, env!.lang as string | undefined);
   const code = t.content.replace(/\n$/, '');
   const lines = lang ? splitLines(highlightCode(code, lang)) : code.split('\n').map((l) => md.utils.escapeHtml(l));
   const first = t.map[0] + 2; // the opening ``` is line map[0] + 1
@@ -165,7 +166,7 @@ md.core.ruler.push('emoji', (state) => {
 });
 md.renderer.rules.emoji = (tokens, i) => {
   const name = md.utils.escapeHtml(tokens[i].content);
-  return `<img class="emoji" alt=":${name}:" title=":${name}:" src="${md.utils.escapeHtml(tokens[i].meta)}">`;
+  return `<img class="emoji" alt=":${name}:" title=":${name}:" src="${md.utils.escapeHtml(tokens[i].meta as unknown as string)}">`;
 };
 
 export type Chunk = { start: number; end: number; html: string; inDiff: boolean };
