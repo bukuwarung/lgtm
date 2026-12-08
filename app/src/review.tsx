@@ -7006,6 +7006,17 @@ function AskAgent({ pr, repo, headRepo, files, onComment }: { pr: PR; repo: stri
   const { on: agents } = useAgents();
   const [agent, pickAgent] = useState<AgentId | null>(null);
   const who = agent && agents.includes(agent) ? agent : askAgent();
+  // Beside the selection's Comment / Quote reply button (QuoteButton), not on it: right after it on its line, or under
+  // it where the window ends.
+  const askBtn = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const b = askBtn.current, q = document.querySelector('.quote-btn');
+    if (!b || !q) return;
+    const a = q.getBoundingClientRect(), r = b.getBoundingClientRect();
+    if (r.left > a.right + 6 || r.right < a.left - 6 || r.top > a.bottom || r.bottom < a.top) return;
+    if (a.right + 6 + r.width <= innerWidth - 8) (b.style.left = `${a.right + 6}px`), (b.style.top = `${a.top + (a.height - r.height) / 2}px`);
+    else b.style.top = `${a.bottom + 4}px`;
+  }, [sel]);
   useEffect(() => {
     const up = () =>
       setTimeout(() => {
@@ -7092,6 +7103,7 @@ function AskAgent({ pr, repo, headRepo, files, onComment }: { pr: PR; repo: stri
     <>
       {sel && !panel && who && (
         <button
+          ref={askBtn}
           class="ask-btn primary"
           style={{ left: `${sel.x}px`, top: `${sel.y}px` }}
           onMouseDown={(e) => e.preventDefault()}
