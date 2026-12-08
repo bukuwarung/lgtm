@@ -2234,27 +2234,24 @@ html.strike-removed .removed-rich :is(td, pre) { text-decoration: line-through; 
 .rich-file .nb-out img { max-width: 100%; background: #fff; }
 .rich-file .nb-err { color: var(--delfg); }
 
-/* A PDF, drawn (review.tsx PdfPreview): before and after side by side, or the one version. */
-.pdf-pair, .pdf-one { display: grid; gap: 12px; padding: 12px 16px; }
-.pdf-pair { grid-template-columns: 1fr 1fr; }
-.pdf-pair figure, .pdf-one figure { margin: 0; }
-.pdf-pair figcaption { margin-bottom: 4px; font-size: calc(12px * var(--ts)); color: var(--muted); }
-.pdf-view { display: block; width: 100%; height: 70vh; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
-.pdf-acts { margin: 0; padding-bottom: 0 !important; }
-
-/* A 3D model (review.tsx ModelPreview): before and after side by side; a map file (MapPreview) over its diff. */
-.model-view, .map-view { padding: 8px 16px 12px; border-bottom: 1px solid var(--border); }
-.model-acts, .map-acts { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; font-size: calc(12px * var(--ts)); }
+/* Drawn files (review.tsx PdfPreview, ModelPreview, MapPreview) edge to edge in their file's box, as a diff's lines:
+   before and after split by a line, their captions and controls in a slim bar above. */
+.pdf-pair, .pdf-one, .model-pair { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+:is(.pdf-pair, .model-pair) figure { margin: 0; min-width: 0; }
+:is(.pdf-pair, .model-pair) figure + figure { border-left: 1px solid var(--border); }
+:is(.pdf-pair, .model-pair) figcaption { padding: 4px 16px; border-bottom: 1px solid var(--border); font-size: calc(12px * var(--ts)); color: var(--muted); }
+.pdf-one figure { margin: 0; }
+.pdf-view { display: block; width: 100%; height: 70vh; border: 0; background: #fff; }
+.pdf-acts, .model-acts, .map-acts { display: flex; align-items: center; gap: 10px; margin: 0; padding: 6px 16px; border-bottom: 1px solid var(--border); font-size: calc(12px * var(--ts)); }
+.model-acts .note, .map-acts { color: var(--muted); }
 .model-acts .note { flex: 1; margin: 0; }
-.model-pair { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 12px; }
-.model-pair figure { margin: 0; min-width: 0; }
-.model-pair figcaption { margin-bottom: 4px; font-size: calc(12px * var(--ts)); color: var(--muted); }
-.model-pair canvas { display: block; border: 1px solid var(--border); border-radius: 6px; background: light-dark(#f6f8fa, #1f2328); cursor: grab; }
-.map-box { height: 440px; border: 1px solid var(--border); border-radius: 6px; z-index: 0; }
+.model-pair canvas { display: block; background: light-dark(#f6f8fa, #1f2328); cursor: grab; }
+.map-box { height: 440px; z-index: 0; }
 .map-key::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 4px; border-radius: 2px; vertical-align: -1px; }
 .map-key.added::before { background: #1a7f37; } .map-key.removed::before { background: #cf222e; }
 .map-pop table { margin: 6px 0; border-collapse: collapse; font-size: 12px; }
 .map-pop td { padding: 1px 8px 1px 0; vertical-align: top; overflow-wrap: anywhere; }
 .map-pop td:first-child { color: #59636e; white-space: nowrap; }
 .map-pop button { margin-top: 4px; }
-.viewer-notes { padding: 0 16px; } .viewer-notes:empty { display: none; }
+.viewer-notes { padding: 0 16px; border-top: 1px solid var(--border); } .viewer-notes:empty { display: none; }
+

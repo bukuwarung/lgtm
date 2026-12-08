@@ -4379,7 +4379,7 @@ function MapPreview({ file, ctx, hunks }: { file: File; ctx: Ctx; hunks: Hunk[] 
     <div class="map-view">
       {state === 'loading' ? <div class="pad"><Lines n={3} /></div> : state && <p class="error pad">{state}</p>}
       {counts && (counts.added > 0 || counts.removed > 0) && (
-        <p class="note map-acts"><span class="map-key added">{counts.added} added</span> <span class="map-key removed">{counts.removed} removed</span> · click a feature for its properties</p>
+        <p class="map-acts"><span class="map-key added">{counts.added} added</span> <span class="map-key removed">{counts.removed} removed</span> · click a feature for its properties</p>
       )}
       <div ref={box} class="map-box" hidden={!!state && state !== 'loading'} />
     </div>
@@ -4417,7 +4417,7 @@ function PdfPreview({ file, ctx }: { file: File; ctx: Ctx }) {
       dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Couldn't open it: ${e.message}`, ms: 4000 } })));
   return (
     <>
-      <p class="pdf-acts pad">
+      <p class="pdf-acts">
         <button onClick={open} title={both ? 'Both versions in one Preview window, before first' : undefined}>{isDesktop ? 'Open in Preview' : 'Open'}</button>
       </p>
       <div class={both ? 'pdf-pair' : 'pdf-one'}>
