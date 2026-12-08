@@ -1611,7 +1611,8 @@ export async function getThreads(repo: string, n: number): Promise<Thread[]> {
 
 // jobId: the GitHub Actions job, whose log the local server can fetch.
 // A check's annotation: what its run flagged at a line (a lint error, a failed test), as GitHub's Files changed shows on
-// the line and its Checks tab under the run. path is from the repo's root; the line is the head commit's.
+// the line and its Checks tab under the run. path is from the repo's root; the line is the head commit's. A workflow's
+// warning that names no file comes as path ".github" (no such file): read as none, path ''.
 export type Annotation = { path: string; line: number; end: number; level: 'failure' | 'warning' | 'notice'; title: string; message: string; check: string };
 export type Check = { notes?: Annotation[]; name: string; state: 'failure' | 'pending' | 'success' | 'neutral'; url: string | null; summary: string; jobId?: number; run?: string; manual?: boolean; onBase?: Check['state'] | null; required?: boolean; report?: number }; // report: the check run whose app (Jenkins, a scanner…) wrote a report, GitHub's Checks tab's (checkReport); on GitLab, the job with a unit test report // required: the base branch's rules need it to pass (GitHub's isRequired; unset on GitLab, whose allowed-to-fail jobs are neutral) // run: a GitLab job's pipeline; manual: a GitLab job waiting to be started, that I may start // onBase: the same check on the base branch's latest commit (a failing one only)
 
@@ -1656,7 +1657,7 @@ function toChecks(nodes: any[]): Check[] {
             summary: c.title ?? '', // its own words, if any (not its state again: the mark shows that)
             required: !!c.isRequired,
             report: c.summary?.trim() ? c.databaseId : undefined,
-            notes: c.annotations?.nodes.length ? c.annotations.nodes.map((a: any): Annotation => ({ path: a.path, line: a.location?.start?.line ?? 0, end: a.location?.end?.line ?? a.location?.start?.line ?? 0, level: NOTE_LEVEL[a.annotationLevel] ?? 'notice', title: a.title ?? '', message: a.message ?? '', check: [c.checkSuite?.workflowRun?.workflow?.name, c.name].filter(Boolean).join(' / ') })) : undefined,
+            notes: c.annotations?.nodes.length ? c.annotations.nodes.map((a: any): Annotation => ({ ...(a.path === '.github' ? { path: '', line: 0, end: 0 } : { path: a.path, line: a.location?.start?.line ?? 0, end: a.location?.end?.line ?? a.location?.start?.line ?? 0 }), level: NOTE_LEVEL[a.annotationLevel] ?? 'notice', title: a.title ?? '', message: a.message ?? '', check: [c.checkSuite?.workflowRun?.workflow?.name, c.name].filter(Boolean).join(' / ') })) : undefined,
           }
         : { name: c.context, state: STATUS_STATE[c.state] ?? 'neutral', url: c.targetUrl, summary: c.description ?? '', required: !!c.isRequired },
   );

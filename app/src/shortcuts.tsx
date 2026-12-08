@@ -944,7 +944,7 @@ function CheckEntry({ c, repo, onRefresh, base, drop = '', changed }: { c: Check
             return (
               <li class={`n-${a.level}`} title={[a.title, a.message].filter(Boolean).join('\n')}>
                 <Icon name={NOTE_ICON[a.level]} />
-                {changed?.has(a.path) ? <button class="link" onClick={() => jumpToLine(a.path, a.end || undefined)}>{where}</button> : <span class="ix-meta">{where}</span>} {a.title || a.message}
+                {changed?.has(a.path) ? <button class="link" onClick={() => jumpToLine(a.path, a.end || undefined)}>{where}</button> : a.path && <span class="ix-meta">{where}</span>} {a.title || a.message}
               </li>
             );
           })}
