@@ -87,7 +87,7 @@ function block(n: Node, indent = ''): string {
     case 'table':
       return (n.content ?? [])
         .map((row, i) => {
-          const cells = (row.content ?? []).map((c) => inline(c).replace(/\|/g, '\\|').replace(/\n/g, ' '));
+          const cells = (row.content ?? []).map((c) => inline(c).replace(/[\\|]/g, '\\$&').replace(/\n/g, ' '));
           const line = `| ${cells.join(' | ')} |`;
           return i === 0 ? `${line}\n|${cells.map(() => ' --- |').join('')}` : line;
         })

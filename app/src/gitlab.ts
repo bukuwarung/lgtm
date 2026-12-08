@@ -235,7 +235,7 @@ const person = (host: string, u: User) => {
   return { login: u?.username ?? 'ghost', type: u?.bot ? 'Bot' : 'User', avatar_url: abs(host, u?.avatarUrl) };
 };
 const isBot = (u: User) => !!u?.bot || readBots().has(u?.username ?? '');
-const agentSays = (body?: string | null) => /^\s*(<!--[\s\S]*?-->\s*)*\u{1F916}/u.test(body ?? '');
+const agentSays = (body?: string | null) => /^\s*(?:<!--(?:(?!-->)[\s\S])*-->\s*)*\u{1F916}/u.test(body ?? ''); // each comment ends at its first "-->" (no backtracking blow-up)
 
 // GitLab people by Slack-people key (login@host): their name and public email (what GitLab shows anyone).
 export async function labPeople(keys: string[]): Promise<Record<string, { name: string | null; emails: string[] }>> {
@@ -1495,7 +1495,7 @@ export async function labClosed(prs: string[]): Promise<string[]> {
 
 // When someone was asked to review it, from GitLab's notes ("requested review from @a and @b").
 const askedAt = (notes: any[], login: string) =>
-  notes.filter((x) => x.system && /^requested review from /.test(x.body) && new RegExp(`@${login.replace(/[.]/g, '\\.')}\\b`).test(x.body)).map((x) => x.created_at as string).sort();
+  notes.filter((x) => x.system && /^requested review from /.test(x.body) && new RegExp(`@${login.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(x.body)).map((x) => x.created_at as string).sort();
 // Someone's reviews lately (`who`, else mine) on `only`, for History and their page: their approvals, change requests
 // and comments on MRs they review, those within 10 minutes of each other as one (collapseReviews), each with how long
 // after they were last asked.

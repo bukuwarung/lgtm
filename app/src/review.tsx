@@ -1789,7 +1789,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       const sha = url.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:pull\/\d+\/commits|commit)\/([0-9a-f]{7,40})(?:[?#].*)?$/) ?? url.match(/^https:\/\/([\w.-]+(?:\/[\w.-]+)+?)\/-\/(?:commit\/|merge_requests\/\d+\/diffs\?commit_id=)([0-9a-f]{7,40})(?:[&#].*)?$/);
       const one = sha && data && [repo, data.headRepo].includes(sha[1]) && commits.find((c) => c.sha.startsWith(sha[2]));
       if (one) return (e.preventDefault(), showCommit(one.sha));
-      const diff = data && url.match(new RegExp(`^https://github\\.com/${repo.replace(/\./g, '\\.')}/pull/${n}/(?:files|changes)(?:/[0-9a-f]+)?#diff-([0-9a-f]{64})(?:([LR])(\\d+))?`));
+      const diff = data && url.match(new RegExp(`^https://github\\.com/${repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/pull/${n}/(?:files|changes)(?:/[0-9a-f]+)?#diff-([0-9a-f]{64})(?:([LR])(\\d+))?`));
       if (diff) {
         e.preventDefault();
         void Promise.all(data.files.map(async (f) => [f.filename, await sha256(f.filename)] as const)).then((hs) => {
