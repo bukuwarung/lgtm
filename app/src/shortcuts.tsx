@@ -9,7 +9,7 @@ import { AGENTS, useAgents, type AgentId } from './agents.ts';
 import { fileIcon, folderIcon, iconOf } from './fileicons.ts';
 import { Fragment, type ComponentChildren } from 'preact';
 import { jiraKeys, withKey, withoutKey } from './jira.ts';
-import { type Artifact, soleOwner, getArtifacts, artifactUrl, getCommitChecks, site, prProjects, addToProject, removeFromProject, setProjectField, type ProjectInfo, linkedIssues, unlinkIssue, parseLinkRef, forgetLinked, closesIn, withoutCloses, updatePR, type LinkedIssue, repoLabels, setLabel, type Label, getPrMeta, getAssignable, getMilestones, setAssignees, setMilestone, setSubscribed, setLocked, addTodo, doneTodo, type PrMeta, type Milestone, type PushPoint, agentSays, awaitsMe, checkReport, earlierVerdicts, repeatedFindings, jobLog, playJob, rerunFailedJobs, rerunJob, runOf, rerunRun, cancelRun, waitingRuns, approveRun, reviewDeployment, isLab, type WaitingRun, threadTiers, type Check, type ConversationItem, type Draft, type PR, type PRFile, type Thread } from './github.ts';
+import { type Artifact, soleOwner, getArtifacts, artifactUrl, getCommitChecks, site, prProjects, addToProject, removeFromProject, setProjectField, type ProjectInfo, linkedIssues, unlinkIssue, parseLinkRef, forgetLinked, closesIn, withoutCloses, updatePR, type LinkedIssue, repoLabels, setLabel, type Label, getPrMeta, getAssignable, getMilestones, setAssignees, setMilestone, setSubscribed, setLocked, addTodo, doneTodo, type PrMeta, type Milestone, type PushPoint, agentSays, awaitsMe, checkReport, earlierVerdicts, repeatedFindings, jobLog, playJob, rerunFailedJobs, rerunJob, runOf, rerunRun, cancelRun, waitingRuns, type Annotation, approveRun, reviewDeployment, isLab, type WaitingRun, threadTiers, type Check, type ConversationItem, type Draft, type PR, type PRFile, type Thread } from './github.ts';
 
 // noDiff: renamed/copied/mode-changed with no content change, or an empty file added or deleted: nothing to review.
 export type File = PRFile & { generated: boolean; noDiff: boolean; untested?: boolean; lfs?: boolean }; // lfs: .gitattributes puts it in Git LFS
@@ -52,6 +52,22 @@ export function firstBox<T extends Element>(els: ArrayLike<T>, test: (r: DOMRect
     else lo = mid + 1;
   }
   return lo < els.length ? lo : -1;
+}
+
+// A line of a file in the diff (old: the base's line number), once it's drawn; else the file.
+export function jumpToLine(path: string, line?: number, old = false) {
+  if (!line) return jumpTo('f-' + path);
+  noteJump();
+  const sec = document.getElementById('f-' + path);
+  sec?.scrollIntoView();
+  let tries = 0;
+  const go = () => {
+    const row = [...(sec?.querySelectorAll('tr.ln') ?? [])].find((r) => (old ? r.children[1]?.getAttribute('data-old') : r.children[1]?.textContent) === String(line));
+    if (!row) return void (tries++ < 30 ? (sec?.scrollIntoView(), setTimeout(go, 100)) : jumpTo('f-' + path, undefined, true)); // drawing, or not on show
+    row.id ||= `ln-${path}-${old ? 'o' : ''}${line}`;
+    jumpTo(row.id, undefined, true);
+  };
+  setTimeout(go, 50);
 }
 
 export function jumpTo(id: string, near?: string, noted = false) {
@@ -773,7 +789,7 @@ export function sharedWorkflow(checks: Check[]): string {
   const [top, k] = [...Map.groupBy(ws, (w) => w)].map(([w, l]) => [w, l.length] as const).sort((a, b) => b[1] - a[1])[0] ?? ['', 0];
   return k > 1 && k * 2 > ws.length ? `${top} / ` : '';
 }
-function CheckEntry({ c, repo, onRefresh, base, drop = '' }: { c: Check; repo: string; onRefresh: () => void; base: string; drop?: string }) {
+function CheckEntry({ c, repo, onRefresh, base, drop = '', changed }: { c: Check; repo: string; onRefresh: () => void; base: string; drop?: string; changed?: Set<string> }) {
   const { on: agents } = useAgents();
   // Why did it fail? The Ask panel (review.tsx) asks the agent picked, with the end of the job's log and the diff,
   // and takes follow-up questions; here only the log is fetched (the button busy meanwhile).
@@ -920,6 +936,21 @@ function CheckEntry({ c, repo, onRefresh, base, drop = '' }: { c: Check; repo: s
           </>
         )}
       </div>
+      {/* What it flagged (GitHub's annotations): each goes to its line when that file is in the PR. */}
+      {c.notes && (
+        <ul class="ix-notes">
+          {c.notes.slice(0, 10).map((a) => {
+            const where = `${a.path}${a.line ? `:${a.line}` : ''}`;
+            return (
+              <li class={`n-${a.level}`} title={[a.title, a.message].filter(Boolean).join('\n')}>
+                <Icon name={NOTE_ICON[a.level]} />
+                {changed?.has(a.path) ? <button class="link" onClick={() => jumpToLine(a.path, a.end || undefined)}>{where}</button> : <span class="ix-meta">{where}</span>} {a.title || a.message}
+              </li>
+            );
+          })}
+          {c.notes.length > 10 && c.url && <li><a href={c.url} target="_blank" rel="noopener">{c.notes.length - 10} more on {site(repo)}</a></li>}
+        </ul>
+      )}
       {reportOpen && (reportErr ? <p class="error ix-pad">Couldn't load the report: {reportErr} <Retry onClick={loadReport} /></p>
         : report == null ? <Lines n={4} /> : report ? <div class="md ix-report" dangerouslySetInnerHTML={{ __html: report }} /> : <p class="note ix-pad">It wrote no report.</p>)}
       {open && (logErr ? <p class="error ix-pad">Couldn't load the log: {logErr} <Retry onClick={loadLog} /></p> : log == null ? <Lines n={4} /> : <pre class="ix-log">{log}</pre>)}
@@ -927,6 +958,20 @@ function CheckEntry({ c, repo, onRefresh, base, drop = '' }: { c: Check; repo: s
   );
 }
 
+// A check's annotations on a line of the diff, as GitHub's Files changed shows them: its level, the check, what it said.
+const NOTE_ICON = { failure: 'x-circle', warning: 'alert', notice: 'info' } as const;
+export function CheckNotes({ list }: { list: Annotation[] }) {
+  return (
+    <div class="check-notes">
+      {list.map((a) => (
+        <div class={`check-note n-${a.level}`}>
+          <div class="check-note-h"><Octicon name={NOTE_ICON[a.level]} /> <b>{a.check}</b>{a.title && <span> · {a.title}</span>}{a.end > a.line && <span class="ix-meta"> lines {a.line}–{a.end}</span>}</div>
+          <div class="check-note-msg">{a.message}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
 // One commit's checks, under it in the commit list: each as in the Checks section (its log, run it again).
 function CommitChecks({ repo, n, p, base }: { repo: string; n: number; p: PushPoint; base: string }) {
   const [list, setList] = useState<Check[] | null>(null);
@@ -1106,6 +1151,7 @@ export function ShortcutIndex({ filter, commits = [], atCommit, fromCommit, read
     return () => (removeEventListener('scroll', mark), removeEventListener('pointerdown', use, true), removeEventListener('keydown', use, true), cancelAnimationFrame(raf));
   }, [files]);
   const pending = checks?.filter((c) => c.state === 'pending').length ?? 0;
+  const changedPaths = useMemo(() => new Set(files.map((f) => f.filename)), [files]); // a check's annotation on one goes to its line
   const drop = sharedWorkflow(checks ?? []); // "pr-ci / ": off each row's name (in full on hover)
   // Who's reviewing: each person's latest verdict, "waiting" for ones asked who haven't answered (again).
   const reviewers = new Map<string, { meta: string; icon: string; tone: string; id?: string }>();
@@ -1188,6 +1234,7 @@ export function ShortcutIndex({ filter, commits = [], atCommit, fromCommit, read
               <span class="ix-label">
                 {!who.startsWith('team ') && <img src={faceOf(who)} alt="" />}
                 {who.startsWith('team ') ? who : shortLogin(who)}<BotMark login={who} /> <span class={`ix-meta v-${r.tone}`}><Tg i={r.icon} t={r.meta} /></span>
+                {meta?.owners?.includes(who) && <span class="ix-meta" title="Asked as a code owner: CODEOWNERS names them for files this changes"> <Tg i="assigned" t="code owner" /></span>}
                 {!canLabel && meta?.assignees.includes(who) && <span class="ix-meta"> <Tg i="assigned" t="assigned" /></span>}
                 <StatusMark s={presence[who]} late={r.tone === 'WAITING' ? lateFor(presence[who]) : null} />
               </span>
@@ -1324,17 +1371,17 @@ export function ShortcutIndex({ filter, commits = [], atCommit, fromCommit, read
             {((req) => req.length > 0 && (
               <Fold k="ix-checks:required" initial={true} class="ix-ckgroup">
                 <summary title="The base branch's rules need these to pass before merging"><CheckMark state={req[0].state} /> {req.length} required</summary>
-                {req.map((c) => <CheckEntry key={c.name} c={c} repo={repo} onRefresh={onRefreshChecks} base={pr.base.ref} drop={drop} />)}
+                {req.map((c) => <CheckEntry key={c.name} c={c} repo={repo} onRefresh={onRefreshChecks} base={pr.base.ref} drop={drop} changed={changedPaths} />)}
               </Fold>
             ))(checks.filter((c) => c.required).sort((a, b) => WORST.indexOf(a.state) - WORST.indexOf(b.state)))}
-            {checks.filter((c) => !c.required && (c.state === 'failure' || c.state === 'pending')).map((c) => <CheckEntry key={c.name} c={c} repo={repo} onRefresh={onRefreshChecks} base={pr.base.ref} drop={drop} />)}
+            {checks.filter((c) => !c.required && (c.state === 'failure' || c.state === 'pending')).map((c) => <CheckEntry key={c.name} c={c} repo={repo} onRefresh={onRefreshChecks} base={pr.base.ref} drop={drop} changed={changedPaths} />)}
             <Artifacts repo={repo} n={pr.number} checks={checks} />
             {([['success', 'passed'], ['neutral', 'skipped or cancelled']] as const).map(([state, label]) => {
               const group = checks.filter((c) => !c.required && c.state === state);
               return group.length > 0 && (
                 <Fold k={`ix-checks:${state}`} initial={false} class="ix-ckgroup">
                   <summary><CheckMark state={state} /> {group.length} {label}</summary>
-                  {group.map((c) => <CheckEntry key={c.name} c={c} repo={repo} onRefresh={onRefreshChecks} base={pr.base.ref} drop={drop} />)}
+                  {group.map((c) => <CheckEntry key={c.name} c={c} repo={repo} onRefresh={onRefreshChecks} base={pr.base.ref} drop={drop} changed={changedPaths} />)}
                 </Fold>
               );
             })}

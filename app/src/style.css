@@ -2197,3 +2197,15 @@ button.link.commit-reply { display: inline-flex; align-items: center; gap: 4px; 
 .set-office > span { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .set-office input[type="time"] { width: auto; display: inline-block; margin: 0; }
 .set-office small { flex-basis: 100%; }
+
+/* A check's annotations (shortcuts.tsx CheckNotes): on their line in the diff, and listed under the check in the index. */
+.check-notes { display: grid; gap: 6px; margin: 8px 0; font: calc(13px * var(--ts))/1.45 var(--sans); }
+.check-note { padding: 6px 10px; border: 1px solid var(--border); border-left: 3px solid var(--nc); border-radius: 6px; background: var(--bg); }
+.check-note-h .octicon, .ix-notes .octicon { color: var(--nc); }
+.check-note-msg { margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+:is(.check-note, .ix-notes li).n-failure { --nc: var(--delfg); }
+:is(.check-note, .ix-notes li).n-warning { --nc: var(--warnfg); }
+:is(.check-note, .ix-notes li).n-notice { --nc: var(--muted); }
+.ix-notes { list-style: none; margin: 0 8px 6px 22px; padding: 0; font-size: calc(12px * var(--ts)); }
+.ix-notes li { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ix-notes li .octicon { vertical-align: -2px; margin-right: 4px; }

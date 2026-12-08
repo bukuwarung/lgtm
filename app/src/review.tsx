@@ -15,7 +15,7 @@ import { inLfs, isGenerated, parseGeneratedRules } from './gitattributes.ts';
 import {
   getChecks, onlyOptionalFail, readNotifications, doneNotifications, baseChecks, onBaseOf, getStatus, requiredChecks, neverRan, getCompare, requestReview, unrequestReview, ownersToAsk, siteBusy, signRelativeImages, signRepoImages, suggestReviewers, whoWrote, type ReviewerPick, unnamedGroup, getBlobInfo, getConversation, slackRecipients, getEmojis, getFiles, getMyLastReview, getPR, getRaw, listDir, getDownloadUrl, getStack, getThreads, getViewed, getViewer,
   isStalePush, awaitsMe, commitSuggestions, getBuildRoots, getHead, getActivity, editPosted, deletePosted, commentOnCommit, editCommitComment, deleteCommitComment, getPushPoints, prCommits, revertCommit, deleteFileOnBranch, editFileOnBranch, revokeApproval, runPipeline, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, renderGfm, reply, resolveThread, setViewed, submitReview, suggestionOf, type Suggestion,
-  discardReview, deleteReviewComment, editReviewComment, getPendingReview, type PendingReview, type Check, type PRFile, type StackLayer, type ConversationItem, type OnCommit, type Draft, type PR, type ReviewEvent, type Thread,
+  discardReview, deleteReviewComment, editReviewComment, getPendingReview, type PendingReview, type Check, type Annotation, type PRFile, type StackLayer, type ConversationItem, type OnCommit, type Draft, type PR, type ReviewEvent, type Thread,
   ticketPRs, linkedIssues, prDeployments, stopEnvironment, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, treeWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, reopenPR, convertToDraft, setMaintainerEdits, archivePR, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
 import { highlightBlocks, highlightCode, highlightHunks, languageFor, majorityLanguage, splitLines } from './highlight.ts';
 import { loadLanguages } from './languages.ts';
@@ -47,7 +47,7 @@ import { SymbolNav } from './symbolnav.tsx';
 import { codeIndex, docSnippet, isDoc, peekLines, refTo, specRefs, type CodeIndex, type SpecRef } from './specrefs.ts';
 import { createPortal } from 'preact/compat';
 import { Resizer } from './resizer.tsx';
-import { OnBase, below, firstBox, jumpTo, noteJump, ModuleIcon, FileIcon, ShortcutIndex, threadOrder, type File, type FileFilter, FileName } from './shortcuts.tsx';
+import { OnBase, below, firstBox, jumpTo, jumpToLine, CheckNotes, noteJump, ModuleIcon, FileIcon, ShortcutIndex, threadOrder, type File, type FileFilter, FileName } from './shortcuts.tsx';
 
 type Side = 'LEFT' | 'RIGHT';
 // Where the (single) open comment form is. No line = file-level; editId = the draft being edited;
@@ -95,6 +95,7 @@ type Ctx = {
   hardcoded: Map<string, Map<number, string>>; // added UI text written in code, not strings.xml: line → the text (hardcoded.ts)
   deleteFile?: (path: string) => void; // Delete File… (GitHub: a PR I may push to), after asking
   editFile?: (path: string) => void; // Edit File… (a PR I may push to): its dialog
+  annotations: Map<string, Annotation[]>; // the checks' annotations per file (github.ts Annotation), under their last line
   flagged: Map<string, Map<number, { bad: boolean; why: string }>>; // other line findings (switched off, protections, focused tests, raw HTML, @Transactional): line → its colour and reason
 };
 type SinceComment = { kind: 'same' | 'gone' | 'unknown' } | { kind: 'changed'; lines: Line[] };
@@ -2265,6 +2266,12 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
     specRefs: refs,
     secrets: secrets.byPath,
     hardcoded: texts.byPath,
+    annotations: (() => {
+      // On the head's lines: none while a commit shows on its own (its lines aren't the head's).
+      const m = new Map<string, Annotation[]>();
+      if (!commitView) for (const c of checks ?? []) for (const a of c.notes ?? []) (m.get(a.path) ?? m.set(a.path, []).get(a.path)!).push(a);
+      return m;
+    })(),
     flagged: (() => {
       // Each line finding's mark on its line, in its pill's colour (red: protections, focused tests and debugger).
       const m = new Map<string, Map<number, { bad: boolean; why: string }>>();
@@ -4784,10 +4791,12 @@ function DiffView({ file, hunks, ctx, threads, drafts, strings, sxNotes }: BodyP
     const th = threads.filter((x) => x.diffSide === side && x.line === line);
     const dr = drafts.filter((x) => x.side === side && x.line === line);
     const form = t?.side === side && t.line === line;
-    if (!th.length && !dr.length && !form) return null;
+    const an = side === 'RIGHT' ? ctx.annotations.get(path)?.filter((a) => a.end === line) ?? [] : [];
+    if (!th.length && !dr.length && !form && !an.length) return null;
     return (
       <tr>
         <td colSpan={3} class="notes-cell">
+          {an.length > 0 && <CheckNotes list={an} />}
           <Notes ctx={ctx} threads={th} drafts={dr} form={form} />
         </td>
       </tr>
@@ -5233,20 +5242,6 @@ const extOf = (path: string) => path.split('/').at(-1)!.match(/.(\.[^.]+)$/)?.[1
 let laterLink: string | null = null;
 export const linkLater = (url: string) => void (laterLink = url);
 const sha256 = async (s: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
-function jumpToLine(path: string, line?: number, old = false) {
-  if (!line) return jumpTo('f-' + path);
-  noteJump();
-  const sec = document.getElementById('f-' + path);
-  sec?.scrollIntoView();
-  let tries = 0;
-  const go = () => {
-    const row = [...(sec?.querySelectorAll('tr.ln') ?? [])].find((r) => (old ? r.children[1]?.getAttribute('data-old') : r.children[1]?.textContent) === String(line));
-    if (!row) return void (tries++ < 30 ? (sec?.scrollIntoView(), setTimeout(go, 100)) : jumpTo('f-' + path, undefined, true)); // drawing, or not on show
-    row.id ||= `ln-${path}-${old ? 'o' : ''}${line}`;
-    jumpTo(row.id, undefined, true);
-  };
-  setTimeout(go, 50);
-}
 
 // Hovering a link to the code (linkSpecRefs) or a spec chip previews what it names, after a moment; the preview stays
 // while the mouse is on it, and a click on it goes there.

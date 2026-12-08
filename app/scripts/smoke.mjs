@@ -88,7 +88,7 @@ function graphql(body) {
     return { data: Object.fromEntries(Object.entries(variables).map(([k, v]) => [k, k[0] === 'r' ? { issueCount: 0 } : { status: ['bayu', 'dewi'].includes(v) ? { indicatesLimitedAvailability: true, message: 'On leave' } : null }])) };
   if (query.includes('nodes(ids:')) return { data: { nodes: [] } };
   // bayu was asked as a code owner of src/ (CODEOWNERS: dewi, busy, and fajar).
-  if (query.includes('asCodeOwner')) return { data: { repository: { pullRequest: { reviewRequests: { nodes: [{ asCodeOwner: true, requestedReviewer: { login: 'bayu' } }] }, files: { nodes: [{ path: 'src/Cart.kt' }] } } } } };
+  if (query.includes('asCodeOwner') && !query.includes('viewerSubscription')) return { data: { repository: { pullRequest: { reviewRequests: { nodes: [{ asCodeOwner: true, requestedReviewer: { login: 'bayu' } }] }, files: { nodes: [{ path: 'src/Cart.kt' }] } } } } };
   // What I may do on the PR (write access: labels, assignees, milestone), and its labels, assignees and milestone (none).
   if (query.includes('viewerPermission')) return { data: { repository: { viewerPermission: 'WRITE', pullRequest: { viewerCanClose: true, viewerCanReopen: false, viewerCanUpdate: true, viewerCanUpdateBranch: false, isCrossRepository: false, headRefName: 'retry', headRefOid: HEAD, headRef: { id: 'REF_1' } } } } };
   if (query.includes('viewerSubscription')) return { data: { repository: { pullRequest: { locked: false, viewerCanSubscribe: true, viewerSubscription: 'SUBSCRIBED', labels: { nodes: [] }, assignees: { nodes: [] }, milestone: null } } } };

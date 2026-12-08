@@ -1610,14 +1610,19 @@ export async function getThreads(repo: string, n: number): Promise<Thread[]> {
 }
 
 // jobId: the GitHub Actions job, whose log the local server can fetch.
-export type Check = { name: string; state: 'failure' | 'pending' | 'success' | 'neutral'; url: string | null; summary: string; jobId?: number; run?: string; manual?: boolean; onBase?: Check['state'] | null; required?: boolean; report?: number }; // report: the check run whose app (Jenkins, a scanner…) wrote a report, GitHub's Checks tab's (checkReport); on GitLab, the job with a unit test report // required: the base branch's rules need it to pass (GitHub's isRequired; unset on GitLab, whose allowed-to-fail jobs are neutral) // run: a GitLab job's pipeline; manual: a GitLab job waiting to be started, that I may start // onBase: the same check on the base branch's latest commit (a failing one only)
+// A check's annotation: what its run flagged at a line (a lint error, a failed test), as GitHub's Files changed shows on
+// the line and its Checks tab under the run. path is from the repo's root; the line is the head commit's.
+export type Annotation = { path: string; line: number; end: number; level: 'failure' | 'warning' | 'notice'; title: string; message: string; check: string };
+export type Check = { notes?: Annotation[]; name: string; state: 'failure' | 'pending' | 'success' | 'neutral'; url: string | null; summary: string; jobId?: number; run?: string; manual?: boolean; onBase?: Check['state'] | null; required?: boolean; report?: number }; // report: the check run whose app (Jenkins, a scanner…) wrote a report, GitHub's Checks tab's (checkReport); on GitLab, the job with a unit test report // required: the base branch's rules need it to pass (GitHub's isRequired; unset on GitLab, whose allowed-to-fail jobs are neutral) // run: a GitLab job's pipeline; manual: a GitLab job waiting to be started, that I may start // onBase: the same check on the base branch's latest commit (a failing one only)
 
 // isRequired: GitHub's own word on whether the base branch's rules (protection or rulesets) need it to pass for this PR.
-const rollupFields = (n: string) => `statusCheckRollup{contexts(first:100){nodes{__typename
-    ... on CheckRun{databaseId name status conclusion startedAt detailsUrl title summary isRequired(pullRequestNumber:${n}) checkSuite{app{slug} workflowRun{workflow{name}}}}
+// notes: with each run's annotations (the PR's checks; a commit's list does without).
+const rollupFields = (n: string, notes = false) => `statusCheckRollup{contexts(first:100){nodes{__typename
+    ... on CheckRun{databaseId name status conclusion startedAt detailsUrl title summary isRequired(pullRequestNumber:${n}) checkSuite{app{slug} workflowRun{workflow{name}}}${notes ? ' annotations(first:50){nodes{path annotationLevel title message location{start{line} end{line}}}}' : ''}}
     ... on StatusContext{context state targetUrl description isRequired(pullRequestNumber:${n})}}}}`;
-const checkFields = (n: string) => `nodes{commit{${rollupFields(n)}}}`;
+const checkFields = (n: string) => `nodes{commit{${rollupFields(n, true)}}}`;
 
+const NOTE_LEVEL: Record<string, Annotation['level']> = { FAILURE: 'failure', WARNING: 'warning', NOTICE: 'notice' };
 const RUN_STATE: Record<string, Check['state']> = {
   SUCCESS: 'success', FAILURE: 'failure', TIMED_OUT: 'failure', ACTION_REQUIRED: 'failure', STARTUP_FAILURE: 'failure',
   CANCELLED: 'neutral', NEUTRAL: 'neutral', SKIPPED: 'neutral', STALE: 'neutral',
@@ -1651,6 +1656,7 @@ function toChecks(nodes: any[]): Check[] {
             summary: c.title ?? '', // its own words, if any (not its state again: the mark shows that)
             required: !!c.isRequired,
             report: c.summary?.trim() ? c.databaseId : undefined,
+            notes: c.annotations?.nodes.length ? c.annotations.nodes.map((a: any): Annotation => ({ path: a.path, line: a.location?.start?.line ?? 0, end: a.location?.end?.line ?? a.location?.start?.line ?? 0, level: NOTE_LEVEL[a.annotationLevel] ?? 'notice', title: a.title ?? '', message: a.message ?? '', check: [c.checkSuite?.workflowRun?.workflow?.name, c.name].filter(Boolean).join(' / ') })) : undefined,
           }
         : { name: c.context, state: STATUS_STATE[c.state] ?? 'neutral', url: c.targetUrl, summary: c.description ?? '', required: !!c.isRequired },
   );
@@ -2921,14 +2927,14 @@ export const dismissReview = (id: string, message: string) =>
 // A PR's labels, assignees, milestone, whether its conversation is locked, and whether I'm subscribed (null: I can't
 // be); the choices for each; and changing them. GitLab's MRs have the same (gitlab.ts).
 export type Milestone = { id: number; title: string; due?: string | null }; // id: GitHub's milestone number, GitLab's id
-export type PrMeta = { labels: Label[]; assignees: string[]; milestone: Milestone | null; locked: boolean; subscribed: boolean | null; todo?: number | null; time?: { spent: string | null; estimate: string | null } | null }; // time: GitLab's time tracking, when any
+export type PrMeta = { labels: Label[]; assignees: string[]; milestone: Milestone | null; locked: boolean; subscribed: boolean | null; todo?: number | null; time?: { spent: string | null; estimate: string | null } | null; owners?: string[] }; // time: GitLab's time tracking, when any // owners: reviewers asked as code owners (GitHub's shield in its sidebar), teams as "team <slug>"
 export async function getPrMeta(repo: string, n: number): Promise<PrMeta> {
   if (isLab(repo)) return lab.getLabMeta(repo, n);
   const [o, r] = repo.split('/');
   // GitHub's subscriptions service down ("Subscriptions are currently unavailable"): the rest still comes, the bell's
   // state unknown (null) rather than the whole of it failing.
   const res = await graphqlFull(
-    `query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){locked viewerCanSubscribe viewerSubscription labels(first:100){nodes{name color description}} assignees(first:50){nodes{login}} milestone{number title dueOn}}}}`,
+    `query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){locked viewerCanSubscribe viewerSubscription labels(first:100){nodes{name color description}} assignees(first:50){nodes{login}} milestone{number title dueOn} reviewRequests(first:50){nodes{asCodeOwner requestedReviewer{...on User{login} ...on Team{slug}}}}}}}`,
     { o, r, n },
   );
   const p = res.data?.repository?.pullRequest;
@@ -2939,6 +2945,7 @@ export async function getPrMeta(repo: string, n: number): Promise<PrMeta> {
     milestone: p.milestone ? { id: p.milestone.number, title: p.milestone.title, due: p.milestone.dueOn } : null,
     locked: !!p.locked,
     subscribed: p.viewerCanSubscribe && p.viewerSubscription ? p.viewerSubscription === 'SUBSCRIBED' : null,
+    owners: (p.reviewRequests?.nodes ?? []).filter((q: any) => q.asCodeOwner).map((q: any) => q.requestedReviewer?.login ?? (q.requestedReviewer?.slug && `team ${q.requestedReviewer.slug}`)).filter(Boolean),
   };
 }
 export const getMilestones = async (repo: string): Promise<Milestone[]> =>
