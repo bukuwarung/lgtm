@@ -170,10 +170,10 @@ export const DEMOS: Record<string, Demo> = {
       </File>
     ),
   },
-  mermaidNew: {
-    title: 'Mermaid diagrams in the neo look',
-    off: <Diagram look="classic" />,
-    on: <Diagram look="new" />,
+  mermaidLayout: {
+    title: 'Mermaid layout',
+    off: <Diagram layout="elk" />,
+    on: <Diagram layout="dagre" />,
   },
   hideArchivedSpecs: {
     title: 'Hide archived specs',
@@ -465,15 +465,15 @@ function ReadingOrderOn() {
   return <>{reviewPlan(READING, stepOrder(saved)).flatMap((s) => s.paths).map((p) => <File path={p} add={12} del={2} />)}</>;
 }
 
-// One small flowchart, drawn by mermaid itself in the given look.
-const FLOW = 'flowchart TD\n  A[Order placed] --> B{Paid?}\n  B -->|Yes| C[Ship]\n  B -->|No| D[Remind]\n  D --> B';
-function Diagram({ look }: { look: 'classic' | 'new' }) {
+// One small flowchart, drawn by mermaid itself with the given layout.
+const FLOW = 'flowchart TD\n  A[Order placed] --> B{Paid?}\n  B -->|Yes| C[Ship]\n  B -->|No| D[Remind]\n  D --> B\n  A --> X[Log]\n  X --> C';
+function Diagram({ layout }: { layout: 'elk' | 'dagre' }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => void renderMermaid(ref.current), []);
-  return <div ref={ref} class="md"><div class="mermaid-svg" data-code={FLOW} data-look={look} /></div>;
+  return <div ref={ref} class="md"><div class="mermaid-svg" data-code={FLOW} data-layout={layout} /></div>;
 }
 
-export function DemoPair({ k, active, pick }: { k: string; active?: boolean; pick?: (on: boolean) => void }) {
+export function DemoPair({ k, active, pick, names = ['Off', 'On'] }: { k: string; active?: boolean; pick?: (on: boolean) => void; names?: [off: string, on: string] }) {
   const d = DEMOS[k];
   if (!d) return null;
   const side = (on: boolean) => ({
@@ -481,19 +481,19 @@ export function DemoPair({ k, active, pick }: { k: string; active?: boolean; pic
     ...(pick && {
       role: 'radio' as const,
       'aria-checked': active === on,
-      'aria-label': on ? 'On' : 'Off',
-      title: `Click for ${on ? 'on' : 'off'}`,
+      'aria-label': names[+on],
+      title: `Click for ${names[+on]}`,
       onClick: (e: MouseEvent) => !(e.currentTarget as Element).closest('fieldset:disabled') && active !== on && pick(on),
     }),
   });
   return (
     <div class={pick ? 'demo-pair pickable' : 'demo-pair'} role={pick ? 'radiogroup' : undefined}>
       <div {...side(false)}>
-        <div class="demo-label">Off</div>
+        <div class="demo-label">{names[0]}</div>
         <div class="demo-body" inert>{d.off}</div>
       </div>
       <div {...side(true)}>
-        <div class="demo-label">On</div>
+        <div class="demo-label">{names[1]}</div>
         <div class="demo-body" inert>{d.on}</div>
       </div>
     </div>

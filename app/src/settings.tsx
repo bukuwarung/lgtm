@@ -586,7 +586,7 @@ export function Settings() {
         <Flag k="richMarkdown" initial={true} label="Show markdown files rendered" hint="Comment on any block. <> beside a file shows its source." demo>
           <Flag k="strikeRemoved" initial={false} label="Strike through removed text"   demo />
         </Flag>
-        <Flag k="mermaidNew" initial={false} label="Mermaid diagrams in the neo look" hint="With the ELK layout. Off: the classic look, dagre layout." demo />
+        <MermaidLayout />
         <Flag k="previewImages" initial={true} label="Show images and vector drawables as pictures" demo />
       </section>
 
@@ -1030,6 +1030,23 @@ function ViewedMarks() {
 }
 
 // The centred PR's width, in columns of code.
+function MermaidLayout() {
+  const [layout, set] = useStoredValue('mermaidLayout', 'elk');
+  return (
+    <div class="set-flag with-demo">
+      <div class="set-row">
+        <span>Mermaid layout</span>
+        <span class="set-seg" role="radiogroup" aria-label="Mermaid layout">
+          {([['elk', 'ELK'], ['dagre', 'Dagre']] as const).map(([v, name]) => (
+            <button role="radio" aria-checked={layout === v} class={layout === v ? 'on' : ''} onClick={() => set(v)}>{name}</button>
+          ))}
+        </span>
+      </div>
+      <DemoPair k="mermaidLayout" active={layout === 'dagre'} pick={(dagre) => set(dagre ? 'dagre' : 'elk')} names={['ELK', 'Dagre']} />
+    </div>
+  );
+}
+
 function CenterCols() {
   const [cols, setCols] = useStoredValue('centerCols', '120');
   return (

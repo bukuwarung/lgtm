@@ -7,6 +7,7 @@ import { own } from './platform.ts';
 // click handlers, since the source comes from the PR.
 let lib: Promise<Mermaid> | undefined;
 let seq = 0;
+let turn: Promise<unknown> = Promise.resolve(); // one diagram at a time: mermaid's config (the layout) is global
 
 // The page's colours for the diagrams (mermaid's "base" theme): lgtm's, or the theme's, resolved to hex as the
 // mermaid library reads them.
@@ -44,16 +45,14 @@ const again = () => {
 };
 new MutationObserver(again).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', again);
-addEventListener('lgtm:pref', (e) => (e as CustomEvent).detail === 'mermaidNew' && again());
+addEventListener('lgtm:pref', (e) => (e as CustomEvent).detail === 'mermaidLayout' && again());
 
-// Settings → Diff: Mermaid's neo look (ELK layout) or the classic one (dagre layout). A diagram's data-look
-// (Settings' own off/on demo) overrides it.
-const LOOKS = { classic: { layout: 'dagre', look: 'classic' }, new: { layout: 'elk', look: 'neo' } } as const;
-const storedLook = () => {
+// Settings → Diff: Mermaid's layout, ELK (its default) or Dagre. A diagram's data-layout (Settings' demo) overrides it.
+const storedLayout = () => {
   try {
-    return localStorage.getItem(own('mermaidNew')) === '1' ? 'new' : 'classic';
+    return localStorage.getItem(own('mermaidLayout')) === 'dagre' ? 'dagre' : 'elk';
   } catch {
-    return 'classic';
+    return 'elk';
   }
 };
 
@@ -77,10 +76,11 @@ export async function renderMermaid(root: ParentNode | null) {
   const m = await lib;
   const base = { startOnLoad: false, securityLevel: 'strict', theme: 'base', themeVariables: colours(), suppressErrorRendering: true } as const;
   for (const el of todo) {
-    m.initialize({ ...base, ...LOOKS[el.dataset.look === 'new' || el.dataset.look === 'classic' ? el.dataset.look : storedLook()] });
     el.classList.remove('mermaid-error');
     try {
-      el.innerHTML = (await m.render(`mermaid-${++seq}`, el.dataset.code!)).svg;
+      const draw = turn.then(() => (m.initialize({ ...base, layout: el.dataset.layout ?? storedLayout() }), m.render(`mermaid-${++seq}`, el.dataset.code!)));
+      turn = draw.catch(() => {});
+      el.innerHTML = (await draw).svg;
       // Its own size, scaled with Settings → Text size (mermaid draws at a fixed 16px), never wider than the page.
       const svg = el.querySelector('svg');
       const w = svg?.viewBox.baseVal?.width;
