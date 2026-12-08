@@ -1970,7 +1970,7 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
       return [];
     }
   })();
-  const pickGroupRef = useRef<(v: string) => void>();
+  const pickGroupRef = useRef<((v: string) => void) | undefined>(undefined);
   const pickGroup = (v: string) => {
     setGroupPick(v);
     if (!v.startsWith('repo:') && !v.startsWith('user:')) setTeam(v); // a team picked here is your team, as before

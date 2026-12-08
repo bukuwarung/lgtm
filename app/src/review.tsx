@@ -6134,7 +6134,7 @@ function QuoteButton({ keyHint, ctx }: { keyHint: string; ctx: Ctx }) {
   }, []);
   if (!at) return null;
   return (
-    <button class="quote-btn" style={{ left: at.x, top: at.y }} onMouseDown={(e) => e.preventDefault()} onClick={() => (at.code ? commentSelection(at.code, ctx) : quoteSelection(), setAt(null))}>
+    <button class="quote-btn" style={{ left: `${at.x}px`, top: `${at.y}px` }} onMouseDown={(e) => e.preventDefault()} onClick={() => (at.code ? commentSelection(at.code, ctx) : quoteSelection(), setAt(null))}>
       {at.code ? (
         <><Octicon name="comment" /> Comment{at.code.rich ? '' : ` on ${where({ side: at.code.side, line: at.code.to, startLine: at.code.from < at.code.to ? at.code.from : undefined }).toLowerCase()}`}{keyHint}</>
       ) : (
@@ -7087,7 +7087,7 @@ function AskAgent({ pr, repo, headRepo, files, onComment }: { pr: PR; repo: stri
       {sel && !panel && who && (
         <button
           class="ask-btn primary"
-          style={{ left: sel.x, top: sel.y }}
+          style={{ left: `${sel.x}px`, top: `${sel.y}px` }}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => (open({ path: sel.path, text: sel.text, line: sel.line }), setSel(null))}
         >

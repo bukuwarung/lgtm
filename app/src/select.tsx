@@ -31,6 +31,8 @@ type Props = {
   'aria-label'?: string;
 };
 
+const px = (n?: number) => (n == null ? undefined : `${n}px`);
+
 export function Select({ value, onChange, children, title, class: cls, disabled, 'aria-label': label }: Props) {
   const opts = optionsOf(children);
   const cur = opts.find((o) => o.value === (value ?? '')) ?? opts[0];
@@ -119,7 +121,7 @@ export function Select({ value, onChange, children, title, class: cls, disabled,
       class="select-menu"
       role="listbox"
       aria-label={label ?? title}
-      style={{ left: at.left, top: at.top, bottom: at.bottom, minWidth: at.minWidth, maxHeight: at.maxHeight }}
+      style={{ left: px(at.left), top: px(at.top), bottom: px(at.bottom), minWidth: px(at.minWidth), maxHeight: px(at.maxHeight) }}
       // A click here is the select's: not a click away from the panel or menu it's in (their own listeners are told so).
       onPointerDown={(e) => (e.stopPropagation(), e.preventDefault())}
     >

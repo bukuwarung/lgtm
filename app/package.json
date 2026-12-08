@@ -55,7 +55,7 @@
     "katex": "^0.19.1",
     "markdown-it": "^15.0.3",
     "mermaid": "^12.4.1",
-    "preact": "^10.29.8"
+    "preact": "^11.3.0"
   },
   "devDependencies": {
     "playwright-core": "1.65.2",

@@ -1963,7 +1963,7 @@ export function DemoPage({ k: route }: { k: string }) {
   if (k === '_keys') return <pre id="demo-keys">{JSON.stringify({ demos: Object.keys(DEMOS), scenes: Object.keys(SCENES) })}</pre>;
   return (
     SCENES[k.replace(/^scene-/, '')] && k.startsWith('scene-') ? (
-      <div class="demo-page scene" style={{ width: SCENES[k.slice(6)].width }}>
+      <div class="demo-page scene" style={{ width: `${SCENES[k.slice(6)].width}px` }}>
         {SCENES[k.slice(6)].body}
       </div>
     ) : (

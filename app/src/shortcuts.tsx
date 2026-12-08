@@ -262,7 +262,7 @@ function DetailsSec({ repo, pr, canEdit }: { repo: string; pr: PR; canEdit: bool
   const count = labels.length + (meta?.milestone ? 1 : 0) + (meta?.time ? 1 : 0) + onProjects.length + tickets.length + issues.length;
   if (!count && !canEdit) return null;
   const fail = (e: Error) => setErr(e.message);
-  const chip = (l: Label) => ({ '--lc': l.color ? '#' + l.color : 'var(--muted)' }) as preact.JSX.CSSProperties;
+  const chip = (l: Label) => ({ '--lc': l.color ? '#' + l.color : 'var(--muted)' }) as preact.CSSProperties;
   const flipLabel = (l: Label, add: boolean) => {
     setErr('');
     setLabels((x) => (add ? [...x, l] : x.filter((y) => y.name !== l.name)));
