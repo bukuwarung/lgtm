@@ -4697,6 +4697,7 @@ function ImagePreview({ file, ctx, onFail }: { file: File; ctx: Ctx; onFail: () 
   const fig = (label: string, s: Shot | null) =>
     s && (
       <figure>
+        <figcaption>{[label, dims[label], s.size].filter(Boolean).join(' · ')}</figcaption>
         <a href={s.noLink ? undefined : s.src} target="_blank" rel="noopener" title={s.noLink ? undefined : 'Open full size'}>
         <img
           src={s.src}
@@ -4711,24 +4712,27 @@ function ImagePreview({ file, ctx, onFail }: { file: File; ctx: Ctx; onFail: () 
           }}
         />
         </a>
-        <figcaption>{[label, dims[label], s.size].filter(Boolean).join(' · ')}</figcaption>
       </figure>
     );
   const note = shots.before?.note ?? shots.after?.note;
   const both = shots.before && shots.after;
   const modes = both && (
-    <span class="set-seg img-modes" role="radiogroup" aria-label="Compare">
-      {([['side', 'Side by side'], ['swipe', 'Swipe'], ['fade', 'Fade'], ['diff', 'Difference']] as const).map(([v, name]) => (
-        <button role="radio" aria-checked={mode === v} class={mode === v ? 'on' : ''} onClick={() => setMode(v)}>{name}</button>
-      ))}
-    </span>
+    <p class="img-acts">
+      <span class="set-seg" role="radiogroup" aria-label="Compare">
+        {([['side', 'Side by side'], ['swipe', 'Swipe'], ['fade', 'Fade'], ['diff', 'Difference']] as const).map(([v, name]) => (
+          <button role="radio" aria-checked={mode === v} class={mode === v ? 'on' : ''} onClick={() => setMode(v)}>{name}</button>
+        ))}
+      </span>
+    </p>
   );
+  const noteBar = note && <p class="img-acts img-note">{note}</p>;
   // Swipe: the new version over the old, cut at the slider; left of it the old, right the new. Fade: the new one over
   // the old, as see-through as the slider says. Difference: what's the same goes black, what changed lights up.
   if (both && (mode === 'swipe' || mode === 'fade' || mode === 'diff'))
     return (
-      <div class="vector-preview swipe-preview">
+      <div>
         {modes}
+        <div class="img-stage swipe-preview">
         <div class={mode === 'diff' ? 'img-swipe diff' : 'img-swipe'}>
           <img src={shots.before!.src} alt={`Before: ${file.filename}`} data-name={shotName('Before', shots.before!)} style={{ height: `${h}px` }} />
           <img
@@ -4748,16 +4752,18 @@ function ImagePreview({ file, ctx, onFail }: { file: File; ctx: Ctx; onFail: () 
             <span class="img-swipe-labels"><span>Before</span><span>After</span></span>
           </>
         )}
-        {note && <p class="note">{note}</p>}
+        </div>
+        {noteBar}
       </div>
     );
   return (
-    <div class="vector-preview">
+    <div>
       {modes}
-      {fig('Before', shots.before)}
-      {both && <span class="vp-arrow">→</span>}
-      {fig(shots.before ? 'After' : file.status === 'removed' ? 'Deleted' : 'New', shots.after)}
-      {note && <p class="note">{note}</p>}
+      <div class="img-pair">
+        {fig('Before', shots.before)}
+        {fig(shots.before ? 'After' : file.status === 'removed' ? 'Deleted' : 'New', shots.after)}
+      </div>
+      {noteBar}
     </div>
   );
 }
@@ -5783,7 +5789,7 @@ function RichView({ file, hunks, ctx, threads, drafts, stand }: BodyProps) {
   );
   return (
     <div
-      class={`rich rich-file ${look.class}`}
+      class={`rich rich-file${kind === 'mermaid' ? ' rich-diagram' : ''} ${look.class}`}
       style={look.style}
       ref={root}
       onPointerMove={aim}

@@ -944,8 +944,6 @@ dialog.base-dialog input { width: 100%; box-sizing: border-box; }
 .vector-preview img { max-width: 100%; border: 1px solid var(--border); border-radius: 4px;
   background: repeating-conic-gradient(var(--checker) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
 .vector-preview figcaption { font-size: calc(11px * var(--ts)); color: var(--muted); }
-.vector-preview .vp-arrow { color: var(--muted); font-size: calc(20px * var(--ts)); }
-.vector-preview .note { flex-basis: 100%; margin: 0; text-align: center; }
 /* Settings page */
 .nav-btn { padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; color: var(--fg); font-size: calc(13px * var(--ts)); }
 .nav-btn:hover { text-decoration: none; }
@@ -1545,8 +1543,6 @@ html.ln-bar .doc-chg { background: none; box-shadow: none; text-decoration: unde
 .doc-render.doc-one { margin: 0; padding: 0 8px; background: none; border-left-width: 2px; color: var(--muted); }
 .doc-render.doc-one .doc-source { margin-bottom: 0; }
 /* A changed image swiped: old and new stacked on a checkerboard (for transparency), the new cut at the slider. */
-.img-modes { flex-basis: 100%; justify-content: center; }
-.swipe-preview { flex-direction: column; align-items: center; }
 .img-swipe { position: relative; display: grid; max-width: 100%; background: conic-gradient(var(--soft) 25%, transparent 0 50%, var(--soft) 0 75%, transparent 0) 0 0 / 16px 16px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .img-swipe img { grid-area: 1 / 1; display: block; width: auto; max-width: 100%; object-fit: contain; border: 0; border-radius: 0; }
 .img-swipe.diff { background: #000; isolation: isolate; } /* Difference: identical pixels cancel to black */
@@ -2236,13 +2232,13 @@ html.strike-removed .removed-rich :is(td, pre) { text-decoration: line-through; 
 
 /* Drawn files (review.tsx PdfPreview, ModelPreview, MapPreview) edge to edge in their file's box, as a diff's lines:
    before and after split by a line, their captions and controls in a slim bar above. */
-.pdf-pair, .pdf-one, .model-pair { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
-:is(.pdf-pair, .model-pair) figure { margin: 0; min-width: 0; }
-:is(.pdf-pair, .model-pair) figure + figure { border-left: 1px solid var(--border); }
-:is(.pdf-pair, .model-pair) figcaption { padding: 4px 16px; border-bottom: 1px solid var(--border); font-size: calc(12px * var(--ts)); color: var(--muted); }
+.pdf-pair, .pdf-one, .model-pair, .img-pair { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+:is(.pdf-pair, .model-pair, .img-pair) figure { margin: 0; min-width: 0; }
+:is(.pdf-pair, .model-pair, .img-pair) figure + figure { border-left: 1px solid var(--border); }
+:is(.pdf-pair, .model-pair, .img-pair) figcaption { padding: 4px 16px; border-bottom: 1px solid var(--border); font-size: calc(12px * var(--ts)); color: var(--muted); }
 .pdf-one figure { margin: 0; }
 .pdf-view { display: block; width: 100%; height: 70vh; border: 0; background: #fff; }
-.pdf-acts, .model-acts, .map-acts { display: flex; align-items: center; gap: 10px; margin: 0; padding: 6px 16px; border-bottom: 1px solid var(--border); font-size: calc(12px * var(--ts)); }
+.pdf-acts, .model-acts, .map-acts, .img-acts { display: flex; align-items: center; gap: 10px; margin: 0; padding: 6px 16px; border-bottom: 1px solid var(--border); font-size: calc(12px * var(--ts)); }
 .model-acts .note, .map-acts { color: var(--muted); }
 .model-acts .note { flex: 1; margin: 0; }
 .model-pair canvas { display: block; background: light-dark(#f6f8fa, #1f2328); cursor: grab; }
@@ -2253,5 +2249,17 @@ html.strike-removed .removed-rich :is(td, pre) { text-decoration: line-through; 
 .map-pop td { padding: 1px 8px 1px 0; vertical-align: top; overflow-wrap: anywhere; }
 .map-pop td:first-child { color: #59636e; white-space: nowrap; }
 .map-pop button { margin-top: 4px; }
+/* Images (ImagePreview): each centred in its half on the checkerboard of its own box; the compare modes in the bar. */
+.img-pair > figure > a { display: grid; place-items: center; padding: 16px; }
+.img-pair img { max-width: 100%; border: 1px solid var(--border); border-radius: 4px;
+  background: repeating-conic-gradient(var(--checker) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+.img-acts { justify-content: center; }
+.img-acts:last-child { border-top: 1px solid var(--border); border-bottom: 0; }
+.img-note { color: var(--muted); }
+.img-stage { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px; }
+/* A Mermaid file: its diagram fills the file's box, as an image's would (in a markdown doc it keeps its frame). */
+.rich-diagram { padding: 0; }
+.rich-diagram .mermaid-block { margin: 0; padding: 16px; border: 0; border-radius: 0; }
+.rich-diagram .mermaid-block[data-chg] { box-shadow: inset 3px 0 0 var(--addfg); }
 .viewer-notes { padding: 0 16px; border-top: 1px solid var(--border); } .viewer-notes:empty { display: none; }
 
