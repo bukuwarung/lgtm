@@ -219,7 +219,9 @@ b.person-link:hover, span.person-link:hover { text-decoration: underline; }
 .ix-status.away { color: var(--c-away); }
 .ix-status-emoji { width: 14px; height: 14px; }
 .ix-mark { display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; vertical-align: middle; } /* a status beside a name; words on hover */
-.ix-mark img { width: 14px; height: 14px; } .ix-mark .emoji-char { font-size: 13px; }
+/* the status emoji at the size of the icons beside it (Apple's emoji draw larger than their font size); a custom one
+   not styled as the row's avatar */
+.ix-mark img, .ix-person .ix-mark img { width: 13px; height: 13px; margin: 0; border-radius: 0; } .ix-mark .emoji-char { font-size: 10.5px; }
 .ix-load { display: inline-flex; align-items: center; gap: 2px; } /* how many PRs wait on them (0 in green) */
 .ix-load.free { color: var(--addfg); }
 .ix-mark-text { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(11px * var(--ts)); color: var(--muted); }
