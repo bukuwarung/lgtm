@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { Select } from './select.tsx';
 import { Setup } from './signin.tsx';
 import { highlightCode, rainbow, splitLines } from './highlight.ts';
@@ -11,6 +11,7 @@ import { markProps, themeStyle } from './look.ts';
 import { ThemeThumb } from './themecard.tsx';
 import { BUILTIN_THEMES } from './themes.ts';
 import { parseDoc } from './docs.ts';
+import { renderMermaid } from './mermaid.ts';
 import { reviewPlan, stepIcon, stepOrder } from './files.ts';
 import { useStoredFlag, useStoredValue, term } from './platform.ts';
 import { changedRange, parseString, stringHtml } from './strings.ts';
@@ -168,6 +169,11 @@ export const DEMOS: Record<string, Demo> = {
         <Rows rows={BODY} />
       </File>
     ),
+  },
+  mermaidNew: {
+    title: 'Mermaid diagrams in the newer look',
+    off: <Diagram look="classic" />,
+    on: <Diagram look="new" />,
   },
   hideArchivedSpecs: {
     title: 'Hide archived specs',
@@ -457,6 +463,14 @@ export function LivePreview() {
 function ReadingOrderOn() {
   const [saved] = useStoredValue('readingSteps', '');
   return <>{reviewPlan(READING, stepOrder(saved)).flatMap((s) => s.paths).map((p) => <File path={p} add={12} del={2} />)}</>;
+}
+
+// One small flowchart, drawn by mermaid itself in the given look.
+const FLOW = 'flowchart TD\n  A[Order placed] --> B{Paid?}\n  B -->|Yes| C[Ship]\n  B -->|No| D[Remind]\n  D --> B';
+function Diagram({ look }: { look: 'classic' | 'new' }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => void renderMermaid(ref.current), []);
+  return <div ref={ref} class="md"><div class="mermaid-svg" data-code={FLOW} data-look={look} /></div>;
 }
 
 export function DemoPair({ k, active, pick }: { k: string; active?: boolean; pick?: (on: boolean) => void }) {

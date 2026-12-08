@@ -1,4 +1,5 @@
 import type { Mermaid } from 'mermaid';
+import { own } from './platform.ts';
 
 // Turns mermaid sources under `root` into diagrams: our placeholders (.mermaid-svg[data-code], from markdown.ts) and
 // GitHub's rendering of ```mermaid in comment HTML (a <pre lang="mermaid"> inside a section that needs GitHub's own
@@ -43,6 +44,18 @@ const again = () => {
 };
 new MutationObserver(again).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', again);
+addEventListener('lgtm:pref', (e) => (e as CustomEvent).detail === 'mermaidNew' && again());
+
+// Settings → Diff: Mermaid's newer look (ELK layout, neo style) or the classic one (dagre). A diagram's data-look
+// (Settings' own off/on demo) overrides it.
+const LOOKS = { classic: { layout: 'dagre', look: 'classic' }, new: { layout: 'elk', look: 'neo' } } as const;
+const storedLook = () => {
+  try {
+    return localStorage.getItem(own('mermaidNew')) === '1' ? 'new' : 'classic';
+  } catch {
+    return 'classic';
+  }
+};
 
 const isDark = () => {
   const t = document.documentElement.dataset.theme;
@@ -62,8 +75,9 @@ export async function renderMermaid(root: ParentNode | null) {
   for (const el of todo) el.dataset.done = '1'; // before awaiting, so overlapping calls don't render twice
   lib ??= import('mermaid').then(({ default: m }) => m);
   const m = await lib;
-  m.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base', themeVariables: colours(), suppressErrorRendering: true });
+  const base = { startOnLoad: false, securityLevel: 'strict', theme: 'base', themeVariables: colours(), suppressErrorRendering: true } as const;
   for (const el of todo) {
+    m.initialize({ ...base, ...LOOKS[el.dataset.look === 'new' || el.dataset.look === 'classic' ? el.dataset.look : storedLook()] });
     el.classList.remove('mermaid-error');
     try {
       el.innerHTML = (await m.render(`mermaid-${++seq}`, el.dataset.code!)).svg;
