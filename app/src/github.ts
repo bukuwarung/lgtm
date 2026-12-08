@@ -1967,7 +1967,11 @@ export const reply = async (repo: string, n: number, commentId: number, body: st
     await json(`/repos/${repo}/pulls/${n}/comments/${commentId}/replies`, { method: 'POST', body: JSON.stringify({ body }) });
     return false;
   } catch (e) {
-    if (!threadId || !/422/.test((e as Error).message) || !(await getPendingReview(repo, n).catch(() => null))) throw e;
+    // GitHub's refusal can come while that review is still being made (a first comment, an agent's findings): looked
+    // for again a moment later.
+    const pending = () => getPendingReview(repo, n).catch(() => null);
+    const again = /one pending review/.test((e as Error).message);
+    if (!threadId || !/422/.test((e as Error).message) || !((await pending()) || (again && (await new Promise((r) => setTimeout(r, 1500)), await pending())))) throw e;
     await graphql(`mutation($t:ID!,$b:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$t,body:$b}){comment{id}}}`, { t: threadId, b: body });
     dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: 'Your reply went into your unsent review. Finish review sends it.', ms: 6000 } }));
     return true;
