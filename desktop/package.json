@@ -9,6 +9,6 @@
     "build:local": "tauri build --bundles app && src-tauri/icons/compile.sh src-tauri/target/release/bundle/macos/lgtm.app && ../scripts/sign-local.sh"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.12.4"
+    "@tauri-apps/cli": "^2.13.0"
   }
 }
