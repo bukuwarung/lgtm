@@ -19,7 +19,7 @@ const isMr = (url: string) => url.includes('/-/merge_requests/');
 // The prompts lgtm hands Claude, as templates you can change (Settings → Coding agents → Prompts). {name} fills in a value
 // (a name it doesn't know stays as written); what the agent must also have (the diff, the files, the answer's format) is
 // added after your text, so editing can't lose it.
-export type PromptKind = 'pr' | 'ask' | 'agent';
+export type PromptKind = 'pr' | 'ask' | 'agent' | 'guide';
 // Each fill-in and what it becomes.
 const COMMON: Record<string, string> = {
   kind: 'pull request, or merge request', ref: '#12, or !12', url: "the PR's address", title: 'its title', repo: 'owner/repo', site: 'GitHub or GitLab',
@@ -42,6 +42,12 @@ export const PROMPTS: Record<PromptKind, { label: string; initial: string; field
     initial: "You are an adversarial code reviewer. Review this {kind} hard: find what will break. Look for bugs, wrong edge cases, race conditions, security problems, data loss, broken error handling, and risky changes without tests. No style nits, no praise, nothing you aren't confident about; at most 10 findings, the worst first. An empty list is fine.",
     fields: COMMON,
     after: 'the answer format lgtm reads (findings as JSON, each with its file and line), the description, the numbered diff and the changed files',
+  },
+  guide: {
+    label: 'Learn your review guide',
+    initial: "You keep a code reviewer's personal review guide, which an AI reviewer follows to review the way they do. Below are the guide so far and a review they just finished: their comments, each with the code it's on. Update the guide from it: what they look for, what they let pass, how they write comments (tone, length, whether they ask or tell, suggest code, say why). Add what's new, sharpen what this confirms, change what it contradicts. Keep it general, with no detail that only fits this {kind}, and no names, links or secrets. Keep it short (under 600 words), as a few headed lists, the most telling points first.",
+    fields: COMMON,
+    after: 'the answer format (the whole guide, in Markdown), the guide so far, and your comments in the review with the code they\'re on',
   },
 };
 export const promptTemplate = (k: PromptKind) => {

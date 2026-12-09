@@ -14,7 +14,7 @@ import { addedLines, interdiff, hiddenChanges, moveRuns, wholeFromPatch, type Mo
 import { inLfs, isGenerated, parseGeneratedRules } from './gitattributes.ts';
 import {
   getChecks, onlyOptionalFail, readNotifications, doneNotifications, baseChecks, onBaseOf, getStatus, requiredChecks, neverRan, getCompare, requestReview, unrequestReview, ownersToAsk, siteBusy, signRelativeImages, signRepoImages, suggestReviewers, whoWrote, type ReviewerPick, unnamedGroup, getBlobInfo, getConversation, slackRecipients, getEmojis, getFiles, getMyLastReview, getPR, getRaw, listDir, getDownloadUrl, getStack, getThreads, getViewed, getViewer,
-  isStalePush, awaitsMe, commitSuggestions, getBuildRoots, getHead, getActivity, editPosted, deletePosted, commentOnCommit, editCommitComment, deleteCommitComment, getPushPoints, prCommits, revertCommit, deleteFileOnBranch, editFileOnBranch, revokeApproval, runPipeline, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, renderGfm, reply, resolveThread, setViewed, submitReview, suggestionOf, type Suggestion,
+  isStalePush, awaitsMe, commitSuggestions, getBuildRoots, getHead, getActivity, editPosted, deletePosted, commentOnCommit, editCommitComment, deleteCommitComment, getPushPoints, prCommits, revertCommit, deleteFileOnBranch, editFileOnBranch, revokeApproval, runPipeline, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, renderGfm, reply, resolveThread, setViewed, submitReview, getReviewNotes, suggestionOf, type Suggestion,
   discardReview, deleteReviewComment, editReviewComment, getPendingReview, type PendingReview, type Check, type Annotation, type PRFile, type StackLayer, type ConversationItem, type OnCommit, type Draft, type PR, type ReviewEvent, type Thread,
   ticketPRs, linkedIssues, prDeployments, stopEnvironment, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, treeWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, getRendered, reopenPR, convertToDraft, setMaintainerEdits, archivePR, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
 import { highlightBlocks, highlightCode, highlightHunks, languageFor, majorityLanguage, splitLines } from './highlight.ts';
@@ -44,6 +44,7 @@ import { openAgentSession, AGENTS, askAgent, autoAgent, detectAgents, setAskAgen
 import { checkThreads, savedCheck, type ThreadCheck, type Verdict } from './threadcheck.ts';
 import { toPerson } from './person.tsx';
 import { SymbolNav } from './symbolnav.tsx';
+import { guideOn, learnFromReview } from './reviewguide.ts';
 import { codeIndex, docSnippet, isDoc, peekLines, refTo, specRefs, type CodeIndex, type SpecRef } from './specrefs.ts';
 import { createPortal } from 'preact/compat';
 import { Resizer } from './resizer.tsx';
@@ -2031,11 +2032,12 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       throw e;
     }
     const k = `${repo}#${n}`;
+    let sentReview: string | void = undefined;
     const job = (async (): Promise<Notice | null> => {
       step('Submitting…');
       try {
         if (!sha) sha = (await getPR(repo, n)).head.sha;
-        await submitReview(pr.node_id, sha, event, body, send, pending?.id, internal);
+        sentReview = await submitReview(pr.node_id, sha, event, body, send, pending?.id, internal);
       } catch (e: any) {
         // Comments that made it into the review on GitHub are there now: a retry sends only the rest.
         if (e.sent?.length) saveDrafts(drafts.filter((d) => !e.sent.includes(d.id))), setPending((p) => p && { ...p, count: p.count + e.sent.length });
@@ -2044,6 +2046,12 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       }
       setPending(null);
       saveDrafts([]);
+      // Settings → Coding agents → Learn your review guide: what you said in it (GitHub's copy has the comments you'd
+      // already put in the pending review, and their code), for your agent to learn from.
+      if (guideOn()) {
+        const sent = () => send.map((d) => ({ path: d.path, line: d.line, body: d.body, code: d.line && d.side === 'RIGHT' ? docSnippet(data?.files.find((f) => f.filename === d.path)?.patch ?? '', d.line) : undefined }));
+        void (sentReview ? getReviewNotes(sentReview).catch(sent) : Promise.resolve(sent())).then((notes) => learnFromReview(pr, repo, event, body, notes));
+      }
       void doneNotifications(repo, n); // reviewed: GitHub's notifications about it are done
       void storage.remove(`summary:${k}`);
       // A Claude Code session or Codex conversation sent this PR here: offer to send it the outcome.

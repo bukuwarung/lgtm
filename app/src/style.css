@@ -2294,3 +2294,6 @@ html.strike-removed .removed-rich :is(td, pre) { text-decoration: line-through; 
 .md .footnotes .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .md :is(.footnote-ref, sup) > a { text-decoration: none; }
 .md .footnotes li { padding-left: 10px; } /* room for a changed line's bar after the number */
+/* Settings → Coding agents: the review guide your agent keeps (reviewguide.ts). */
+.set-guide { display: grid; gap: 4px; margin: 6px 0 0 24px; }
+.set-guide textarea { width: 100%; font: calc(12px * var(--ts))/1.5 var(--mono); resize: vertical; }

@@ -2054,12 +2054,20 @@ export async function submitReview(prId: string, commitOID: string, event: Revie
       `mutation($r:ID!,$e:PullRequestReviewEvent!,$b:String){submitPullRequestReview(input:{pullRequestReviewId:$r,event:$e,body:$b}){clientMutationId}}`,
       { r: reviewId, e: event, b: body || null },
     );
+    return reviewId as string;
   } catch (e) {
     // Don't leave a half-built pending review behind; it would block the retry. One started on GitHub stays.
     if (!pending) await discardReview(reviewId).catch(() => {});
     else (e as { sent?: string[] }).sent = sent;
     throw e;
   }
+}
+
+// The comments in a review just sent, each with the code it's on (GitHub's diff hunk, its last lines): for your review
+// guide (reviewguide.ts). The ones put in the pending review as you wrote them too, which the drafts sent don't have.
+export async function getReviewNotes(reviewId: string) {
+  const d = await graphql(`query($r:ID!){node(id:$r){...on PullRequestReview{comments(first:100){nodes{path line originalLine diffHunk body replyTo{body}}}}}}`, { r: reviewId });
+  return ((d.node?.comments?.nodes ?? []) as any[]).map((c) => ({ path: c.path as string, line: (c.line ?? c.originalLine ?? undefined) as number | undefined, code: (c.diffHunk ?? '').split('\n').slice(-12).join('\n'), body: c.body as string, replyTo: c.replyTo?.body as string | undefined }));
 }
 
 // --- merging (my own PRs) ---

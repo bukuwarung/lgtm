@@ -1426,6 +1426,20 @@ Object.assign(DEMOS, {
       </div>
     ),
   },
+  learnReviewGuide: {
+    title: 'An agent finding, before and after your guide',
+    off: (
+      <div class="demo-panel">
+        <div class="comment"><b>you</b> 🤖 <b>Medium: Possible null pointer dereference</b><br />The value returned by <code>findUser()</code> may be null and is dereferenced without a null check, which could lead to a NullPointerException at runtime.</div>
+      </div>
+    ),
+    on: (
+      <div class="demo-panel">
+        <p class="t-verdict"><AgentMark id="claude" /> Your guide: <i>asks, not tells · names the case that breaks · points at the house pattern</i></p>
+        <div class="comment"><b>you</b> 🤖 <b>Medium: <code>findUser()</code> is null for a deleted user</b><br />What happens when the account was deleted? A <code>?: return</code> here, as <code>OrderService</code> does, would keep it safe.</div>
+      </div>
+    ),
+  },
   agentReview: {
     title: 'An agent reviews first',
     off: <div class="demo-list">{agentGroup('needs', 'Needs your review', [listItem('Retry failed payments with backoff', 'rina', 'acme/shop#412', [['p-time', <Tg i="⏱" n="~10 min" />]]), listItem('Cart: keep the promo code', 'budi', 'acme/shop#409', [['p-time', <Tg i="⏱" n="~5 min" />]])])}</div>,

@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { budgets, commitEmails, tokenScopes, getBudgets, getEmojis, getPeople, getRaw, getReviewQueue, getTeamMembers, getTeams, getGitHubViewer, githubReplies, listDir, spentThisHour } from './github.ts';
 import { AgentMark, CheckMark, Octicon, Tg, Who, Lines, Retry } from './tags.tsx';
 import { AGENTS, AGENT_IDS, EFFORT_NAME, effortsOf, modelsOf, agentEffort, agentModel, agentOn, detectAgents, setAgentEffort, setAgentModel, setAgentOn, useAgents, type AgentId } from './agents.ts';
-import { personKey, viewAs, ask, useJiraStatuses, notify as sendNotification, ghAccount, getGhAccounts, getSlackEmoji, type GhAccount, askNotifications, agentSkill, type SkillStatus, useSavedReplies, type SavedReply, availableUpdate, copyDiagnostics, forgetKept, diagnostics, selfUpdate, UPGRADE, fetchIntegrations, restoreBackup, saveBackup, findSlackPeople, isDesktop, peopleSeen, launchAtLogin, setLaunchAtLogin, getSlackPeople, saveSlackPeople, useBots, useStoredFlag, useStoredValue, agentMod, MOD_INSTALL, CODEX_MOD_INSTALL, copyText, SLACK_CHANNEL, checkSlackChannel, type ChannelCheck, type Integrations, type SlackMatch, type SlackPeople, glabAccounts, type GlabAccount, term, teamLabel, loginEnding } from './platform.ts';
+import { own, ago, personKey, viewAs, ask, useJiraStatuses, notify as sendNotification, ghAccount, getGhAccounts, getSlackEmoji, type GhAccount, askNotifications, agentSkill, type SkillStatus, useSavedReplies, type SavedReply, availableUpdate, copyDiagnostics, forgetKept, diagnostics, selfUpdate, UPGRADE, fetchIntegrations, restoreBackup, saveBackup, findSlackPeople, isDesktop, peopleSeen, launchAtLogin, setLaunchAtLogin, getSlackPeople, saveSlackPeople, useBots, useStoredFlag, useStoredValue, agentMod, MOD_INSTALL, CODEX_MOD_INSTALL, copyText, SLACK_CHANNEL, checkSlackChannel, type ChannelCheck, type Integrations, type SlackMatch, type SlackPeople, glabAccounts, type GlabAccount, term, teamLabel, loginEnding } from './platform.ts';
 import { StatusSelect } from './merge.tsx';
 import { estimateLabel, STEPS, stepOrder, stepIcon, type StepKey } from './files.ts';
 import { ACTIONS, FIXED, INBOX_ACTIONS, keyLabel, keyOf, readBindings, RESERVED, useBindings, useInboxKeys, type Action } from './keys.ts';
@@ -192,6 +192,24 @@ function AutoAgent() {
 
       </span>
     </label>
+  );
+}
+
+// The guide the agent keeps from your reviews (reviewguide.ts): yours to read and edit.
+function ReviewGuide() {
+  const [text, setText] = useStoredValue('reviewGuide', '');
+  const from = ((v) => {
+    try {
+      return JSON.parse(v) as { at: number; pr: string; by: string };
+    } catch {
+      return null;
+    }
+  })(localStorage.getItem(own('reviewGuideFrom')) ?? '');
+  return (
+    <div class="set-guide">
+      <textarea rows={10} value={text} placeholder="Empty until your first review with comments in it." onChange={(e) => setText(e.currentTarget.value)} aria-label="Your review guide" />
+      <small>{from ? `Last learnt from ${from.pr}, ${ago(from.at)}, by ${from.by}. ` : ''}Yours to edit: the agent starts from what's here. The prompt it learns with: Prompts, above.</small>
+    </div>
   );
 }
 
@@ -647,6 +665,15 @@ export function Settings() {
           <AutoAgent />
           <AgentPost />
           <AgentLimit />
+        </Flag>
+        <Flag
+          k="learnReviewGuide"
+          initial={false}
+          label="Learn your review guide from your reviews"
+          hint="After each review you send, your coding agent (the one that reviews first) reads your comments in it, with the code they're on, and updates a guide to what you look for and how you write. Agent reviews follow it. Kept on this Mac, for this account."
+          demo
+        >
+          <ReviewGuide />
         </Flag>
         <Flag k="keepAgentSessions" initial={false} label="Keep agent review sessions" hint="To open one later from its pill (W on the PR), in a copy of the repo as it reviewed it (Claude Code's in the Claude app, Codex's in Terminal): to see what it read and thought, or ask it why. Sessions take space where Claude Code and Codex keep theirs." demo />
         <Flag
