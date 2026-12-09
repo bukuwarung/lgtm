@@ -2848,6 +2848,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       mergeAfter: () => dispatchEvent(new Event('lgtm:merge-after')),
       stack: () => dispatchEvent(new Event('lgtm:stack')),
       agents: () => dispatchEvent(new Event('lgtm:agents-menu')), // the PR bar's Agents (AgentsMenu)
+      askAgent: () => dispatchEvent(new Event('lgtm:ask-toggle')), // the Ask panel (AskAgent), about the whole PR
       dependabotRebase: () => (dependabot ? void dependabot.say('@dependabot rebase') : setNotice({ ok: true, text: "It's not an open Dependabot PR." })),
       cancelChecks: () => details('cancelChecks'), // the Checks header's Cancel
       rerun: () => dispatchEvent(new CustomEvent('lgtm:rerun', { detail: { debug: false } })), // the Checks section's Re-run failed or all
@@ -7125,7 +7126,7 @@ function AgentsMenu({ prompt, repo, prUrl, label, full }: { prompt: string; repo
           ))}
           {agents.length > 0 && (
             <button role="menuitem" onClick={() => (setMenu(false), dispatchEvent(new Event('lgtm:ask-pr')))}>
-              <Octicon name="comment-discussion" /> Ask a question about this {pageTerm().PR} <small>no session</small>
+              <Octicon name="comment-discussion" /> Ask a question about this {pageTerm().PR} <small>no session{hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').askAgent)}</small>
             </button>
           )}
           {full && convosOn(repo, full.number, full.head.sha).map((c) => (
@@ -7282,6 +7283,16 @@ function AskAgent({ pr, repo, headRepo, files, onComment }: { pr: PR; repo: stri
     addEventListener('scroll', away, { passive: true });
     return () => (removeEventListener('mouseup', up), removeEventListener('scroll', away), removeEventListener('lgtm:ask-pr', whole), removeEventListener('lgtm:ask-ci', ci), removeEventListener('lgtm:ask-again', again));
   }, []);
+  const close = () => ((shown.current = ''), setPanel(null));
+  // Esc closes it wherever the focus is, but not while you're typing elsewhere or another box is open; the key (askAgent)
+  // opens and closes it.
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && panel && !(e.target as Element).closest?.('input, textarea, [contenteditable], dialog') && !document.querySelector('dialog[open]') && close();
+    const toggle = () => (panel ? close() : void open({ path: '', text: '' }));
+    addEventListener('keydown', esc);
+    addEventListener('lgtm:ask-toggle', toggle);
+    return () => (removeEventListener('keydown', esc), removeEventListener('lgtm:ask-toggle', toggle));
+  }, [panel]);
   const ask = () => panel && q.trim() && who && !busy && send(panel, q.trim(), who, turns);
   async function send(panel: Panel, asked: string, who: AgentId, turns: Turn[]) {
     const k = keyOf(panel);
@@ -7361,7 +7372,7 @@ function AskAgent({ pr, repo, headRepo, files, onComment }: { pr: PR; repo: stri
                 Start over
               </button>
             )}
-            <button title="Close" onClick={() => ((shown.current = ''), setPanel(null))}><Octicon name="x" /></button>
+            <button title={`Close${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').askAgent)}`} onClick={close}><Octicon name="x" /></button>
           </div>
           {panel.text ? <pre class="ask-sel">{panel.text}</pre> : <p class="note">{AGENTS[who].short} reads {panel.ci ? "the end of the job's log and the diff" : "the description and every file's diff, specs included"}.</p>}
           {turns.map((t) => {
@@ -7399,7 +7410,7 @@ function AskAgent({ pr, repo, headRepo, files, onComment }: { pr: PR; repo: stri
             onKeyDown={(e) => {
               if (e.isComposing || e.keyCode === 229) return; // an input method's Enter or arrows (platform.ts composing)
               if (e.key === 'Enter' && !e.shiftKey) (e.preventDefault(), void ask());
-              else if (e.key === 'Escape') setPanel(null);
+              else if (e.key === 'Escape') close();
             }}
           />
           <button class="primary" disabled={busy || !q.trim()} onClick={ask}>{busy ? `${AGENTS[who].short} is reading…` : 'Ask'}</button>
