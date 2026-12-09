@@ -2299,3 +2299,8 @@ html.strike-removed .removed-rich :is(td, pre) { text-decoration: line-through; 
 .set-guide textarea { width: 100%; font: calc(12px * var(--ts))/1.5 var(--mono); resize: vertical; }
 .set-guide .set-acts { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .ask-panel > .row:first-child { position: sticky; top: -10px; z-index: 1; margin: -10px 0 0; padding: 10px 0 4px; background: var(--bg); }
+.guide-change { margin-top: 4px; }
+.guide-change summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+.guide-change pre { max-height: 300px; overflow: auto; margin: 6px 0; padding: 6px 8px; font-size: 12px; white-space: pre-wrap; border: 1px solid var(--border); border-radius: 6px; }
+.guide-change pre .add { background: var(--add); }
+.guide-change pre .del { background: var(--del); }

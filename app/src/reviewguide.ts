@@ -5,11 +5,12 @@
 // (platform.ts own), and yours to edit.
 import { AGENTS, autoAgent, runAgent } from './agents.ts';
 import { getPastReviews } from './github.ts';
-import { own } from './platform.ts';
+import { getLabPastReviews } from './gitlab.ts';
+import { glabAccounts, own } from './platform.ts';
 import { fillPrompt, prFields, promptTemplate } from './prompts.ts';
 
 export type GuideNote = { path?: string; line?: number; code?: string; body: string; replyTo?: string };
-export type GuideReview = { repo: string; pr: { html_url: string; title: string; number: number }; event: string; body: string; notes: GuideNote[] };
+export type GuideReview = { at?: string; repo: string; pr: { html_url: string; title: string; number: number }; event: string; body: string; notes: GuideNote[] };
 const get = (k: string) => {
   try {
     return localStorage.getItem(own(k)) ?? '';
@@ -55,31 +56,44 @@ function learn(reviews: GuideReview[], fields: Record<string, string>): Promise<
     ].join('\n\n');
     const text = (await runAgent(input, agent)).trim().replace(/^```(?:markdown|md)?\n([\s\S]*)\n```$/, '$1').trim();
     if (!text) throw new Error(`${AGENTS[agent].name} answered nothing`);
+    if (text !== was) localStorage.setItem(own('reviewGuidePrev'), was); // for Settings' What changed and Undo
     localStorage.setItem(own('reviewGuide'), text);
-    localStorage.setItem(own('reviewGuideFrom'), JSON.stringify({ at: Date.now(), pr: reviews.length > 1 ? `${texts.length} past reviews` : `${reviews[0].repo}#${reviews[0].pr.number}`, by: AGENTS[agent].name }));
+    localStorage.setItem(own('reviewGuideFrom'), JSON.stringify({ at: Date.now(), pr: reviews.length > 1 ? `${texts.length} past reviews` : `${reviews[0].repo}${prFields(reviews[0].pr, reviews[0].repo).ref}`, by: AGENTS[agent].name }));
     dispatchEvent(new CustomEvent('lgtm:pref', { detail: 'reviewGuide' }));
+    dispatchEvent(new CustomEvent('lgtm:pref', { detail: 'reviewGuidePrev' }));
     return { reviews: texts.length, changed: text !== was };
   });
   turn = run.catch(() => {});
   return run;
 }
 
-const say = (text: string) => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text, ms: 5000 } }));
+// Settings opens What changed when it's next shown (the message's See what changed).
+export let showGuideChange = false;
+export const seenGuideChange = () => void (showGuideChange = false);
+const seeChange = ['See what changed', () => ((showGuideChange = true), (location.hash = '#/settings'), dispatchEvent(new Event('lgtm:guide-change')))] as const;
+const say = (text: string, changed = false) => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text, ms: changed ? 10000 : 5000, ...(changed ? { action: seeChange } : {}) } }));
 
 // A review you just sent (review.tsx submit).
 export function learnFromReview(pr: GuideReview['pr'], repo: string, event: string, body: string, notes: GuideNote[]) {
   if (!autoAgent()) return;
   learn([{ repo, pr, event, body, notes }], prFields(pr, repo)).then(
-    (r) => r.reviews && say(r.changed ? 'Your review guide learnt from this review (Settings → Coding agents)' : 'Your review guide had nothing to add from this review'),
+    (r) => r.reviews && say(r.changed ? 'Your review guide learnt from this review' : 'Your review guide had nothing to add from this review', r.changed),
     (e: Error) => say(`Couldn't update your review guide: ${e.message}`),
   );
 }
 
-// Your past reviews on GitHub (the last year's, up to 200), at once: Settings' button, or ⌘K.
+// Your past reviews, at once (Settings' button, or ⌘K), newest first: on GitHub the last year's, up to 200; on each
+// GitLab you're signed in to, your comments on others' MRs of the last year (up to 300). What one of them couldn't read
+// is said, the rest learnt from.
 export async function learnFromHistory(): Promise<string> {
-  const past = await getPastReviews();
-  const r = await learn(past, { kind: 'pull request', site: 'GitHub', ref: '', url: '', title: '', repo: '' });
-  const text = !r.reviews ? 'No past reviews with comments of yours to learn from' : `Your review guide learnt from ${r.reviews} past review${r.reviews > 1 ? 's' : ''}${r.changed ? '' : ' (nothing new)'}`;
-  say(text);
+  const failed: string[] = [];
+  const read = <T,>(site: string, p: Promise<T[]>) => p.catch((e: Error) => (failed.push(`${site}: ${e.message}`), [] as T[]));
+  const hosts = (await glabAccounts()).map((a) => a.host);
+  const all = (await Promise.all([read('GitHub', getPastReviews()), ...hosts.map((h) => read(h, getLabPastReviews(h)))])).flat();
+  if (!all.length && failed.length) throw new Error(failed.join('; '));
+  const past = all.sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''));
+  const r = await learn(past, { kind: hosts.length ? 'pull or merge request' : 'pull request', site: hosts.length ? 'GitHub or GitLab' : 'GitHub', ref: '', url: '', title: '', repo: '' });
+  const text = (!r.reviews ? 'No past reviews with comments of yours to learn from' : `Your review guide learnt from ${r.reviews} past review${r.reviews > 1 ? 's' : ''}${r.changed ? '' : ' (nothing new)'}`) + (failed.length ? `. Couldn't read ${failed.join('; ')}` : '');
+  say(text, r.changed);
   return text;
 }

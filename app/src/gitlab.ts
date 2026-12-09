@@ -1668,3 +1668,52 @@ export async function createLabMR(repo: string, f: { head: string; base: string;
   const m = await send(split(repo).host, `/projects/${pid(repo)}/merge_requests`, 'POST', { source_branch: f.head, target_branch: f.base, title: f.draft ? `Draft: ${f.title}` : f.title, description: f.body });
   return m.iid;
 }
+
+// My comments on others' MRs on a GitLab host over the last year (its events), each MR's together, newest first (at
+// most `max` comments): for the review guide (reviewguide.ts). GitLab's events carry a comment's file and line, not the
+// code it's on. Not system notes, not my own MRs.
+export async function getLabPastReviews(host: string, max = 300) {
+  const after = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
+  const notes: any[] = [];
+  for (let p = 1; p <= 5 && notes.length < max; p++) {
+    const page: any[] = await json(host, `/events?action=commented&after=${after}&per_page=100&page=${p}`);
+    notes.push(...page.filter((e) => e.note?.noteable_type === 'MergeRequest' && !e.note.system && e.note.noteable_iid));
+    if (page.length < 100) break;
+  }
+  if (!notes.length) return [];
+  const me = (await labMe(host)).login;
+  const ids = [...new Set(notes.map((e) => `gid://gitlab/Project/${e.project_id}`))];
+  const paths = new Map<number, string>();
+  for (let k = 0; k < ids.length; k += 100) {
+    const d = await gql(host, `query($ids:[ID!]){projects(ids:$ids,first:100){nodes{id fullPath}}}`, { ids: ids.slice(k, k + 100) });
+    for (const p of d?.projects?.nodes ?? []) paths.set(Number(String(p.id).split('/').pop()), p.fullPath);
+  }
+  const byMr = new Map<string, { path: string; iid: number; at: string; notes: any[] }>();
+  for (const e of notes.slice(0, max)) {
+    const path = paths.get(e.project_id);
+    if (!path) continue;
+    const k = `${path}!${e.note.noteable_iid}`;
+    const m = byMr.get(k) ?? { path, iid: e.note.noteable_iid, at: e.created_at as string, notes: [] as any[] };
+    m.notes.push(e.note);
+    byMr.set(k, m);
+  }
+  const mrs = [...byMr.values()];
+  const out: { at: string; repo: string; pr: { number: number; title: string; html_url: string }; event: string; body: string; notes: { path?: string; line?: number; body: string }[] }[] = [];
+  for (let k = 0; k < mrs.length; k += 20) {
+    const part = mrs.slice(k, k + 20);
+    const d = await gql(host, `{${part.map((m, j) => `m${j}:project(fullPath:${JSON.stringify(m.path)}){mergeRequest(iid:"${m.iid}"){title webUrl author{username} approvedBy{nodes{username}}}}`).join(' ')}}`).catch(() => null);
+    for (const [j, m] of part.entries()) {
+      const mr = d?.[`m${j}`]?.mergeRequest;
+      if (!mr || mr.author?.username === me) continue;
+      out.push({
+        at: m.at,
+        repo: `${host}/${m.path}`,
+        pr: { number: m.iid as number, title: mr.title as string, html_url: mr.webUrl as string },
+        event: (mr.approvedBy?.nodes ?? []).some((u: any) => u.username === me) ? 'APPROVE' : 'COMMENT',
+        body: '',
+        notes: m.notes.reverse().map((n) => ({ path: (n.position?.new_path ?? n.position?.old_path) as string | undefined, line: (n.position?.new_line ?? n.position?.old_line ?? undefined) as number | undefined, body: n.body as string })),
+      });
+    }
+  }
+  return out;
+}

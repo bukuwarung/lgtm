@@ -1,4 +1,5 @@
-import { learnFromHistory } from './reviewguide.ts';
+import { learnFromHistory, seenGuideChange, showGuideChange } from './reviewguide.ts';
+import { lineDiff } from './diff.ts';
 import { PROMPTS, fillPrompt, type PromptKind } from './prompts.ts';
 import { Select } from './select.tsx';
 import { labMe, syncSavedReplies } from './gitlab.ts';
@@ -199,8 +200,19 @@ function AutoAgent() {
 // The guide the agent keeps from your reviews (reviewguide.ts): yours to read and edit.
 function ReviewGuide() {
   const [text, setText] = useStoredValue('reviewGuide', '');
+  const [prev, setPrev] = useStoredValue('reviewGuidePrev', '');
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState('');
+  // What the agent's last pass changed (lines out and in), and Undo: the guide before it. Opened by the message's See
+  // what changed. Gone once you undo, or edit the guide back to how it was.
+  const change = useRef<HTMLDetailsElement>(null);
+  const diff = useMemo(() => (prev && prev !== text ? lineDiff(prev.split('\n'), text.split('\n')) : null), [prev, text]);
+  useEffect(() => {
+    const show = () => change.current && ((change.current.open = true), change.current.scrollIntoView({ block: 'center' }), seenGuideChange());
+    if (showGuideChange) setTimeout(show, 100);
+    addEventListener('lgtm:guide-change', show);
+    return () => removeEventListener('lgtm:guide-change', show);
+  }, [!!diff]);
   const from = ((v) => {
     try {
       return JSON.parse(v) as { at: number; pr: string; by: string };
@@ -212,11 +224,20 @@ function ReviewGuide() {
     <div class="set-guide">
       <textarea rows={10} value={text} placeholder="Empty until your first review with comments in it." onChange={(e) => setText(e.currentTarget.value)} aria-label="Your review guide" />
       <small>{from ? `Last learnt from ${from.pr}, ${ago(from.at)}, by ${from.by}. ` : ''}Yours to edit: the agent starts from what's here. The prompt it learns with: Prompts, above.</small>
+      {diff && (
+        <details class="guide-change" ref={change}>
+          <summary>
+            What the last pass changed: {diff.filter((l) => l.kind === '+').length} lines in, {diff.filter((l) => l.kind === '-').length} out
+          </summary>
+          <pre>{diff.filter((l, i) => l.kind !== ' ' || diff.slice(Math.max(0, i - 1), i + 2).some((x) => x.kind !== ' ')).map((l) => <div class={l.kind === '+' ? 'add' : l.kind === '-' ? 'del' : ''}>{l.kind === ' ' ? ' ' : l.kind} {l.text}</div>)}</pre>
+          <button onClick={() => (setText(prev), setPrev(''))}>Undo: the guide before it</button>
+        </details>
+      )}
       <span class="set-acts">
         <button disabled={busy} onClick={() => (setBusy(true), setSaid(''), learnFromHistory().then(setSaid, (e: Error) => setSaid(`Couldn't: ${e.message}`)).finally(() => setBusy(false)))}>
           {busy ? 'Learning from your past reviews…' : 'Learn from your past reviews'}
         </button>
-        <small>{said || 'Your GitHub reviews of the last year (up to 200): only what you wrote, not bots or 🤖 findings. Also in ⌘K.'}</small>
+        <small>{said || 'Your reviews of the last year on GitHub (up to 200) and on each GitLab you\'re signed in to: only what you wrote, not bots or 🤖 findings. Also in ⌘K.'}</small>
       </span>
     </div>
   );
