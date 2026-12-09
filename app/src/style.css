@@ -2285,3 +2285,12 @@ html.strike-removed .removed-rich :is(td, pre) { text-decoration: line-through; 
 /* A CSV or TSV that can't be a table (richfiles.ts csvProblem): why, over its lines as text. */
 .csv-error { margin: 0 0 8px; color: var(--delfg); font-size: calc(12px * var(--ts)); }
 .csv-line { font: calc(12px * var(--ts))/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* A colour in backticks with its swatch: ours (markdown.ts) and GitHub's in what it rendered (a span with the colour). */
+.md code > :is(.color-swatch, span.circle[style*="background-color"]) { display: inline-block; width: 8px; height: 8px; margin-left: 4px; border: 1px solid var(--border); border-radius: 50%; vertical-align: middle; }
+/* Footnotes: ours (markdown-it-footnote) and GitHub's, under a line, a little smaller. */
+.md hr.footnotes-sep { display: none; }
+.md :is(section.footnotes, .footnotes) { margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 90%; color: var(--muted); }
+.md .footnotes .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.md :is(.footnote-ref, sup) > a { text-decoration: none; }
+.md .footnotes li { padding-left: 10px; } /* room for a changed line's bar after the number */

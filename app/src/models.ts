@@ -50,6 +50,7 @@ export function showModels(el: HTMLElement, models: { label: string; bytes: Arra
   const fit = () => {
     for (const v of views) {
       const w = v.fig.clientWidth, h = Math.round(Math.min(440, w * 0.75));
+      if (!w) continue; // not laid out (off-screen, folded): sized once it is
       v.renderer.setSize(w, h);
       v.camera.aspect = w / h;
       v.camera.updateProjectionMatrix();

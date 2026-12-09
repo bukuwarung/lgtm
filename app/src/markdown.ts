@@ -1,5 +1,6 @@
 import type { Hunk, Line } from './diff.ts';
 import MarkdownIt from 'markdown-it';
+import footnote from 'markdown-it-footnote';
 import { emojiMap } from './emoji.ts';
 import { highlightCode, languageFor, splitLines } from './highlight.ts';
 import { copyText } from './platform.ts';
@@ -22,10 +23,27 @@ export const md = new MarkdownIt({
   },
 });
 md.linkify.set({ fuzzyLink: true }); // www.example.com and example.com linked, as before linkify-it 6
+// Footnotes ([^1] and [^1]: …), numbered as GitHub shows them: 1, not [1].
+md.use(footnote);
+md.renderer.rules.footnote_caption = (tokens, i) => ((m: { id: number; subId: number }) => `${m.id + 1}${m.subId > 0 ? `:${m.subId}` : ''}`)(tokens[i].meta as { id: number; subId: number });
+// A colour in backticks (`#0969DA`, `rgb(9, 105, 218)`, `hsl(212, 92%, 45%)`) with a swatch of it, as GitHub shows one
+// in descriptions and comments, though not in Markdown files (a file's render passes env.added).
+const COLOUR = /^(?:#[0-9a-f]{6}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)|hsl\(\s*\d{1,3}\s*,\s*\d{1,3}%\s*,\s*\d{1,3}%\s*\))$/i;
+const codeInline = md.renderer.rules.code_inline!;
+md.renderer.rules.code_inline = (tokens, i, opts, env, self) => {
+  const c = tokens[i].content;
+  return env?.added || !COLOUR.test(c) ? codeInline(tokens, i, opts, env, self) : `<code>${c}<span class="color-swatch" style="background-color: ${c}"></span></code>`;
+};
 
-// HTML comments are invisible on GitHub; drop them instead of showing them as text.
-const escapeHtml = (tokens: { content: string }[], i: number) =>
-  /^\s*<!--[\s\S]*?-->\s*$/.test(tokens[i].content) ? '' : md.utils.escapeHtml(tokens[i].content);
+// HTML comments are invisible on GitHub; drop them instead of showing them as text. A custom anchor (<a name="x"></a>,
+// GitHub's link target) becomes an empty one of ours, its </a> dropped; any other HTML stays text.
+const ANCHOR = /^\s*<a\s+(?:name|id)\s*=\s*"([^"<>]+)"\s*>(\s*<\/a>)?\s*$/i;
+const escapeHtml = (tokens: { content: string }[], i: number) => {
+  const c = tokens[i].content, a = c.match(ANCHOR);
+  if (a) return `<span data-anchor="${md.utils.escapeHtml(a[1])}"></span>`;
+  if (/^<\/a>$/i.test(c) && ANCHOR.test(tokens[i - 1]?.content ?? '')) return '';
+  return /^\s*<!--[\s\S]*?-->\s*$/.test(c) ? '' : md.utils.escapeHtml(c);
+};
 md.renderer.rules.html_block = escapeHtml;
 md.renderer.rules.html_inline = escapeHtml;
 
@@ -241,9 +259,11 @@ export function renderChunks(src: string, added: Set<number>, inDiff?: Set<numbe
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
     let j = i;
-    if (t.nesting === 1) while (!(j > i && tokens[j].nesting === -1 && tokens[j].level === t.level)) j++;
-    const [s, e] = t.map ?? [0, 0];
-    out.push({ start: s + 1, end: e, inDiff: isIn(s + 1, e), html: md.renderer.render(tokens.slice(i, j + 1), md.options, env) });
+    if (t.type === 'footnote_block_open') j = tokens.findIndex((x, k) => k > i && x.type === 'footnote_block_close');
+    else if (t.nesting === 1) while (!(j > i && tokens[j].nesting === -1 && tokens[j].level === t.level)) j++;
+    const last = src.split('\n').length;
+    const [s, e] = t.map ?? [last - 1, last]; // no lines of its own: the footnotes, gathered at the end
+    out.push({ start: s + 1, end: e, inDiff: isIn(s + 1, e), keep: !t.map, html: md.renderer.render(tokens.slice(i, j + 1), md.options, env) });
     i = j;
   }
   return out;
@@ -318,9 +338,16 @@ export function onDocClick(e: MouseEvent, root: HTMLElement | null, linkTo?: (sl
   const href = a?.getAttribute('href');
   if (!root || !href?.startsWith('#') || href.length < 2) return;
   e.preventDefault(); // never a route change (the app's routes live in the hash)
-  const slug = decodeURIComponent(href.slice(1)).replace(/^user-content-/, '').toLowerCase();
   // ponytail: a heading inside a folded section isn't in the page, so its link does nothing; unfold it if missed.
-  root.querySelector(`[data-slug="${CSS.escape(slug)}"]`)?.scrollIntoView({ block: 'start' });
+  anchorTarget(root, href)?.scrollIntoView({ block: 'start' });
+}
+
+// What a "#…" link in a doc or comment points at: a heading (its slug), else an id or name as either we or GitHub
+// write them (GitHub prefixes user-content-): a custom anchor (<a name>), a footnote or its reference.
+export function anchorTarget(root: ParentNode, href: string) {
+  const h = decodeURIComponent(href.slice(1)), bare = h.replace(/^user-content-/, '');
+  const ids = [h, bare, `user-content-${bare}`].map(CSS.escape);
+  return root.querySelector(`[data-slug="${CSS.escape(bare.toLowerCase())}"]`) ?? root.querySelector(ids.flatMap((x) => [`[id="${x}"]`, `[name="${x}"]`, `[data-anchor="${x}"]`]).join(', '));
 }
 
 // The nth task-list box ("- [ ]") of Markdown ticked or unticked, counting as GitHub renders them: list items, quoted

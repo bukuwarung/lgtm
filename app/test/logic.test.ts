@@ -1868,3 +1868,17 @@ test('csvProblem: no separator on the first line, or a row of another width than
   assert.match(doc.chunks[0].html, /no commas on its first line/);
   assert.match(doc.chunks[2].html, /<div class="csv-line" data-src="2-2" data-chg="">1;2<\/div>/);
 });
+
+test('footnotes, colour swatches (not in files) and custom anchors render as GitHub shows them', () => {
+  const html = md.render('a[^1] `#0969DA` `hsl(212, 92%, 45%)` `#09f`\n\n<a name="setup"></a>\n\n[^1]: b');
+  assert.match(html, /<sup class="footnote-ref"><a href="#fn1" id="fnref1">1<\/a><\/sup>/);
+  assert.match(html, /<li id="fn1" class="footnote-item"><p>b /);
+  assert.match(html, /<code>#0969DA<span class="color-swatch" style="background-color: #0969DA"><\/span><\/code>/);
+  assert.match(html, /<code>hsl\(212, 92%, 45%\)<span class="color-swatch"/);
+  assert.match(html, /<code>#09f<\/code>/); // only #RRGGBB, as GitHub
+  assert.match(html, /<p><span data-anchor="setup"><\/span><\/p>/);
+  assert.match(md.render('<a href="x">no</a> <b>bold</b>'), /&lt;a href=&quot;x&quot;&gt;no&lt;\/a&gt;/); // other HTML stays text
+  const file = renderChunks('a `#0969DA`[^1]\n\n[^1]: b\n', new Set([3]));
+  assert.doesNotMatch(file.map((c) => c.html).join(''), /color-swatch/);
+  assert.deepEqual(file.map((c) => [c.start, c.end, !!c.keep]), [[1, 1, false], [4, 4, true]]); // the footnotes: one block, always shown
+});
