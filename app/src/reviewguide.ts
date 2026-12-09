@@ -1,7 +1,7 @@
-// Your review guide (Settings → Coding agents): what you look for in a review and how you write your comments, kept
+// Your review guide (Settings → Coding agents): what you look for in a review and what you let pass (not how you word it), kept
 // by your coding agent from your own reviews. After each review you send, the agent reads your comments in it (with
 // the code each is on) and rewrites the guide; it can also learn from your past reviews at once (learnFromHistory). The
-// agent reviews (agentreview.ts) follow it, so their findings read like yours. Kept on this Mac, per account
+// agent reviews (agentreview.ts) follow it, so they flag what you would. Kept on this Mac, per account
 // (platform.ts own), and yours to edit.
 import { AGENTS, autoAgent, runAgent } from './agents.ts';
 import { getPastReviews } from './github.ts';

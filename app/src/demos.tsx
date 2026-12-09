@@ -1427,16 +1427,16 @@ Object.assign(DEMOS, {
     ),
   },
   learnReviewGuide: {
-    title: 'An agent finding, before and after your guide',
+    title: "An agent's findings, before and after your guide",
     off: (
       <div class="demo-panel">
-        <div class="comment"><b>you</b> 🤖 <b>Medium: Possible null pointer dereference</b><br />The value returned by <code>findUser()</code> may be null and is dereferenced without a null check, which could lead to a NullPointerException at runtime.</div>
+        <div class="comment"><b>you</b> 🤖 <b>Low: Missing KDoc on <code>PayoutStore</code></b><br />The public class has no documentation comment describing its purpose.</div>
       </div>
     ),
     on: (
       <div class="demo-panel">
-        <p class="t-verdict"><AgentMark id="claude" /> Your guide: <i>asks, not tells · names the case that breaks · points at the house pattern</i></p>
-        <div class="comment"><b>you</b> 🤖 <b>Medium: <code>findUser()</code> is null for a deleted user</b><br />What happens when the account was deleted? A <code>?: return</code> here, as <code>OrderService</code> does, would keep it safe.</div>
+        <p class="t-verdict"><AgentMark id="claude" /> Your guide: <i>tests use fakes, not mocks · no magic numbers · lets missing docs pass</i></p>
+        <div class="comment"><b>you</b> 🤖 <b>Medium: <code>PayoutStoreTest</code> mocks <code>Clock</code> with mockk</b><br />The test pins mockk's behaviour rather than the store's. A <code>FakeClock</code> in <code>testFixtures</code> would let other tests reuse it.</div>
       </div>
     ),
   },
