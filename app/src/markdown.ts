@@ -1,3 +1,4 @@
+import type { Hunk, Line } from './diff.ts';
 import MarkdownIt from 'markdown-it';
 import { emojiMap } from './emoji.ts';
 import { highlightCode, languageFor, splitLines } from './highlight.ts';
@@ -106,14 +107,18 @@ md.core.ruler.push('src_map', (state) => {
 // In a diffed file, a code block is commentable as a whole (its <pre>) and line by line: each line is its own
 // <span class="cl" data-src="n-n">, so it gets its own "+" gutter and changed-line highlight.
 const fence = md.renderer.rules.fence!;
+const EMBED: Record<string, string> = { geojson: 'GeoJSON', topojson: 'TopoJSON', stl: 'STL' };
 md.renderer.rules.fence = (tokens, i, opts, env, self) => {
   const t = tokens[i];
   const src = t.attrGet('data-src');
   const info = t.info.trim().split(/\s+/)[0];
   // Mermaid: a placeholder that mermaid.ts turns into the diagram (the source is escaped into an attribute).
   const diagram = `<div class="mermaid-svg" data-code="${md.utils.escapeHtml(t.content)}"></div>`;
+  // A map or 3D model (```geojson, ```topojson, ```stl, as GitHub draws them): a placeholder embeds.ts draws.
+  const embed = EMBED[info] && `<div class="md-embed" data-kind="${info}" data-code="${md.utils.escapeHtml(t.content)}"></div>`;
   if (!src || !t.map) {
     if (info === 'mermaid') return diagram;
+    if (embed) return embed;
     if (info === 'math') return `<div class="math-block">${mathTag(t.content.trim(), true)}</div>\n`;
     // A GitHub suggested change in a pending comment, labelled the way GitHub shows it.
     if (info === 'suggestion') return `<div class="suggestion"><div class="badge">Suggested change</div>${fence(tokens, i, opts, env, self)}</div>`;
@@ -136,10 +141,57 @@ md.renderer.rules.fence = (tokens, i, opts, env, self) => {
   const chg = (t.attrGet('data-chg') != null ? ' data-chg=""' : '') + (t.attrGet('data-nd') != null ? ' data-nd=""' : '');
   if (info === 'math') return `<div class="math-block" data-src="${src}"${chg}>${mathTag(t.content.trim(), true)}</div>\n`;
   // A diagram is commentable as a whole; its source stays below (collapsed) for line comments.
-  if (info === 'mermaid')
-    return `<div class="mermaid-block" data-src="${src}"${chg}>${diagram}<details class="mermaid-source"><summary>Mermaid source</summary><pre><code${cls}>${body}</code></pre></details></div>\n`;
+  if (info === 'mermaid' || embed)
+    return `<div class="mermaid-block" data-src="${src}"${chg}>${embed || diagram}<details class="mermaid-source"><summary>${EMBED[info] ?? 'Mermaid'} source</summary><pre><code${cls}>${body}</code></pre></details></div>\n`;
   return `<pre data-src="${src}"${chg}><code${cls}>${body}</code></pre>\n`;
 };
+
+// Links and images whose address changed while their text (an image's alt) stayed: in the rendered view nothing would
+// show it, so, as GitHub's rendered diff does ("Visualizing attribute changes"), each is marked with the old address
+// on hover. Paired within a change (its removed lines, then its added ones) by text; a reference definition
+// ([label]: url) by its label, marking every link to it.
+export type AttrChange = { img: boolean; text: string; ref: boolean; was: string; now: string };
+const LINK = /(!?)\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+["'][^"']*["'])?\s*\)|^ {0,3}\[([^\]]+)\]:\s*<?([^\s>]+)>?/gm;
+const linksIn = (lines: Line[]) =>
+  lines.flatMap((l) => [...l.text.matchAll(LINK)].map((m) => (m[4] != null ? { img: false, ref: true, text: m[4], url: m[5] } : { img: !!m[1], ref: false, text: m[2], url: m[3] })));
+export function attrChanges(hunks: Hunk[]): AttrChange[] {
+  const out: AttrChange[] = [];
+  let gone: Line[] = [], came: Line[] = [];
+  const pair = () => {
+    const was = linksIn(gone), now = linksIn(came);
+    const nowUrls = new Set(now.map((l) => l.url)), wasUrls = new Set(was.map((l) => l.url));
+    const left = was.filter((l) => !nowUrls.has(l.url));
+    for (const l of now) {
+      const i = wasUrls.has(l.url) ? -1 : left.findIndex((o) => o.img === l.img && o.ref === l.ref && o.text === l.text);
+      if (i >= 0) out.push({ img: l.img, text: l.text, ref: l.ref, was: left[i].url, now: l.url }), left.splice(i, 1);
+    }
+    (gone = []), (came = []);
+  };
+  for (const h of hunks) {
+    for (const l of h.lines)
+      if (l.kind === '-') (came.length && pair(), gone.push(l));
+      else if (l.kind === '+') came.push(l);
+      else pair();
+    pair();
+  }
+  return out;
+}
+md.core.ruler.push('attr_changes', (state) => {
+  const attrs = state.env?.attrs as AttrChange[] | undefined;
+  if (!attrs?.length) return;
+  for (const block of state.tokens) {
+    const kids = block.children ?? [];
+    kids.forEach((t, i) => {
+      const img = t.type === 'image';
+      if (!img && t.type !== 'link_open') return;
+      const url = t.attrGet(img ? 'src' : 'href');
+      let text = img ? t.content : '';
+      for (let j = i + 1; !img && j < kids.length && kids[j].type !== 'link_close'; j++) text += kids[j].content;
+      const c = attrs.find((a) => a.img === img && a.now === url && (a.ref || a.text === text));
+      if (c) t.attrSet('data-was', c.was), t.attrSet('title', `${img ? 'src' : 'href'}: ${c.was} → ${c.now}`);
+    });
+  }
+});
 
 // inDiff: whether any line of this top-level block is part of the diff (always true when no diff lines are given).
 // :shortcode: → GitHub's emoji image, once the emoji list is loaded (GitHub does the same when it renders).
@@ -173,8 +225,8 @@ export type Chunk = { start: number; end: number; html: string; inDiff: boolean;
 
 // Split into top-level blocks so threads and drafts can be rendered between them. `inDiff` = head lines inside the
 // diff's hunks; blocks outside it are marked so the view can fold them and keep them uncommentable.
-export function renderChunks(src: string, added: Set<number>, inDiff?: Set<number>, lang?: string): Chunk[] {
-  const env = { added, inDiff, lang };
+export function renderChunks(src: string, added: Set<number>, inDiff?: Set<number>, lang?: string, attrs?: AttrChange[]): Chunk[] {
+  const env = { added, inDiff, lang, attrs };
   const isIn = (s: number, e: number) => !inDiff || anyIn(inDiff, s, e);
   const out: Chunk[] = [];
   // YAML front matter: show as a code block, and blank it out for markdown-it so line numbers still line up.
@@ -207,7 +259,11 @@ const RICH: [RegExp, RichKind][] = [
   [/\.(adoc|asciidoc|asc|rst|rest|rst\.txt|org|textile|rdoc|creole|mediawiki|wiki|pod|pod6)$/i, 'markup'],
   [/\.stl$/i, 'stl'], [/\.(geojson|topojson)$/i, 'geo'],
 ];
-export const richKind = (path: string): RichKind | null => RICH.find(([re]) => re.test(path))?.[1] ?? null;
+// A .json file is a map too when it's GeoJSON or TopoJSON (GitHub: a FeatureCollection, GeometryCollection or Topology):
+// one whose diff looks it is gets the map, which checks the file itself and falls back to the diff if it isn't.
+const GEO_JSON = /"(?:type"\s*:\s*"(?:FeatureCollection|Feature|GeometryCollection|Topology)"|coordinates"\s*:|arcs"\s*:)/;
+export const richKind = (path: string, patch?: string): RichKind | null =>
+  RICH.find(([re]) => re.test(path))?.[1] ?? (/\.json$/i.test(path) && patch && GEO_JSON.test(patch) ? 'geo' : null);
 
 // GitHub's anchor for a heading: lowercase, punctuation dropped, spaces to dashes (a repeat gets -1, -2…).
 export const headingSlug = (text: string) =>

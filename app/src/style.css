@@ -2273,3 +2273,15 @@ html.strike-removed .removed-rich :is(td, pre) { text-decoration: line-through; 
 .model-slide input[type=range] { width: min(100%, 420px); }
 .viewer-notes { padding: 0 16px; border-top: 1px solid var(--border); } .viewer-notes:empty { display: none; }
 
+
+/* A map or 3D model in Markdown (embeds.ts: ```geojson, ```topojson, ```stl), as GitHub draws them. */
+.md-embed { margin: 12px 0; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.md-embed.map-embed { height: 360px; z-index: 0; }
+.mermaid-block .md-embed { margin: 0 0 8px; }
+.md .md-embed figure { margin: 0; }
+/* A link or image whose address changed, its text the same (markdown.ts attrChanges): the old address on hover. */
+.md a[data-was] { text-decoration: underline dashed var(--addfg); text-underline-offset: 3px; }
+.md img[data-was] { outline: 2px dashed var(--addfg); outline-offset: 2px; }
+/* A CSV or TSV that can't be a table (richfiles.ts csvProblem): why, over its lines as text. */
+.csv-error { margin: 0 0 8px; color: var(--delfg); font-size: calc(12px * var(--ts)); }
+.csv-line { font: calc(12px * var(--ts))/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }

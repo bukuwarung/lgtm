@@ -58,10 +58,31 @@ export function csvRecords(src: string, sep: string): { start: number; end: numb
   return out;
 }
 
+// Why a CSV or TSV can't be a table, GitHub's reasons: no separator on its first line, or a row with more or fewer
+// cells than the header (even an empty one counts).
+export function csvProblem(recs: { start: number; cells: string[] }[], sep: string): string | null {
+  const what = sep === ',' ? 'commas' : 'tabs';
+  if (!recs.length) return null;
+  if (recs[0].cells.length < 2) return `no ${what} on its first line`;
+  const n = recs[0].cells.length, bad = recs.find((r) => r.cells.length !== n && !(r.cells.length === 1 && !r.cells[0])); // a blank line isn't a row
+  return bad ? `line ${bad.start} has ${bad.cells.length} ${bad.cells.length === 1 ? 'cell' : 'cells'}, the header has ${n}` : null;
+}
+
 // A table, its first row the header (as GitHub reads it), each row a chunk of its own so the ones outside the diff fold;
 // one width per column for all of them, so the rows line up. The header always shows.
 function csvDoc(src: string, sep: string, added: Set<number>, inDiff?: Set<number>): RichDoc {
   const recs = csvRecords(src.replace(/\r?\n$/, ''), sep);
+  const why = csvProblem(recs, sep);
+  if (why) {
+    // As GitHub does: what's wrong, over the file as text (each line commentable).
+    const lines = src.replace(/\r?\n$/, '').split(/\r?\n/);
+    const line = (l: string, n?: number) => `<div class="csv-line"${n ? ` data-src="${n}-${n}"${marks(added, inDiff, n, n)}` : ''}>${esc(l) || ' '}</div>`;
+    const chunks: Chunk[] = [
+      { start: 0, end: 0, inDiff: true, keep: true, html: `<p class="csv-error">We can't show this as a table: ${esc(why)}.</p>` },
+      ...lines.map((l, k) => ({ start: k + 1, end: k + 1, inDiff: !inDiff || inDiff.has(k + 1), html: line(l, k + 1) })),
+    ];
+    return { chunks, unit: 'lines', removed: (gone) => gone.map((l) => line(l)).join('') };
+  }
   const cols = Math.max(1, ...recs.map((r) => r.cells.length));
   const w = [...Array(cols)].map((_, k) => Math.min(40, Math.max(4, ...recs.map((r) => (r.cells[k] ?? '').length))));
   // Fixed widths (each cell's padding and border in its column's), so every row's table is the same width.

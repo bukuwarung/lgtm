@@ -9,8 +9,8 @@ import { addsLogic, codeWithoutTests, deletedTests, isArchivedSpec, uniqueNames,
 import { isGenerated, parseGeneratedRules } from '../src/gitattributes.ts';
 import { highlightCode, highlightHunks, rainbow, languageFor, majorityLanguage, splitLines } from '../src/highlight.ts';
 import { setEmojiMap } from '../src/emoji.ts';
-import { isMarkdown, md, renderChunks, toggleTask } from '../src/markdown.ts';
-import { csvRecords, richDoc } from '../src/richfiles.ts';
+import { attrChanges, isMarkdown, md, renderChunks, richKind, toggleTask } from '../src/markdown.ts';
+import { csvProblem, csvRecords, richDoc } from '../src/richfiles.ts';
 import { findStacks } from '../src/stacks.ts';
 
 const patch = [
@@ -1829,4 +1829,42 @@ test("a notebook's cells, source lines and outputs carry the JSON lines they're 
   assert.equal(chunks.length, 1);
   assert.match(chunks[0].html, new RegExp(`data-src="${at('print(x)')}-${at('print(x)')}" data-chg=""`));
   assert.match(chunks[0].html, new RegExp(`class="nb-out" data-src="${at('"output_type"') - 1}-`));
+});
+
+test('attrChanges: a link or image whose address changed, its text the same, is marked with the old one', () => {
+  const hunks = parsePatch('@@ -1,4 +1,4 @@\n-See [the guide](docs/a.md) and ![logo](img/old.png).\n-[spec]: https://x.test/v1\n+See [the guide](docs/b.md) and ![logo](img/old.png).\n+[spec]: https://x.test/v2\n-[Old text](same.md)\n+[New text](same.md)\n');
+  assert.deepEqual(attrChanges(hunks), [
+    { img: false, ref: false, text: 'the guide', was: 'docs/a.md', now: 'docs/b.md' },
+    { img: false, ref: true, text: 'spec', was: 'https://x.test/v1', now: 'https://x.test/v2' },
+  ]);
+  const html = renderChunks('See [the guide](docs/b.md), the [spec][spec].\n\n[spec]: https://x.test/v2\n', new Set([1]), undefined, undefined, attrChanges(hunks)).map((c) => c.html).join('');
+  assert.match(html, /<a href="docs\/b.md" data-was="docs\/a.md" title="href: docs\/a.md → docs\/b.md"[^>]*>the guide<\/a>/);
+  assert.match(html, /<a href="https:\/\/x.test\/v2" data-was="https:\/\/x.test\/v1"/);
+});
+
+test('fenced geojson, topojson and stl blocks become placeholders for a map or 3D model', () => {
+  assert.match(md.render('```geojson\n{"type":"Point","coordinates":[1,2]}\n```\n'), /<div class="md-embed" data-kind="geojson" data-code="\{&quot;type&quot;/);
+  assert.match(md.render('```stl\nsolid x\nendsolid x\n```\n'), /data-kind="stl"/);
+  const html = renderChunks('```topojson\n{}\n```\n', new Set([2]), undefined).map((c) => c.html).join('');
+  assert.match(html, /class="mermaid-block" data-src="1-3" data-chg=""><div class="md-embed" data-kind="topojson"/);
+  assert.match(html, /<summary>TopoJSON source<\/summary>/);
+});
+
+test('richKind: a .json file is a map when its diff looks like GeoJSON or TopoJSON', () => {
+  assert.equal(richKind('data/stores.json', '@@ -1 +1 @@\n+  "type": "FeatureCollection",'), 'geo');
+  assert.equal(richKind('data/stores.json', '@@ -1 +1 @@\n+  "coordinates": [1, 2]'), 'geo');
+  assert.equal(richKind('package.json', '@@ -1 +1 @@\n+  "type": "module",'), null);
+  assert.equal(richKind('package.json'), null);
+});
+
+test('csvProblem: no separator on the first line, or a row of another width than the header', () => {
+  assert.equal(csvProblem(csvRecords('a;b\n1;2', ','), ','), 'no commas on its first line');
+  assert.equal(csvProblem(csvRecords('a,b\n1,2\n3', ','), ','), 'line 3 has 1 cell, the header has 2');
+  assert.equal(csvProblem(csvRecords('a,b\n1,2,\n', ','), ','), 'line 2 has 3 cells, the header has 2');
+  assert.equal(csvProblem(csvRecords('a,b\n1,2\n\n3,4', ','), ','), null); // a blank line isn't a row
+  assert.equal(csvProblem(csvRecords('a\tb\n1\t2', '\t'), '\t'), null);
+  const doc = richDoc('csv', 'a;b\n1;2\n', new Set([2]));
+  assert.equal(doc.unit, 'lines');
+  assert.match(doc.chunks[0].html, /no commas on its first line/);
+  assert.match(doc.chunks[2].html, /<div class="csv-line" data-src="2-2" data-chg="">1;2<\/div>/);
 });

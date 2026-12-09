@@ -19,7 +19,7 @@ import {
   ticketPRs, linkedIssues, prDeployments, stopEnvironment, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, treeWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, getRendered, reopenPR, convertToDraft, setMaintainerEdits, archivePR, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
 import { highlightBlocks, highlightCode, highlightHunks, languageFor, majorityLanguage, splitLines } from './highlight.ts';
 import { loadLanguages } from './languages.ts';
-import { isMarkdown, md, onDocClick, renderChunks, richKind, tidyDoc, toggleTask } from './markdown.ts';
+import { attrChanges, isMarkdown, md, onDocClick, renderChunks, richKind, tidyDoc, toggleTask } from './markdown.ts';
 import { changePosted, CommentMenu, Edited, ReactPick, Reactions, editUnderMouse, loadSocial, postedNow, menuUnderMouse, commentUnderMouse, reactUnderMouse, useSocial } from './social.tsx';
 import { renderMermaid } from './mermaid.ts';
 import { renderMath } from './math.ts';
@@ -4086,7 +4086,8 @@ function FileSection({ file, ctx, threads: all, drafts, viewed, collapsed, onTog
   };
   // Markdown, CSV/TSV, notebooks, Mermaid and other markup drawn in place of the diff (RichView); 3D models and maps
   // over it (viewer), the diff under them taking the comments. Markup is GitHub's rendering, so not on GitLab.
-  const kind = richKind(file.filename);
+  const [notMap, setNotMap] = useState(false); // a .json that looked like GeoJSON but isn't: its diff
+  const kind = notMap ? null : richKind(file.filename, file.patch);
   const viewer = kind === 'stl' || kind === 'geo';
   const canRich = !!kind && file.status !== 'removed' && (viewer || !!file.patch) && !(kind === 'markup' && isLab(ctx.repo));
   const [stringsView] = useStoredFlag('stringsView', true);
@@ -4229,7 +4230,7 @@ function FileSection({ file, ctx, threads: all, drafts, viewed, collapsed, onTog
         // A model or map in place of its source, as the other rich views (<> shows the source): the comments on its
         // lines (a map feature's) under it, with the form for a new one.
         <>
-          {kind === 'stl' ? <ModelPreview file={file} ctx={ctx} /> : <MapPreview file={file} ctx={ctx} hunks={hunks} />}
+          {kind === 'stl' ? <ModelPreview file={file} ctx={ctx} /> : <MapPreview file={file} ctx={ctx} hunks={hunks} onFail={() => (setNotMap(true), setRich(false))} />}
           <div class="viewer-notes">
             <Notes ctx={ctx} threads={body.threads} drafts={body.drafts} form={t?.path === path && t.line != null} />
           </div>
@@ -4374,7 +4375,7 @@ function ModelPreview({ file, ctx }: { file: File; ctx: Ctx }) {
 
 // A map file (maps.ts, with Leaflet, loaded for it): its features on a map, what changed coloured; a feature in the
 // diff takes a comment on its lines (shown under the map, and in the source view on those lines).
-function MapPreview({ file, ctx, hunks }: { file: File; ctx: Ctx; hunks: Hunk[] }) {
+function MapPreview({ file, ctx, hunks, onFail }: { file: File; ctx: Ctx; hunks: Hunk[]; onFail: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<'loading' | string>('loading');
   const [counts, setCounts] = useState<{ added: number; removed: number } | null>(null);
@@ -4385,6 +4386,13 @@ function MapPreview({ file, ctx, hunks }: { file: File; ctx: Ctx; hunks: Hunk[] 
     bothVersions(file, ctx, getRaw)
       .then(async ([was, now]) => {
         if (Math.max(was?.length ?? 0, now?.length ?? 0) > 10e6) throw new Error('Over 10 MB: too big to draw (as on GitHub)');
+        if (/\.json$/i.test(file.filename)) {
+          let type: unknown;
+          try {
+            type = JSON.parse(now ?? was ?? 'null')?.type;
+          } catch {}
+          if (!['FeatureCollection', 'GeometryCollection', 'Topology'].includes(type as string)) return void (gone || onFail());
+        }
         const { showMap } = await import('./maps.ts');
         if (gone || !box.current) return;
         const shown = showMap(box.current, was, now, ctx.since ? undefined : {
@@ -5593,7 +5601,7 @@ function RichView({ file, hunks, ctx, threads, drafts, stand }: BodyProps) {
   const doc = useMemo(() => {
     if (!src || !loaded) return null;
     const added = file.status === 'added' ? new Set<number>() : addedLines(hunks);
-    return kind === 'md' ? { chunks: renderChunks(src, added, inDiff, ctx.mainLang), unit: 'sections', removed: undefined } : rf!.richDoc(kind, src, added, inDiff, ctx.mainLang, rendered ?? undefined);
+    return kind === 'md' ? { chunks: renderChunks(src, added, inDiff, ctx.mainLang, attrChanges(hunks)), unit: 'sections', removed: undefined } : rf!.richDoc(kind, src, added, inDiff, ctx.mainLang, rendered ?? undefined);
   }, [src, hunks, loaded]);
   const chunks = doc?.chunks ?? [];
   const [openRuns, setOpenRuns] = useState<Set<number>>(new Set());

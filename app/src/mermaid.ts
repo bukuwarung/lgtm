@@ -1,5 +1,6 @@
 import type { Mermaid } from 'mermaid';
 import { own } from './platform.ts';
+import { drawEmbeds } from './embeds.ts';
 
 // Turns mermaid sources under `root` into diagrams: our placeholders (.mermaid-svg[data-code], from markdown.ts) and
 // GitHub's rendering of ```mermaid in comment HTML (a <pre lang="mermaid"> inside a section that needs GitHub's own
@@ -63,6 +64,7 @@ const isDark = () => {
 
 export async function renderMermaid(root: ParentNode | null) {
   if (!root) return;
+  drawEmbeds(root); // maps and 3D models, wherever diagrams are drawn
   for (const pre of root.querySelectorAll<HTMLElement>('pre[lang="mermaid"]')) {
     const box = document.createElement('div');
     box.className = 'mermaid-svg';
