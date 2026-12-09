@@ -2261,5 +2261,15 @@ html.strike-removed .removed-rich :is(td, pre) { text-decoration: line-through; 
 .rich-diagram { padding: 0; }
 .rich-diagram .mermaid-block { margin: 0; padding: 16px; border: 0; border-radius: 0; }
 .rich-diagram .mermaid-block[data-chg] { box-shadow: inset 3px 0 0 var(--addfg); }
+/* A 3D model's versions stacked (ModelPreview: swipe, fade, difference), the new over the old, as images'. */
+.model-stage { position: relative; }
+.model-pair.stacked figure { grid-area: 1 / 1; border-left: 0; }
+.model-pair.stacked figcaption { display: none; }
+.model-pair.cmp-swipe figure + figure { clip-path: inset(0 0 0 var(--x)); }
+.model-pair.cmp-fade figure + figure { opacity: var(--o); }
+.model-pair.cmp-diff { isolation: isolate; }
+.model-pair.cmp-diff figure + figure { mix-blend-mode: difference; }
+.model-slide { flex-direction: column; gap: 2px; }
+.model-slide input[type=range] { width: min(100%, 420px); }
 .viewer-notes { padding: 0 16px; border-top: 1px solid var(--border); } .viewer-notes:empty { display: none; }
 

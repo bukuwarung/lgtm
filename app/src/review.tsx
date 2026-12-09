@@ -2733,6 +2733,10 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       checkReport: () => details('checkReport'),
       filterFiles: () => details('filterFiles'),
       fileComments: () => path && toggleQuiet(path),
+      compare: () =>
+        path && document.getElementById(`f-${path}`)?.querySelector('[aria-label=Compare]')
+          ? dispatchEvent(new CustomEvent('lgtm:compare', { detail: path }))
+          : dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: 'Only for a changed image or 3D model, shown rendered', ms: 3000 } })),
       runPipeline: () => (newPipeline ? void newPipeline() : dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: isLab(repo) ? 'You may not run pipelines here' : 'GitHub has no Run pipeline: a workflow is re-run instead', ms: 3000 } }))),
       revokeApproval: () => (revoke ? void revoke() : dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: isLab(repo) ? "You haven't approved it" : 'GitHub has no revoke: a review is dismissed instead', ms: 3000 } }))),
       editFile: () => {
@@ -4318,6 +4322,10 @@ function ModelPreview({ file, ctx }: { file: File; ctx: Ctx }) {
   const view = useRef<{ wireframe(on: boolean): void; dispose(): void } | null>(null);
   const [state, setState] = useState<'loading' | 'shown' | string>('loading');
   const [wire, setWire] = useState(false);
+  const [both, setBoth] = useState(false);
+  const [mode, setMode] = useStoredValue('modelCompare', 'side'); // as an image's: side by side, swiped, faded, or their difference
+  const [x, setX] = useState(50);
+  const stack = both && mode !== 'side';
   useEffect(() => {
     let gone = false;
     bothVersions(file, ctx, fileBytes)
@@ -4327,6 +4335,7 @@ function ModelPreview({ file, ctx }: { file: File; ctx: Ctx }) {
         if (gone || !box.current) return;
         const list = [was && { label: 'Before', bytes: was }, now && { label: 'After', bytes: now }].filter((x) => !!x);
         view.current = showModels(box.current, list);
+        setBoth(list.length === 2);
         setState('shown');
       })
       .catch((e) => setState(`Couldn't draw it: ${e.message}`));
@@ -4338,10 +4347,27 @@ function ModelPreview({ file, ctx }: { file: File; ctx: Ctx }) {
       {state === 'shown' && (
         <p class="model-acts">
           <span class="note">Drag to turn, right-drag to move, scroll to zoom</span>
+          {both && <CompareModes path={file.filename} mode={mode} set={setMode} />}
           <button aria-pressed={wire} onClick={() => (view.current?.wireframe(!wire), setWire(!wire))}>Wireframe</button>
         </p>
       )}
-      <div ref={box} class="model-pair" />
+      {/* Stacked (swipe, fade, difference): the new version over the old, cut, see-through or blended as with images. */}
+      <div class="model-stage">
+        <div ref={box} class={stack ? `model-pair stacked cmp-${mode}` : 'model-pair'} style={{ '--x': `${x}%`, '--o': x / 100 }} />
+        {stack && mode === 'swipe' && <span class="img-swipe-line" style={{ left: `${x}%` }} />}
+      </div>
+      {stack && (
+        <p class="img-acts model-slide">
+          {mode === 'diff' ? (
+            <span class="img-swipe-labels"><span>Black: unchanged · bright: changed</span></span>
+          ) : (
+            <>
+              <input type="range" min={0} max={100} value={x} onInput={(e) => setX(Number(e.currentTarget.value))} aria-label="Before ↔ after" />
+              <span class="img-swipe-labels"><span>Before</span><span>After</span></span>
+            </>
+          )}
+        </p>
+      )}
     </div>
   );
 }
@@ -4669,6 +4695,23 @@ const svgSize = (text: string) => {
 };
 const DRAWABLE = /\/res\/drawable[^/]*\/[^/]+\.xml$/;
 type Shot = { src: string; size?: string; note?: string; noLink?: boolean };
+// How a changed image or 3D model's two versions show: side by side, swiped, faded, or their difference (the compare
+// shortcut steps through them on the file in view).
+const COMPARE = [['side', 'Side by side'], ['swipe', 'Swipe'], ['fade', 'Fade'], ['diff', 'Difference']] as const;
+function CompareModes({ path, mode, set }: { path: string; mode: string; set: (m: string) => void }) {
+  useEffect(() => {
+    const step = (e: Event) => (e as CustomEvent<string>).detail === path && set(COMPARE[(COMPARE.findIndex(([v]) => v === mode) + 1) % COMPARE.length][0]);
+    addEventListener('lgtm:compare', step);
+    return () => removeEventListener('lgtm:compare', step);
+  }, [path, mode]);
+  return (
+    <span class="set-seg" role="radiogroup" aria-label="Compare" title={`How to compare the two versions${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').compare)}`}>
+      {COMPARE.map(([v, name]) => (
+        <button role="radio" aria-checked={mode === v} class={mode === v ? 'on' : ''} onClick={() => set(v)}>{name}</button>
+      ))}
+    </span>
+  );
+}
 function ImagePreview({ file, ctx, onFail }: { file: File; ctx: Ctx; onFail: () => void }) {
   const [shots, setShots] = useState<{ before: Shot | null; after: Shot | null } | null>(null);
   const [dims, setDims] = useState<Record<string, string>>({});
@@ -4716,15 +4759,7 @@ function ImagePreview({ file, ctx, onFail }: { file: File; ctx: Ctx; onFail: () 
     );
   const note = shots.before?.note ?? shots.after?.note;
   const both = shots.before && shots.after;
-  const modes = both && (
-    <p class="img-acts">
-      <span class="set-seg" role="radiogroup" aria-label="Compare">
-        {([['side', 'Side by side'], ['swipe', 'Swipe'], ['fade', 'Fade'], ['diff', 'Difference']] as const).map(([v, name]) => (
-          <button role="radio" aria-checked={mode === v} class={mode === v ? 'on' : ''} onClick={() => setMode(v)}>{name}</button>
-        ))}
-      </span>
-    </p>
-  );
+  const modes = both && <p class="img-acts"><CompareModes path={file.filename} mode={mode} set={setMode} /></p>;
   const noteBar = note && <p class="img-acts img-note">{note}</p>;
   // Swipe: the new version over the old, cut at the slider; left of it the old, right the new. Fade: the new one over
   // the old, as see-through as the slider says. Difference: what's the same goes black, what changed lights up.

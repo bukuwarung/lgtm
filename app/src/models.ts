@@ -57,6 +57,7 @@ export function showModels(el: HTMLElement, models: { label: string; bytes: Arra
     draw();
   };
   ro.observe(el);
+  for (const v of views) ro.observe(v.fig); // stacked or side by side, a model's width changes, not the box's
   return {
     wireframe(on: boolean) {
       for (const v of views) v.mat.wireframe = on;

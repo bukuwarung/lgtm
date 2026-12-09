@@ -89,6 +89,7 @@ export const ACTIONS = [
   ['revokeApproval', words('Revoke your approval (GitLab)'), '('],
   ['editFile', words('Edit the current file on the branch, in a new commit (a PR you may push to)'), '8'],
   ['deleteFile', words('Delete the current file on the branch, in a new commit (a PR you may push to; asks first)'), ')'],
+  ['compare', 'Next way to compare the image or 3D model in view: side by side, swipe, fade, difference', '9'],
   ['fileComments', "Hide or show the current file's review threads", '%'],
   ['commitChecks', words("The checks of the commit on show (from all changes: the last commit's), in the commit list"), '*'],
   ['checkReport', words("The report a check wrote (Jenkins, a scanner…), as GitHub's Checks tab shows it: the first failing one's"), '&'],
