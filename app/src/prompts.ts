@@ -45,7 +45,7 @@ export const PROMPTS: Record<PromptKind, { label: string; initial: string; field
   },
   guide: {
     label: 'Learn your review guide',
-    initial: "You keep a code reviewer's personal review guide, which an AI reviewer follows to review the way they do. Below are the guide so far and a review they just finished: their comments, each with the code it's on. Update the guide from it: what they look for, what they let pass, how they write comments (tone, length, whether they ask or tell, suggest code, say why). Add what's new, sharpen what this confirms, change what it contradicts. Keep it general, with no detail that only fits this {kind}, and no names, links or secrets. Keep it short (under 600 words), as a few headed lists, the most telling points first.",
+    initial: "You keep a code reviewer's personal review guide, which an AI reviewer follows to review the way they do. Below are the guide so far and reviews they wrote (the one they just finished, or their past ones): their comments, each with the code it's on. Update the guide from them: what they look for, what they let pass, how they write comments (tone, length, whether they ask or tell, suggest code, say why). Add what's new, sharpen what this confirms, change what it contradicts. Keep it general, with no detail that only fits one {kind}, and no names, links or secrets. Keep it short (under 600 words), as a few headed lists, the most telling points first.",
     fields: COMMON,
     after: 'the answer format (the whole guide, in Markdown), the guide so far, and your comments in the review with the code they\'re on',
   },

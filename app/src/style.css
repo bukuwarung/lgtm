@@ -2297,3 +2297,4 @@ html.strike-removed .removed-rich :is(td, pre) { text-decoration: line-through; 
 /* Settings → Coding agents: the review guide your agent keeps (reviewguide.ts). */
 .set-guide { display: grid; gap: 4px; margin: 6px 0 0 24px; }
 .set-guide textarea { width: 100%; font: calc(12px * var(--ts))/1.5 var(--mono); resize: vertical; }
+.set-guide .set-acts { display: flex; align-items: center; gap: 8px; margin-top: 4px; }

@@ -1,3 +1,4 @@
+import { learnFromHistory } from './reviewguide.ts';
 import { PROMPTS, fillPrompt, type PromptKind } from './prompts.ts';
 import { Select } from './select.tsx';
 import { labMe, syncSavedReplies } from './gitlab.ts';
@@ -198,6 +199,8 @@ function AutoAgent() {
 // The guide the agent keeps from your reviews (reviewguide.ts): yours to read and edit.
 function ReviewGuide() {
   const [text, setText] = useStoredValue('reviewGuide', '');
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState('');
   const from = ((v) => {
     try {
       return JSON.parse(v) as { at: number; pr: string; by: string };
@@ -209,6 +212,12 @@ function ReviewGuide() {
     <div class="set-guide">
       <textarea rows={10} value={text} placeholder="Empty until your first review with comments in it." onChange={(e) => setText(e.currentTarget.value)} aria-label="Your review guide" />
       <small>{from ? `Last learnt from ${from.pr}, ${ago(from.at)}, by ${from.by}. ` : ''}Yours to edit: the agent starts from what's here. The prompt it learns with: Prompts, above.</small>
+      <span class="set-acts">
+        <button disabled={busy} onClick={() => (setBusy(true), setSaid(''), learnFromHistory().then(setSaid, (e: Error) => setSaid(`Couldn't: ${e.message}`)).finally(() => setBusy(false)))}>
+          {busy ? 'Learning from your past reviews…' : 'Learn from your past reviews'}
+        </button>
+        <small>{said || 'Your GitHub reviews of the last year (up to 200): only what you wrote, not bots or 🤖 findings. Also in ⌘K.'}</small>
+      </span>
     </div>
   );
 }

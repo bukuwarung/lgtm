@@ -1882,3 +1882,17 @@ test('footnotes, colour swatches (not in files) and custom anchors render as Git
   assert.doesNotMatch(file.map((c) => c.html).join(''), /color-swatch/);
   assert.deepEqual(file.map((c) => [c.start, c.end, !!c.keep]), [[1, 1, false], [4, 4, true]]); // the footnotes: one block, always shown
 });
+
+test("review guide: only what you wrote, not an agent's 🤖 findings or lgtm's Fixed-in replies", async () => {
+  const { asText } = await import('../src/reviewguide.ts');
+  const pr = { number: 7, title: 'Retry payouts', html_url: 'https://github.com/acme/pay/pull/7' };
+  const text = asText({ repo: 'acme/pay', pr, event: 'COMMENT', body: '🤖 Adversarial review by Claude Code', notes: [
+    { path: 'a.kt', line: 3, code: 'while (true) {', body: 'Could this loop forever?' },
+    { path: 'a.kt', line: 9, body: '🤖 **High: no limit**' },
+    { path: 'b.kt', line: 1, body: 'Fixed in 1a2b3c4' },
+  ] });
+  assert.match(text, /Could this loop forever\?/);
+  assert.match(text, /The code it's on:\nwhile \(true\) \{/);
+  assert.doesNotMatch(text, /🤖|Fixed in|Their summary/);
+  assert.equal(asText({ repo: 'acme/pay', pr, event: 'APPROVE', body: '', notes: [{ body: '🤖 x' }] }), '');
+});

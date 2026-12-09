@@ -1,3 +1,4 @@
+import { guideOn, learnFromHistory } from './reviewguide.ts';
 import type { ComponentChildren } from 'preact';
 import { browseOrgs, getMyTeams, gistId, numRef, prWebUrl, pushedNow, searchPRs } from './github.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -72,7 +73,9 @@ function entries(queue: QueueItem[]): Entry[] {
     run: () => dispatchEvent(onPR ? new CustomEvent('lgtm:act', { detail: a }) : new Event('lgtm:browse')),
   }));
   const home = { kind: 'Action', label: 'Home', sub: '⇧⌘H', run: () => dispatchEvent(new CustomEvent('lgtm:menu', { detail: 'home' })) }; // the start page
-  return [...pushed, ...recent.slice(0, 8), home, ...files, ...index, ...recent.slice(8), ...prs, ...people.values(), ...teams, ...repos, ...actions]; // the latest few first, as a browser's box has them
+  // Settings → Coding agents → Learn your review guide: from your past reviews, at once (it says when it's done).
+  const guide = guideOn() ? [{ kind: 'Action', label: 'Learn your review guide from your past reviews', sub: '', run: () => void learnFromHistory().catch((e: Error) => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Couldn't update your review guide: ${e.message}` } }))) }] : [];
+  return [...pushed, ...recent.slice(0, 8), home, ...files, ...index, ...recent.slice(8), ...prs, ...people.values(), ...teams, ...repos, ...actions, ...guide]; // the latest few first, as a browser's box has them
 }
 
 // A row's kind as an icon (its name on hover): a file, a PR, an action, a section of the index…

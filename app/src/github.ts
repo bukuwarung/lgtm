@@ -2070,6 +2070,31 @@ export async function getReviewNotes(reviewId: string) {
   return ((d.node?.comments?.nodes ?? []) as any[]).map((c) => ({ path: c.path as string, line: (c.line ?? c.originalLine ?? undefined) as number | undefined, code: (c.diffHunk ?? '').split('\n').slice(-12).join('\n'), body: c.body as string, replyTo: c.replyTo?.body as string | undefined }));
 }
 
+// Your past reviews on GitHub, newest first (its contributions record: the last year's), each with what you wrote in it
+// and every comment's code: for your review guide (reviewguide.ts). Your reviews only, and in them only comments you
+// wrote (a reply in someone's thread is yours; theirs above it is context).
+export async function getPastReviews(max = 200) {
+  let me = '', after: string | null = null;
+  const nodes: any[] = [];
+  do {
+    const d: any = await graphql(
+      `query($c:String){viewer{login contributionsCollection{pullRequestReviewContributions(first:100,after:$c,orderBy:{direction:DESC}){pageInfo{hasNextPage endCursor} nodes{pullRequestReview{body state pullRequest{number title url repository{nameWithOwner}} comments(first:40){nodes{author{login} path line originalLine diffHunk body replyTo{body}}}}}}}}}`,
+      { c: after },
+    );
+    const page = d.viewer.contributionsCollection.pullRequestReviewContributions;
+    me = d.viewer.login;
+    nodes.push(...(page.nodes ?? []));
+    after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+  } while (after && nodes.length < max);
+  const EVENT: Record<string, string> = { APPROVED: 'APPROVE', CHANGES_REQUESTED: 'REQUEST_CHANGES' };
+  return nodes.slice(0, max).flatMap(({ pullRequestReview: r }) => {
+    if (!r?.pullRequest) return [];
+    const p = r.pullRequest;
+    const notes = ((r.comments?.nodes ?? []) as any[]).filter((c) => c.author?.login === me).map((c) => ({ path: c.path as string, line: (c.line ?? c.originalLine ?? undefined) as number | undefined, code: (c.diffHunk ?? '').split('\n').slice(-12).join('\n'), body: c.body as string, replyTo: c.replyTo?.body as string | undefined }));
+    return [{ repo: p.repository.nameWithOwner as string, pr: { number: p.number as number, title: p.title as string, html_url: p.url as string }, event: EVENT[r.state] ?? 'COMMENT', body: (r.body ?? '') as string, notes }];
+  });
+}
+
 // --- merging (my own PRs) ---
 
 export type MergeMethod = 'MERGE' | 'SQUASH' | 'REBASE';
