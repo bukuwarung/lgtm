@@ -1896,3 +1896,21 @@ test("review guide: only what you wrote, not an agent's 🤖 findings or lgtm's 
   assert.doesNotMatch(text, /🤖|Fixed in|Their summary/);
   assert.equal(asText({ repo: 'acme/pay', pr, event: 'APPROVE', body: '', notes: [{ body: '🤖 x' }] }), '');
 });
+
+test('review guide is kept per account, and a guide kept before moves to the account', async () => {
+  const { own, setAccount } = await import('../src/platform.ts');
+  // localStorage as a page has it: its keys enumerable, its methods not.
+  const ls: Record<string, string> = {};
+  for (const [k, f] of Object.entries({ getItem: (x: string) => ls[x] ?? null, setItem: (x: string, v: string) => void (ls[x] = String(v)), removeItem: (x: string) => void delete ls[x] }))
+    Object.defineProperty(ls, k, { value: f, enumerable: false });
+  const was = (globalThis as any).localStorage;
+  (globalThis as any).localStorage = ls;
+  localStorage.setItem('reviewGuide', '# Review guide');
+  setAccount('octo');
+  assert.equal(own('reviewGuide'), '@octo/reviewGuide');
+  assert.equal(localStorage.getItem('@octo/reviewGuide'), '# Review guide');
+  assert.equal(localStorage.getItem('reviewGuide'), null);
+  assert.equal(own('learnReviewGuide'), 'learnReviewGuide'); // the switch stays one for the Mac
+  setAccount('');
+  (globalThis as any).localStorage = was;
+});
