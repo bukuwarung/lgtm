@@ -1449,6 +1449,11 @@ Object.assign(DEMOS, {
       </div>
     ),
   },
+  agentReviewOwn: {
+    title: `An agent reviews your own ${T.PRs}`,
+    off: <div class="demo-list">{agentGroup('m', `Your ${T.PRs}`, [listItem('Payouts: idempotency keys', 'you', 'acme/shop#418', [])])}</div>,
+    on: <div class="demo-list">{agentGroup('m', `Your ${T.PRs}`, [listItem('Payouts: idempotency keys', 'you', 'acme/shop#418', [['p-agent', <Tg i="claude" n={2} t="findings" />]])])}</div>,
+  },
   showDrafts: {
     title: `Other people's draft ${T.PRs}`,
     off: <div class="demo-list">{LIST_ONE}</div>,

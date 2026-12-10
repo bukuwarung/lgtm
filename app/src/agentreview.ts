@@ -55,6 +55,8 @@ const save = () => {
 };
 const set = (id: string, r: AgentRun) => ((runs = { ...all(), [id]: r }), save());
 
+// Your own PRs too, once each when it's ready for review (not a draft): Settings → Coding agents.
+export const agentReviewOwnOn = () => localStorage.getItem(own('agentReviewOwn')) === '1';
 export const agentReviewOn = () => {
   try {
     return localStorage.getItem(own('agentReview')) === '1';

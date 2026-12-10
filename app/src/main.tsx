@@ -8,7 +8,7 @@ import { Setup } from './signin.tsx';
 import '@fontsource-variable/jetbrains-mono';
 import { render } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { type AgentRun, agentBusy, agentLimit, agentReviewOn, agentRunOf, offerConflictFix, retryAgent, reviewWithAgents } from './agentreview.ts';
+import { type AgentRun, agentBusy, agentLimit, agentReviewOn, agentReviewOwnOn, agentRunOf, offerConflictFix, retryAgent, reviewWithAgents } from './agentreview.ts';
 import { labMe, labStuckTimes, syncSavedReplies } from './gitlab.ts';
 import { labelRank, priorityRank, freshMedia, isOffline, offlineWhere, pingGitHub, closedPRs, forgetAllThreadStatus, getMentionStatus, getStaleBranches, deleteBranch, type StaleBranch, readyToMerge, stuck, neverRan, requiredChecks, getNeverRan, getOptionalFailing, failsOptional, getThreads, getConversation, jobLog, setPractice, disableAutoMerge, getChecks, slackRecipients, getMergeState, markReady, mergePR, requestReview, getEstimates, rerunFailedJobs, runOf, updateBranch, renderGfm, getReviewQueue, getOwnedDrafts, getTeamPRs, getAskedPRs, getTeams, getThreadStatus, getViewer, getGitHubViewer, site, isLab, loadPR, queueNews, withAnswered, type Answered, type ReviewEvent, loadToken, type LoadedPR, type QueueItem, prWebUrl, parsePrUrl, gistId, numRef, revertsOfMine, slackAskedPRs, searchRepos, getMyTeams, myActiveRepos, browseOrgs, orgMembers, takeReview, getPushedBranches, pushedNow, prTemplate, createPR, cardFor, type Pushed } from './github.ts';
 import { Editor } from './editor.tsx';
@@ -1076,7 +1076,7 @@ function App() {
       )}
       <div class={showPRs && !rm && !narrowPRs ? 'shell' : 'shell no-prs'} key={accountKey}>{/* another account: everything again, as it */}
         {/* Hidden, not unmounted: reopening shows the list as it was, without loading it again. */}
-        <PRList hidden={(narrowPRs ? !prsOver : !showPRs) || !!rm} over={narrowPRs && prsOver} onReview={startReview} current={r} version={queueVersion} answeredTick={answeredTick} onItems={(items) => (void loadAhead(items), reviewWithAgents(items.filter((i) => i.reviewing && (i.requested || backToMe(i)) && !i.isDraft && !i.authored)), (queue.current = items), setQueueItems(items), setRefreshing(false), void moveMerged(items))} />
+        <PRList hidden={(narrowPRs ? !prsOver : !showPRs) || !!rm} over={narrowPRs && prsOver} onReview={startReview} current={r} version={queueVersion} answeredTick={answeredTick} onItems={(items) => (void loadAhead(items), reviewWithAgents(items.filter((i) => !i.isDraft && (i.authored ? agentReviewOwnOn() : i.reviewing && (i.requested || backToMe(i))))), (queue.current = items), setQueueItems(items), setRefreshing(false), void moveMerged(items))} />
         {r ? (
           <Review
             key={route}
@@ -2428,7 +2428,7 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
             <span class="pill p-ok" title="It merges by itself once its checks and reviews pass"><Tg i="auto" t="auto-merge on" /></span>
           ))
         )}
-        {kind === REVIEWING && <AgentPill i={i} />}
+        {(kind === REVIEWING || kind === MINE) && <AgentPill i={i} />}
         {kind === MINE && toFix(i).length > 0 && ((l, a) => (l || a) && (
           <QuickPill
             icon={(l?.agent ?? a) === 'codex' ? 'codex' : '✳'}

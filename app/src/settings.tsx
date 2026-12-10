@@ -692,6 +692,7 @@ export function Settings() {
           hint={`Each ${T.PR} new to Needs your review, and what changed on a re-review. Findings go on it under your name, starting with 🤖.`}
           demo
         >
+          <Flag k="agentReviewOwn" initial={false} label={`Your own ${T.PRs} too`} hint={`Once each, when it's ready for review (not a draft). Again from its Agents menu.`} demo />
           <AutoAgent />
           <AgentPost />
           <AgentLimit />
