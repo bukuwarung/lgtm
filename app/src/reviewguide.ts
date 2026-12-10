@@ -3,10 +3,10 @@
 // the code each is on) and rewrites the guide; it can also learn from your past reviews at once (learnFromHistory). The
 // agent reviews (agentreview.ts) follow it, so they flag what you would. Kept on this Mac, per account
 // (platform.ts own), and yours to edit.
-import { AGENTS, autoAgent, runAgent } from './agents.ts';
+import { AGENTS, autoAgent, detectAgents, runAgent } from './agents.ts';
 import { getPastReviews } from './github.ts';
 import { getLabPastReviews } from './gitlab.ts';
-import { glabAccounts, own } from './platform.ts';
+import { glabAccounts, own, recordError, saveGuideFile } from './platform.ts';
 import { fillPrompt, prFields, promptTemplate } from './prompts.ts';
 
 export type GuideNote = { path?: string; line?: number; code?: string; body: string; replyTo?: string };
@@ -20,6 +20,9 @@ const get = (k: string) => {
 };
 export const guideOn = () => get('learnReviewGuide') === '1';
 export const reviewGuide = () => (guideOn() ? get('reviewGuide').trim() : '');
+// The guide as a file too (~/.config/lgtm/review-guide.md), so Claude Code and Codex follow it in any review: their
+// lgtm-review skill says so. Written when the guide, its switch or the account changes (main.tsx); gone while it's off.
+export const syncGuideFile = () => void saveGuideFile(reviewGuide()).catch((e: Error) => recordError(`Review guide file: ${e.message}`));
 
 // What's yours to learn from: not an agent's findings you sent on (🤖), nor lgtm's own words under your name ("Fixed in
 // abc1234" replies). Each review as the agent reads it; empty when nothing of yours is left in it.
@@ -82,6 +85,28 @@ export function learnFromReview(pr: GuideReview['pr'], repo: string, event: stri
   );
 }
 
+const HISTORY = { kind: 'pull request', site: 'GitHub', ref: '', url: '', title: '', repo: '' };
+
+// Reviews you sent on github.com since the guide last learnt (those sent here it learnt from as they went): on launch,
+// a message offers to learn from them; nothing is learnt unless you say. Offered once for the same reviews.
+export async function offerCatchUp() {
+  if (!guideOn()) return;
+  const from = ((v) => { try { return JSON.parse(v) as { at: number } | null; } catch { return null; } })(get('reviewGuideFrom'));
+  if (!from?.at) return; // nothing learnt yet: Settings' Learn from your past reviews
+  await detectAgents();
+  if (!autoAgent()) return;
+  const since = new Date(from.at).toISOString();
+  const fresh = (await getPastReviews(30)).filter((r) => (r.at ?? '') > since && asText(r));
+  if (!fresh.length || get('reviewGuideOffered') === fresh[0].at) return;
+  localStorage.setItem(own('reviewGuideOffered'), fresh[0].at!);
+  const n = fresh.length;
+  const run = () => learn(fresh, HISTORY).then(
+    (r) => say(r.changed ? `Your review guide learnt from ${r.reviews} review${r.reviews > 1 ? 's' : ''} you sent on GitHub` : 'Your review guide had nothing to add from them', r.changed),
+    (e: Error) => say(`Couldn't update your review guide: ${e.message}`),
+  );
+  dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `${n} review${n > 1 ? 's' : ''} you sent on GitHub since your guide last learnt`, action: ['Learn from them', run], ms: 30000 } }));
+}
+
 // Your past reviews, at once (Settings' button, or ⌘K), newest first: on GitHub the last year's, up to 200; on each
 // GitLab you're signed in to, your comments on others' MRs of the last year (up to 300). What one of them couldn't read
 // is said, the rest learnt from.
@@ -92,7 +117,7 @@ export async function learnFromHistory(): Promise<string> {
   const all = (await Promise.all([read('GitHub', getPastReviews()), ...hosts.map((h) => read(h, getLabPastReviews(h)))])).flat();
   if (!all.length && failed.length) throw new Error(failed.join('; '));
   const past = all.sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''));
-  const r = await learn(past, { kind: hosts.length ? 'pull or merge request' : 'pull request', site: hosts.length ? 'GitHub or GitLab' : 'GitHub', ref: '', url: '', title: '', repo: '' });
+  const r = await learn(past, { ...HISTORY, kind: hosts.length ? 'pull or merge request' : 'pull request', site: hosts.length ? 'GitHub or GitLab' : 'GitHub' });
   const text = (!r.reviews ? 'No past reviews with comments of yours to learn from' : `Your review guide learnt from ${r.reviews} past review${r.reviews > 1 ? 's' : ''}${r.changed ? '' : ' (nothing new)'}`) + (failed.length ? `. Couldn't read ${failed.join('; ')}` : '');
   say(text, r.changed);
   return text;

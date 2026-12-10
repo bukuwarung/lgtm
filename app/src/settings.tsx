@@ -700,7 +700,7 @@ export function Settings() {
           k="learnReviewGuide"
           initial={false}
           label="Learn your review guide from your reviews"
-          hint="After each review you send, your coding agent (the one that reviews first) reads your comments in it, with the code they're on, and updates a guide to what you look for and what you let pass. Agent reviews follow it. Kept on this Mac, for this account."
+          hint="After each review you send, your coding agent (the one that reviews first) reads your comments in it, with the code they're on, and updates a guide to what you look for and what you let pass. Agent reviews follow it, and so do Claude Code and Codex whenever they review for you: their lgtm-review skill reads it from ~/.config/lgtm/review-guide.md. Kept on this Mac, for this account."
           demo
         >
           <ReviewGuide />

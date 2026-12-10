@@ -493,6 +493,27 @@ fn mentions(text: &str, r: &Recipient, users: &Value) -> String {
         .into_owned()
 }
 
+/// Your review guide (Settings → Coding agents) as review-guide.md in lgtm's config folder, which the lgtm-review skills
+/// tell Claude Code and Codex to follow when they review; empty text (the guide off or empty) removes it.
+#[tauri::command]
+pub async fn review_guide_file(text: String) -> Result<(), String> {
+    if text.len() > 200_000 {
+        return Err("Too long".into());
+    }
+    let d = config::dir();
+    let path = d.join("review-guide.md");
+    if text.trim().is_empty() {
+        return match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        };
+    }
+    std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    let tmp = d.join("review-guide.md.tmp");
+    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+}
+
 /// The PRs' Slack threads (slack-threads.json), for Settings → Backup: all of them, or a backup's merged in (its
 /// entries replace ones with the same key).
 #[tauri::command]

@@ -1,3 +1,4 @@
+import { offerCatchUp, syncGuideFile } from './reviewguide.ts';
 import { AwayMark } from './emojibox.tsx';
 import type { ComponentChildren } from 'preact';
 import { Select } from './select.tsx';
@@ -800,6 +801,15 @@ function App() {
     void signIn();
     return () => removeEventListener('hashchange', onHash);
   }, []);
+  // Your review guide as a file for the agents' skills (reviewguide.ts): the signed-in account's, kept up as it changes.
+  useEffect(() => {
+    if (state !== 'in') return;
+    syncGuideFile();
+    void offerCatchUp().catch(() => {}); // reviews sent on github.com since it last learnt: a message offers them
+    const changed = (e: Event) => ['reviewGuide', 'learnReviewGuide'].includes((e as CustomEvent).detail) && syncGuideFile();
+    addEventListener('lgtm:pref', changed);
+    return () => removeEventListener('lgtm:pref', changed);
+  }, [state, accountKey]);
 
   // Back and forward (the title bar, ⌘[ ⌘]) go through PRs and the jumps within one (shortcuts.tsx noteJump): a step
   // within the same page scrolls back to where it was. After a jump, Back says for a moment where it goes.

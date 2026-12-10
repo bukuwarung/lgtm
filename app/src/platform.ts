@@ -5,7 +5,7 @@ import { useEffect, useState } from 'preact/hooks';
 // its cached copy, the bell, PRs opened lately, files marked viewed on GitLab, and the saved PR copies. Settings are
 // shared. Set once signed in (main.tsx); anything stored without an account moves to it: data from before this
 // existed, and a Claude link taken from the address before sign-in (so it's the newer one).
-const OWN = /^(dismissedPRs$|closeTold:|drafts:|visit:|claudeFrom:|team$|repliesDone$|notices$|qaSeen:|recent$|queueCache$|glViewed:|agentRuns$|agentLooked$|threadCheck:|kept:|readSaved$|reviewGuide$|reviewGuideFrom$|reviewGuidePrev$)/;
+const OWN = /^(dismissedPRs$|closeTold:|drafts:|visit:|claudeFrom:|team$|repliesDone$|notices$|qaSeen:|recent$|queueCache$|glViewed:|agentRuns$|agentLooked$|threadCheck:|kept:|readSaved$|reviewGuide$|reviewGuideFrom$|reviewGuidePrev$|reviewGuideOffered$)/;
 let account = '';
 // The account of last time, per site (GitHub's, or a GitLab host's): the next launch starts as it.
 const lastKey = () => (viewAs() ? `lastLogin:${viewAs()}` : 'lastLogin');
@@ -1622,6 +1622,11 @@ type Threads = Record<string, unknown>;
 const slackThreadsFile = (merge?: Threads): Promise<Threads> =>
   isDesktop ? command<Threads>('slack_threads', { merge: merge ?? null })
   : fetch('/slack-threads', merge ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ threads: merge }) } : {}).then(async (r) => (r.ok ? r.json() : Promise.reject(new Error((await r.json().catch(() => null))?.error ?? 'Slack threads failed'))));
+
+// Your review guide as review-guide.md in ~/.config/lgtm, for the lgtm-review skills; '' removes it (reviewguide.ts).
+export const saveGuideFile = (text: string): Promise<unknown> =>
+  isDesktop ? command('review_guide_file', { text })
+  : fetch('/review-guide', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) }).then(async (r) => (r.ok ? null : Promise.reject(new Error((await r.json().catch(() => null))?.error ?? 'Saving the review guide failed'))));
 
 export async function makeBackup(): Promise<Backup> {
   const storage: Record<string, string> = {};

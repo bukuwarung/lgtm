@@ -2074,12 +2074,13 @@ export async function getReviewNotes(reviewId: string) {
 // and every comment's code: for your review guide (reviewguide.ts). Your reviews only, and in them only comments you
 // wrote (a reply in someone's thread is yours; theirs above it is context).
 export async function getPastReviews(max = 200) {
+  const n = Math.min(100, max);
   let me = '', after: string | null = null;
   const nodes: any[] = [];
   do {
     const d: any = await graphql(
-      `query($c:String){viewer{login contributionsCollection{pullRequestReviewContributions(first:100,after:$c,orderBy:{direction:DESC}){pageInfo{hasNextPage endCursor} nodes{occurredAt pullRequestReview{body state pullRequest{number title url repository{nameWithOwner}} comments(first:40){nodes{author{login} path line originalLine diffHunk body replyTo{body}}}}}}}}}`,
-      { c: after },
+      `query($c:String,$n:Int!){viewer{login contributionsCollection{pullRequestReviewContributions(first:$n,after:$c,orderBy:{direction:DESC}){pageInfo{hasNextPage endCursor} nodes{occurredAt pullRequestReview{body state pullRequest{number title url repository{nameWithOwner}} comments(first:40){nodes{author{login} path line originalLine diffHunk body replyTo{body}}}}}}}}}`,
+      { c: after, n },
     );
     const page = d.viewer.contributionsCollection.pullRequestReviewContributions;
     me = d.viewer.login;

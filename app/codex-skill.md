@@ -1,6 +1,6 @@
 ---
 name: lgtm-review
-description: Open a GitHub pull request (or GitLab merge request) for review in lgtm, the user's local PR review app, with a link back to this conversation. Use when a pull request is ready for the user to review (one you opened or updated, or one they ask to review or look at) and they prefer lgtm or agree to it. Also use when the user says "check lgtm": read the messages lgtm left for this conversation (a comment to address, their review).
+description: Open a GitHub pull request (or GitLab merge request) for review in lgtm, the user's local PR review app, with a link back to this conversation. Use when a pull request is ready for the user to review (one you opened or updated, or one they ask to review or look at) and they prefer lgtm or agree to it. Also use when you review a pull request, merge request or other changes for the user: follow their review guide. And when the user says "check lgtm": read the messages lgtm left for this conversation (a comment to address, their review).
 ---
 
 # Reviewing pull requests in lgtm
@@ -43,6 +43,20 @@ When a pull request is ready for the user to review:
 
    Don't link the `lgtm://` address: a link in the chat won't open it. If the user wants it open again later, run step 2
    again.
+
+## Reviewing for the user (their review guide)
+
+When you review a pull request, a merge request or other changes for the user, read their review guide first, if
+there is one:
+
+```bash
+cat "${XDG_CONFIG_HOME:-$HOME/.config}/lgtm/review-guide.md"
+```
+
+lgtm keeps it from the user's own reviews: what they look for, what they let pass, and when they block. Look for what
+it says they look for, let pass what it says they let pass, and weigh your findings the way it says they would. It
+doesn't say how to word things, so write your findings in your own clear words. If the file isn't there, review as
+you would anyway.
 
 ## Messages from lgtm ("check lgtm")
 

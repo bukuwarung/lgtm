@@ -93,11 +93,8 @@ export const autoAgent = (): AgentId | null => {
   const pick = read('agentReviewAgent') as AgentId | null;
   return pick && agentOn(pick) ? pick : enabledAgents()[0] ?? null;
 };
-// The agent last asked a question, for the Ask panel to start with.
-export const askAgent = (): AgentId | null => {
-  const last = read('agentAsk') as AgentId | null;
-  return last && agentOn(last) ? last : enabledAgents()[0] ?? null;
-};
+// The agent a PR's fix is asked of when no session is linked (the list's pill): the first one on.
+export const askAgent = (): AgentId | null => enabledAgents()[0] ?? null;
 
 // The agents on, kept current as Settings changes them and once detection is in.
 export function useAgents() {

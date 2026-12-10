@@ -1090,6 +1090,16 @@ const SKILLS = {
 // the user says "check lgtm" there: ~/.config/lgtm/outbox/<session>.md, appended to, deleted by the skill once read.
 const SESSION_ID = /^(local_[A-Za-z0-9-]{1,64}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 const OUTBOX = join(dirname(CONFIG), 'outbox');
+// Your review guide (Settings → Coding agents) as review-guide.md, which the lgtm-review skills tell the agent to
+// follow when it reviews; empty text (the guide off or empty) removes it. As the app's review_guide_file.
+const GUIDE = join(dirname(CONFIG), 'review-guide.md');
+async function reviewGuideFile(text) {
+  if (text.length > 200_000) throw new Error('Too long');
+  if (!text.trim()) return rm(GUIDE, { force: true });
+  await mkdir(dirname(GUIDE), { recursive: true });
+  await writeFile(GUIDE + '.tmp', text);
+  await rename(GUIDE + '.tmp', GUIDE);
+}
 async function leaveForSession({ id, text }) {
   if (!SESSION_ID.test(id ?? '') || typeof text !== 'string' || !text.trim() || text.length > 50_000) throw new Error('Bad message for Claude');
   await mkdir(OUTBOX, { recursive: true });
@@ -1272,6 +1282,7 @@ const server = createServer(async (req, res) => {
       (e) => json(res, 500, { error: e.message }),
     );
   }
+  if (path === '/review-guide' && req.method === 'POST') return readJson(req).then((b) => reviewGuideFile(String(b?.text ?? ''))).then(() => json(res, 200, {}), (e) => json(res, 500, { error: e.message }));
   if (path === '/slack-threads') return (req.method === 'POST' ? readJson(req).then((b) => backupThreads(b?.threads)) : backupThreads()).then((r) => json(res, 200, r), (e) => json(res, 500, { error: e.message }));
   if (path === '/slack-qa') return qaThreads((new URL(req.url ?? '/', ORIGIN).searchParams.get('prs') ?? '').split(',').filter(Boolean).slice(0, 100)).then((r) => json(res, 200, r), (e) => json(res, 500, { error: e.message }));
   if (path === '/slack-channel') return checkChannel(new URL(req.url ?? '/', ORIGIN).searchParams.get('c') ?? '').then((r) => json(res, 200, r), (e) => json(res, 500, { error: e.message }));

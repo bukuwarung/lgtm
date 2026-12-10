@@ -1,6 +1,6 @@
 // Only lgtm's own commands are callable from the page, each granted by name in capabilities/default.json.
 const COMMANDS: &[&str] = &[
-    "gh_token", "integrations", "jira_issue", "job_log", "slack_status", "slack_notify", "slack_post", "slack_done", "slack_seen", "slack_mark_read", "slack_delete", "agent_session", "slack_request", "slack_asked", "slack_reply", "slack_sent", "save_media", "download_media", "open_media", "copy_media", "slack_channel", "slack_qa", "slack_threads",
+    "gh_token", "integrations", "jira_issue", "job_log", "slack_status", "slack_notify", "slack_post", "slack_done", "slack_seen", "slack_mark_read", "slack_delete", "agent_session", "slack_request", "slack_asked", "slack_reply", "slack_sent", "save_media", "download_media", "open_media", "copy_media", "slack_channel", "slack_qa", "slack_threads", "review_guide_file",
     "slack_people_get", "slack_people_find", "slack_people_save", "export_settings", "claude_sessions", "clipboard_pr", "copy_text", "set_tray", "self_update", "agent_text", "agent_skill", "agent_mod", "agent_outbox", "archive_session", "claude_session", "gh_accounts", "glab_accounts", "glab_token", "agents", "slack_emoji", "jira_move", "jira_statuses", "jira_priorities", "jira_create", "slack_presence", "notify", "menu_keys", "display_prefs",
 ];
 

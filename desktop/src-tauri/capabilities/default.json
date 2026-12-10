@@ -43,6 +43,7 @@
     "allow-slack-channel",
     "allow-slack-qa",
     "allow-slack-threads",
+    "allow-review-guide-file",
     "allow-slack-people-get",
     "allow-slack-people-find",
     "allow-slack-people-save",

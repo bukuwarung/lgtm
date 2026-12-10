@@ -300,6 +300,7 @@ pub fn run() {
             commands::slack_channel,
             commands::slack_qa,
             commands::slack_threads,
+            commands::review_guide_file,
             commands::slack_people_get,
             commands::slack_people_find,
             commands::slack_people_save,
