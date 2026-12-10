@@ -168,15 +168,20 @@ function ReadingSteps() {
 
 // How many tokens automatic reviews take a day, at most (agentreview.ts); ones you ask for don't count.
 function AgentLimit() {
-  const [limit, setLimit] = useStoredValue('agentReviewTokens', '2000');
-  const used = Math.round(tokensToday() / 1000);
+  const [limit, setLimit] = useStoredValue('agentReviewTokens', '2000'); // thousands; 0, no limit
+  const k = (n: number) => (n >= 1000 ? `${+(n / 1000).toFixed(1)}M` : `${n}k`);
+  const choices = [...new Set([500, 1000, 2000, 5000, 10000, 0, Number(limit) || 0])];
   return (
-    <div class="set-row">
+    <label class="set-row">
       <span>
-        At most <NumberField min={0} max={100000} step={250} value={Number(limit) || 0} onChange={(n) => setLimit(String(n))} label="Thousand tokens a day at most" />k tokens a day
-        <small>{used.toLocaleString()}k used today. Counted as Claude Code and Codex report them: input and output, not cache reads (the same context read again, at a tenth of the price). A review takes about 20k–300k, a re-review of a few lines far less. 0: no limit. Reviews you ask for don't count.</small>
+        Up to{' '}
+        <Select value={String(Number(limit) || 0)} onChange={(e) => setLimit(e.currentTarget.value)} aria-label="Tokens a day for automatic reviews">
+          {choices.map((n) => <option value={String(n)}>{n ? `${k(n)} tokens` : 'any number of tokens'}</option>)}
+        </Select>{' '}
+        a day
+        <small>{tokensToday() >= 500 ? k(Math.round(tokensToday() / 1000)) : 'None'} used today, as Claude Code and Codex count them (cache reads left out). A review takes about 20k–300k. Reviews you ask for don't count.</small>
       </span>
-    </div>
+    </label>
   );
 }
 
@@ -359,18 +364,6 @@ const SECTION_ICON: Record<string, string> = {
   'Markdown files': 'markdown',
   Backup: 'archive',
 };
-
-// A number with − and + beside it (in LGTM's look: a number box's own spin arrows are macOS's, and tiny); typed in too.
-function NumberField({ value, onChange, min, max, step = 1, label }: { value: number; onChange: (n: number) => void; min: number; max: number; step?: number; label: string }) {
-  const set = (n: number) => onChange(Math.min(max, Math.max(min, Math.round(n))));
-  return (
-    <span class="num-field">
-      <button type="button" class="icon-btn" aria-label={`Fewer (${label})`} disabled={value <= min} onClick={() => set(value - step)}><Octicon name="dash" /></button>
-      <input type="number" class="num-input" min={min} max={max} value={value} aria-label={label} onChange={(e) => set(Number(e.currentTarget.value) || 0)} />
-      <button type="button" class="icon-btn" aria-label={`More (${label})`} disabled={value >= max} onClick={() => set(value + step)}><Octicon name="plus" /></button>
-    </span>
-  );
-}
 
 export function Settings() {
   const [theme, setTheme] = useTheme();

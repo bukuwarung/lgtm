@@ -774,7 +774,7 @@ try {
     if (found.length) throw new Error(found.join('; '));
   });
   // LGTM's own controls, where macOS's were (select.tsx, tooltip.ts, settings.tsx NumberField): nothing else checks them.
-  await step("LGTM's own controls: a dropdown opens, moves with the keys, picks and gives focus back, Esc closes only its list; a tooltip shows its key and gives its title back; − and + stop at their ends", async () => {
+  await step("LGTM's own controls: a dropdown opens, moves with the keys, picks and gives focus back, Esc closes only its list; a tooltip shows its key and gives its title back", async () => {
     await evaluate(`location.hash = '/settings'`);
     await until('Settings', `document.querySelectorAll('button.select').length > 3`);
     const was = await evaluate(`(() => { const b = [...document.querySelectorAll('button.select')].find((x) => /^(Shown|Hidden)/.test(x.textContent.trim())); b.scrollIntoView({ block: 'center' }); b.focus(); window.__sel = b; return b.textContent.trim(); })()`);
@@ -807,25 +807,6 @@ try {
     await sleep(200);
     const gone = await evaluate(`({ open: !!document.querySelector('.lgtm-tip')?.matches(':popover-open'), title: document.querySelector('a[href="#/settings"]').getAttribute('title') })`);
     if (gone.open || gone.title !== 'Settings (⌘,)') throw new Error(`after the tooltip: ${JSON.stringify(gone)}`);
-    // − and + (agent reviews switched on for it, then off again).
-    const box = `[...document.querySelectorAll('.set-row')].find((r) => /An agent reviews/.test(r.textContent))?.querySelector('input[type=checkbox]')`;
-    const wasOn = await evaluate(`${box}.checked`);
-    if (!wasOn) await evaluate(`${box}.click()`);
-    await sleep(200);
-    const nums = await evaluate(`(async () => {
-      const f = document.querySelector('.num-field'), [less, more] = f.querySelectorAll('button'), n = f.querySelector('input');
-      const set = (v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(n, v); n.dispatchEvent(new Event('input', { bubbles: true })); n.dispatchEvent(new Event('change', { bubbles: true })); };
-      const wait = () => new Promise((r) => setTimeout(r, 60));
-      const start = n.value;
-      set('5'); await wait(); less.click(); await wait(); less.click(); await wait();
-      const low = [f.querySelector('input').value, f.querySelectorAll('button')[0].disabled];
-      set('99998'); await wait(); more.click(); await wait();
-      const high = [f.querySelector('input').value, f.querySelectorAll('button')[1].disabled];
-      set(start); await wait();
-      return { low, high };
-    })()`);
-    if (!wasOn) await evaluate(`${box}.click()`);
-    if (nums.low[0] !== '0' || !nums.low[1] || nums.high[0] !== '100000' || !nums.high[1]) throw new Error(`− and +: ${JSON.stringify(nums)}`);
   });
   await step('no two buttons say the same thing at once, in each menu and panel as it opens', async () => {
     if (twins.length) throw new Error(`said twice: ${[...new Set(twins)].join('; ')}`);
