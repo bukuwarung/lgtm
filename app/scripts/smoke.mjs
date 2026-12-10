@@ -819,13 +819,13 @@ try {
       const start = n.value;
       set('5'); await wait(); less.click(); await wait(); less.click(); await wait();
       const low = [f.querySelector('input').value, f.querySelectorAll('button')[0].disabled];
-      set('498'); await wait(); more.click(); await wait();
+      set('99998'); await wait(); more.click(); await wait();
       const high = [f.querySelector('input').value, f.querySelectorAll('button')[1].disabled];
       set(start); await wait();
       return { low, high };
     })()`);
     if (!wasOn) await evaluate(`${box}.click()`);
-    if (nums.low[0] !== '0' || !nums.low[1] || nums.high[0] !== '500' || !nums.high[1]) throw new Error(`− and +: ${JSON.stringify(nums)}`);
+    if (nums.low[0] !== '0' || !nums.low[1] || nums.high[0] !== '100000' || !nums.high[1]) throw new Error(`− and +: ${JSON.stringify(nums)}`);
   });
   await step('no two buttons say the same thing at once, in each menu and panel as it opens', async () => {
     if (twins.length) throw new Error(`said twice: ${[...new Set(twins)].join('; ')}`);
