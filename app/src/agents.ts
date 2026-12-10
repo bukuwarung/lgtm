@@ -98,7 +98,6 @@ export const askAgent = (): AgentId | null => {
   const last = read('agentAsk') as AgentId | null;
   return last && agentOn(last) ? last : enabledAgents()[0] ?? null;
 };
-export const setAskAgent = (id: AgentId) => write('agentAsk', id);
 
 // The agents on, kept current as Settings changes them and once detection is in.
 export function useAgents() {

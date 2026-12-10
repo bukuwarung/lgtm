@@ -791,19 +791,13 @@ export function sharedWorkflow(checks: Check[]): string {
 }
 function CheckEntry({ c, repo, onRefresh, base, drop = '', changed }: { c: Check; repo: string; onRefresh: () => void; base: string; drop?: string; changed?: Set<string> }) {
   const { on: agents } = useAgents();
-  // Why did it fail? The Ask panel (review.tsx) asks the agent picked, with the end of the job's log and the diff,
-  // and takes follow-up questions; here only the log is fetched (the button busy meanwhile).
-  const [running, setRunning] = useState(false);
-  const explain = async (by: AgentId) => {
-    setRunning(true);
-    try {
-      const text = log ?? (await jobLog(repo, c.jobId!));
-      if (log === null) setLog(text);
-      dispatchEvent(new CustomEvent('lgtm:ask-ci', { detail: { check: c.name, onBase: c.onBase ?? null, log: text, agent: by } }));
-    } catch (e: any) {
-      setLogErr(e.message), setOpen(true);
-    }
-    setRunning(false);
+  // Why did it fail? Asked in the PR's session (the agent picked: review.tsx agentSession), told how to read the job's
+  // log (a new session's prompt has no room for it) and how the check does on the base branch.
+  const explain = (by: AgentId) => {
+    const read = isLab(repo) ? `glab ci trace ${c.jobId} -R https://${repo}` : `gh run view --job ${c.jobId} --log-failed --repo ${repo}`;
+    const base = c.onBase === 'failure' ? ' It fails on the base branch\'s latest commit too.' : c.onBase === 'success' ? ' It passes on the base branch\'s latest commit.' : '';
+    const text = `Its check \`${c.name}\` failed.${base} Read the failed job's log with \`${read}\`. Why did it fail, and did this ${isLab(repo) ? 'MR' : 'PR'}'s change cause it?`;
+    dispatchEvent(new CustomEvent('lgtm:agent-session', { detail: { text, agent: by } }));
   };
   const [pick, setPick] = useState(false); // the agent menu, with more than one on
   useEffect(() => {
@@ -912,12 +906,11 @@ function CheckEntry({ c, repo, onRefresh, base, drop = '', changed }: { c: Check
               // As the PR bar's Agents: the one agent on, straight away; with more, a menu to pick one.
               <span class="agents-menu">
                 <button
-                  class={`ix-icon-btn${running ? ' busy' : pick ? ' on' : ''}`}
-                  title={agents.length === 1 ? `Why did it fail? ${AGENTS[agents[0]].name} reads the log and the diff` : 'Why did it fail? A coding agent reads the log and the diff'}
+                  class={`ix-icon-btn${pick ? ' on' : ''}`}
+                  title={agents.length === 1 ? `Why did it fail? Asked in the ${AGENTS[agents[0]].name} session of this PR, with how to read the log` : "Why did it fail? Asked in a coding agent's session of this PR, with how to read the log"}
                   aria-label="Why did it fail?"
                   aria-haspopup={agents.length > 1 ? 'menu' : undefined}
                   aria-expanded={agents.length > 1 ? pick : undefined}
-                  disabled={running}
                   onClick={() => (agents.length === 1 ? explain(agents[0]) : setPick(!pick))}
                 >
                   {agents.length === 1 ? <AgentMark id={agents[0]} /> : <Icon name="dependabot" />}
@@ -926,7 +919,7 @@ function CheckEntry({ c, repo, onRefresh, base, drop = '', changed }: { c: Check
                   <div class="account-menu agents-pop" role="menu">
                     {agents.map((a) => (
                       <button key={a} role="menuitem" onClick={() => (setPick(false), explain(a))}>
-                        <AgentMark id={a} /> Ask {AGENTS[a].name} why it failed
+                        <AgentMark id={a} /> Ask {AGENTS[a].name} why it failed <small>in a session</small>
                       </button>
                     ))}
                   </div>

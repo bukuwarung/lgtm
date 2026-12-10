@@ -14,7 +14,7 @@ import { addedLines, interdiff, hiddenChanges, moveRuns, wholeFromPatch, type Mo
 import { inLfs, isGenerated, parseGeneratedRules } from './gitattributes.ts';
 import {
   getChecks, onlyOptionalFail, readNotifications, doneNotifications, baseChecks, onBaseOf, getStatus, requiredChecks, neverRan, getCompare, requestReview, unrequestReview, ownersToAsk, siteBusy, signRelativeImages, signRepoImages, suggestReviewers, whoWrote, type ReviewerPick, unnamedGroup, getBlobInfo, getConversation, slackRecipients, getEmojis, getFiles, getMyLastReview, getPR, getRaw, listDir, getDownloadUrl, getStack, getThreads, getViewed, getViewer,
-  isStalePush, awaitsMe, commitSuggestions, getBuildRoots, getHead, getActivity, editPosted, deletePosted, commentOnCommit, editCommitComment, deleteCommitComment, getPushPoints, prCommits, revertCommit, deleteFileOnBranch, editFileOnBranch, revokeApproval, runPipeline, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, renderGfm, reply, resolveThread, setViewed, submitReview, getReviewNotes, suggestionOf, type Suggestion,
+  isStalePush, awaitsMe, commitSuggestions, getBuildRoots, getHead, getActivity, editPosted, deletePosted, commentOnCommit, editCommitComment, deleteCommitComment, getPushPoints, prCommits, revertCommit, deleteFileOnBranch, editFileOnBranch, revokeApproval, runPipeline, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, reply, resolveThread, setViewed, submitReview, getReviewNotes, suggestionOf, type Suggestion,
   discardReview, deleteReviewComment, editReviewComment, getPendingReview, type PendingReview, type Check, type Annotation, type PRFile, type StackLayer, type ConversationItem, type OnCommit, type Draft, type PR, type ReviewEvent, type Thread,
   ticketPRs, linkedIssues, prDeployments, stopEnvironment, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, treeWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, getRendered, reopenPR, convertToDraft, setMaintainerEdits, archivePR, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
 import { highlightBlocks, highlightCode, highlightHunks, languageFor, majorityLanguage, splitLines } from './highlight.ts';
@@ -28,7 +28,7 @@ import { StaleActions, MergeBox, MergedActions, mergeOnceApproved } from './merg
 import { StackNav } from './stacknav.tsx';
 import { AgentMark, Branch, BotMark, CheckMark, DECISION, Empty, errorAction, Octicon, Tg, Who, Time, Lines, num, CopyCode, Retry, ThreadCode, CodeSnippet } from './tags.tsx';
 import { ACTIONS, FIXED, hint, keyLabel, keyOf, readBindings, useBindings, type Action } from './keys.ts';
-import { unblockPrompt, claudeContinueLink, claudeNewLink, askPrompt, ciPrompt, fixPrompt, reindent, prAskPrompt, reviewDonePrompt, commentPrompt, prPrompt } from './prompts.ts';
+import { unblockPrompt, claudeContinueLink, claudeNewLink, fixPrompt, reindent, reviewDonePrompt, commentPrompt, prPrompt } from './prompts.ts';
 import { vectorToSvg } from './vector.ts';
 import { mdStyleProps, useMdStyle } from './mdthemes.ts';
 import { fillSlack, firstParagraph, isAway, lateFor, prValues, QA_CHANNEL, slackTemplate, type SlackKind } from './slackmsg.ts';
@@ -40,7 +40,7 @@ import { adfToMarkdown, jiraKeys, knowJiraKeys, withKey } from './jira.ts';
 import { changedRange, changedStrings, isLocaleDir, isStringsXml, parseString, stringHtml, stringsOf, translationNotes } from './strings.ts';
 import { agentRunOf, offerConflictFix, reviewNow } from './agentreview.ts';
 import { RequiredTag } from './shortcuts.tsx';
-import { openAgentSession, AGENTS, askAgent, autoAgent, detectAgents, setAskAgent, runAgent, useAgents, type AgentId } from './agents.ts';
+import { openAgentSession, AGENTS, autoAgent, detectAgents, runAgent, useAgents, type AgentId } from './agents.ts';
 import { checkThreads, savedCheck, type ThreadCheck, type Verdict } from './threadcheck.ts';
 import { toPerson } from './person.tsx';
 import { SymbolNav } from './symbolnav.tsx';
@@ -2848,7 +2848,6 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       mergeAfter: () => dispatchEvent(new Event('lgtm:merge-after')),
       stack: () => dispatchEvent(new Event('lgtm:stack')),
       agents: () => dispatchEvent(new Event('lgtm:agents-menu')), // the PR bar's Agents (AgentsMenu)
-      askAgent: () => dispatchEvent(new Event('lgtm:ask-toggle')), // the Ask panel (AskAgent), about the whole PR
       dependabotRebase: () => (dependabot ? void dependabot.say('@dependabot rebase') : setNotice({ ok: true, text: "It's not an open Dependabot PR." })),
       cancelChecks: () => details('cancelChecks'), // the Checks header's Cancel
       rerun: () => dispatchEvent(new CustomEvent('lgtm:rerun', { detail: { debug: false } })), // the Checks section's Re-run failed or all
@@ -3513,7 +3512,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
           {!commitView && jiraKeys(pr.title, pr.head.ref).map((k) => <Ticket key={k} id={k} lang={mainLang} />)}
           {!commitView && <TicketPRs repo={repo} n={n} keys={jiraKeys(pr.title, pr.head.ref)} />}
           {!commitView && <LinkedIssues key={`${repo}#${n}`} repo={repo} n={n} lang={mainLang} />}
-          <AskAgent pr={pr} repo={repo} headRepo={data.headRepo} files={data.files} onComment={(path, line, body) => ctx.suggest(path, line && ctx.suggestion({ path, side: 'RIGHT', line }) != null ? line : undefined, body)} />
+          <SelectionAsk />
           {commentPeek.node}
           {symPeek.node}
           {symbolNav && (
@@ -7022,12 +7021,13 @@ function ReviewThreads({ review, threads, reveal }: { review: ConversationItem; 
 }
 
 // "Agents" (the PR bar, `label`; with one agent on, that agent's mark and name): a menu of what the coding agents on (Settings → Coding agents) can do here: a review
-// by each one, a question about the whole PR (the Ask panel, its agent picked there) and, with Claude Code on, this PR's
-// Claude Code session. A comment's Claude mark is that session alone. With one linked (a dot: the session that sent
+// by each one and, with Claude Code or Codex on, this PR's session; the PR bar's also takes a selection or a failed
+// check to ask there (agentSession). A comment's Claude mark is that session alone. With one linked (a dot: the session that sent
 // the PR here, or one this button started), it opens it, with a comment left for it; without one, it starts a session
 // with the PR or comment in the prompt (in the repo's folder, if set in Settings) and links it once the Claude app
 // records it. ⌥-click starts a new one anyway.
-function AgentsMenu({ prompt, repo, prUrl, label, full }: { prompt: string; repo: string; prUrl: string; label?: string; full?: PR }) {
+function AgentsMenu(props: { prompt: string; repo: string; prUrl: string; label?: string; full?: PR }) {
+  const { repo, prUrl, label, full } = props;
   const [note, setNote] = useState('');
   const [menu, setMenu] = useState(false);
   const { on: agents } = useAgents();
@@ -7057,7 +7057,10 @@ function AgentsMenu({ prompt, repo, prUrl, label, full }: { prompt: string; repo
     addEventListener('lgtm:session-link', t);
     const toggle = () => label && setMenu((m) => !m); // its shortcut (a), on the PR bar's
     addEventListener('lgtm:agents-menu', toggle);
-    return () => (removeEventListener('lgtm:session-link', t), removeEventListener('lgtm:agents-menu', toggle));
+    // A selection or a failed check, asked in the PR's session (the PR bar's: agentSession).
+    const ask = (e: Event) => label && void goRef.current({ altKey: false }, (e as CustomEvent).detail.agent, (e as CustomEvent).detail.text).catch((err: Error) => flash(`Couldn't open the session: ${err.message}`));
+    addEventListener('lgtm:agent-session', ask);
+    return () => (removeEventListener('lgtm:session-link', t), removeEventListener('lgtm:agents-menu', toggle), removeEventListener('lgtm:agent-session', ask));
   }, []);
   // The linked session's title and state (working, waiting for you), every 10 seconds; an app session that's gone
   // (archived, deleted) is let go.
@@ -7081,9 +7084,11 @@ function AgentsMenu({ prompt, repo, prUrl, label, full }: { prompt: string; repo
   // To its linked session (conversation), with the comment left for it; or a new one with the PR or comment in the
   // prompt: Claude Code's in the repo's folder, then linked once the Claude app records it; Codex's linked once its
   // skill sends the PR back here.
-  const go = async (e: { altKey: boolean }, a: AgentId) => {
+  // `more`: what's asked besides (a selection, a failed check: agentSession), after the PR in a new one's prompt.
+  const go = async (e: { altKey: boolean }, a: AgentId, more = '') => {
     setMenu(false);
-    if (from && !e.altKey && linkAgent === a) return flash(await backToSession(from.id, label ? '' : prompt, from.agent));
+    if (from && !e.altKey && linkAgent === a) return flash(await backToSession(from.id, more || (label ? '' : props.prompt), from.agent));
+    const prompt = more ? `${props.prompt}\n\n${more}` : props.prompt;
     if (a === 'codex') {
       await openAppLink(`codex://threads/new?prompt=${encodeURIComponent(prompt)}`);
       if (offerSkill && !(await agentSkill(false, 'codex').catch(() => null))?.installed) setOffer('codex');
@@ -7094,6 +7099,8 @@ function AgentsMenu({ prompt, repo, prUrl, label, full }: { prompt: string; repo
     if (offerSkill && !(await agentSkill().catch(() => null))?.installed) return setOffer('claude');
     if (suggestMod && (await agentMod().catch(() => null))?.installed === false) setOfferMod(true);
   };
+  const goRef = useRef(go);
+  goRef.current = go;
   const install = (a: AgentId) => agentSkill(true, a).then(() => (setOffer(null), flash(`Skill installed: ${AGENTS[a].short} can now send ${pageTerm().PRs} here`)), (e) => flash(`Couldn't install it: ${e.message}`));
   const what = label ? `this ${pageTerm().PR}` : 'this comment';
   const place = (a: AgentId) => (a === 'codex' ? 'Codex conversation' : 'Claude Code session');
@@ -7122,16 +7129,6 @@ function AgentsMenu({ prompt, repo, prUrl, label, full }: { prompt: string; repo
               onClick={() => (setMenu(false), flash(reviewNow({ id: full.node_id, repo, number: full.number, headSha: full.head.sha }, a) ? `${AGENTS[a].name} is reviewing it: you'll hear when it's done` : 'An agent is already on it'))}
             >
               <AgentMark id={a} /> Review with {AGENTS[a].name} <small>adversarial</small>
-            </button>
-          ))}
-          {agents.length > 0 && (
-            <button role="menuitem" onClick={() => (setMenu(false), dispatchEvent(new Event('lgtm:ask-pr')))}>
-              <Octicon name="comment-discussion" /> Ask a question about this {pageTerm().PR} <small>no session{hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').askAgent)}</small>
-            </button>
-          )}
-          {full && convosOn(repo, full.number, full.head.sha).map((c) => (
-            <button key={c.key} role="menuitem" title={`Asked about ${c.about}: open the conversation (${c.n} answer${c.n > 1 ? 's' : ''})`} onClick={() => (setMenu(false), dispatchEvent(new CustomEvent('lgtm:ask-again', { detail: c.key })))}>
-              <Octicon name="history" /> <span class="ask-again-label">{c.label}</span> <small>{c.about}</small>
             </button>
           ))}
           {(['claude', 'codex'] as const).filter((a) => agents.includes(a)).map((a) => {
@@ -7177,67 +7174,19 @@ function AgentsMenu({ prompt, repo, prUrl, label, full }: { prompt: string; repo
   );
 }
 
-// Ask's conversations, kept (per account) so closing the panel loses nothing: by PR and commit, then what they're
-// about. ponytail: the latest 30 kept; an older one starts over.
-type Turn = { q: string; text: string; html: string; by: AgentId };
-type AskPanel = { path: string; text: string; line?: number; ci?: { check: string; onBase: string | null; log: string } };
-const CONVOS = 'askConvos';
-const readConvos = (): Record<string, { at: number; turns: Turn[]; panel?: AskPanel }> => {
-  try {
-    return JSON.parse(localStorage.getItem(own(CONVOS)) ?? '{}');
-  } catch {
-    return {};
-  }
-};
-const convoOf = (k: string) => readConvos()[k]?.turns ?? [];
-function keepConvo(k: string, turns: Turn[], panel?: AskPanel) {
-  const all = readConvos();
-  if (turns.length) all[k] = { at: Date.now(), turns, panel: panel && (panel.ci ? { ...panel, ci: { ...panel.ci, log: panel.ci.log.slice(-40_000) } } : panel) };
-  else delete all[k];
-  const latest = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 30);
-  try {
-    localStorage.setItem(own(CONVOS), JSON.stringify(Object.fromEntries(latest)));
-  } catch {}
-}
-// This commit's conversations, newest first, for the Agents menu: what each was about and its first question.
-export const convosOn = (repo: string, n: number, sha: string) =>
-  Object.entries(readConvos())
-    .filter(([k, c]) => k.startsWith(`${repo}#${n}@${sha}:`) && c.panel && c.turns.length)
-    .sort((a, b) => b[1].at - a[1].at)
-    .map(([k, c]) => ({ key: k, label: c.panel!.ci ? `${c.panel!.ci.check}: why it failed` : c.turns[0].q, about: c.panel!.ci ? 'failed check' : c.panel!.path ? fileLabel(c.panel!.path) : 'the whole PR', n: c.turns.length }));
-const hashOf = (t: string) => [...t].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7).toString(36);
+// Asked in the PR's session by the PR bar's Agents (a new one with the PR in its prompt, else the linked one).
+export const agentSession = (text: string, agent: AgentId) => dispatchEvent(new CustomEvent('lgtm:agent-session', { detail: { text, agent } }));
+// The selection for a session's prompt: cut to fit a new session's link (claudeNewLink).
+const selectionPrompt = (path: string, line: number | undefined, text: string) =>
+  `About this code in \`${path}${line ? `:${line}` : ''}\`:\n\n\`\`\`\n${text.length > 1500 ? text.slice(0, 1500) + '\n…' : text}\n\`\`\`\n\nMy question: `;
 
-// Select code in a file, then "Ask": a question about it, answered by a coding agent's CLI (picked in the panel, the last one
-// remembered) with the file, its diff in this PR and the selection.
-// onComment: a comment form on the file (at the line, when the selection's in the diff), written with the answer.
-function AskAgent({ pr, repo, headRepo, files, onComment }: { pr: PR; repo: string; headRepo: string; files: File[]; onComment: (path: string, line: number | undefined, body: string) => void }) {
+// Select code in a file, then "Ask in a session": the PR's coding-agent session (AgentsMenu, lgtm:agent-session) with the
+// selection quoted, its file and line, for your question. Beside the selection's Comment / Quote reply button
+// (QuoteButton): right after it on its line, or under it where the window ends.
+function SelectionAsk() {
   const [sel, setSel] = useState<{ path: string; text: string; line?: number; x: number; y: number } | null>(null);
-  // What it's about: code selected in a file (path, text, its last line), the whole PR (neither), or a failed check (ci).
-  type Panel = AskPanel;
-  const [panel, setPanel] = useState<Panel | null>(null);
-  const [q, setQ] = useState('');
-  const [busy, setBusy] = useState(false);
-  // The conversation so far: each question with its answer; a follow-up sends the earlier ones along (the CLI keeps
-  // no session).
-  const [turns, setTurns] = useState<Turn[]>([]);
-  // The question under way and its answer as it's written, until the answer is in.
-  const [live, setLive] = useState<{ k: string; q: string; text: string } | null>(null);
-  const keyOf = (p: Panel) => `${repo}#${pr.number}@${pr.head.sha}:${p.ci ? `ci:${p.ci.check}` : p.path ? `sel:${p.path}:${hashOf(p.text)}` : 'pr'}`;
-  const asking = useRef(new Set<string>()); // conversations with a question under way
-  const shown = useRef(''); // the conversation on show, so one finishing after it's closed is kept, not shown
-  const open = (p: Panel) => {
-    const k = keyOf(p);
-    shown.current = k;
-    setPanel(p), setQ(''), setError(''), setTurns(convoOf(k));
-    return convoOf(k).length > 0;
-  };
-  const [error, setError] = useState('');
-  const panelRef = useRef<HTMLDivElement>(null);
   const { on: agents } = useAgents();
-  const [agent, pickAgent] = useState<AgentId | null>(null);
-  const who = agent && agents.includes(agent) ? agent : askAgent();
-  // Beside the selection's Comment / Quote reply button (QuoteButton), not on it: right after it on its line, or under
-  // it where the window ends.
+  const who = agents.find((a) => a === 'claude' || a === 'codex');
   const askBtn = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const b = askBtn.current, q = document.querySelector('.quote-btn');
@@ -7260,169 +7209,25 @@ function AskAgent({ pr, repo, headRepo, files, onComment }: { pr: PR; repo: stri
         const r = s.getRangeAt(0).getBoundingClientRect();
         const fe = s.focusNode && (s.focusNode.nodeType === 1 ? (s.focusNode as Element) : s.focusNode.parentElement);
         const line = Number([...(fe?.closest('tr.ln')?.querySelectorAll('td.num') ?? [])].at(-1)?.textContent) || undefined; // the new side's
-        setSel({ path: file.id.slice(2), text: text.slice(0, 4000), line, x: Math.min(r.right, innerWidth - 140), y: r.bottom + 4 });
+        setSel({ path: file.id.slice(2), text, line, x: Math.min(r.right, innerWidth - 160), y: r.bottom + 4 });
       });
     const away = () => setSel(null);
-    const whole = () => void open({ path: '', text: '' }); // the Agents menu's Ask
-    // Why did it fail? (a failed check in the index): asked of the agent picked there, at once.
-    const ci = (e: Event) => {
-      const d = (e as CustomEvent<{ check: string; onBase: string | null; log: string; agent: AgentId }>).detail;
-      const p = { path: '', text: '', ci: { check: d.check, onBase: d.onBase, log: d.log } };
-      pickAgent(d.agent);
-      if (!open(p)) void send(p, 'Why did it fail?', d.agent, []); // asked before, on this commit: as it was
-    };
-    // One of this commit's conversations, from the Agents menu.
-    const again = (e: Event) => {
-      const c = readConvos()[(e as CustomEvent<string>).detail];
-      if (c?.panel) open(c.panel);
-    };
-    addEventListener('lgtm:ask-pr', whole);
-    addEventListener('lgtm:ask-ci', ci);
-    addEventListener('lgtm:ask-again', again);
     addEventListener('mouseup', up);
     addEventListener('scroll', away, { passive: true });
-    return () => (removeEventListener('mouseup', up), removeEventListener('scroll', away), removeEventListener('lgtm:ask-pr', whole), removeEventListener('lgtm:ask-ci', ci), removeEventListener('lgtm:ask-again', again));
+    return () => (removeEventListener('mouseup', up), removeEventListener('scroll', away));
   }, []);
-  const close = () => ((shown.current = ''), setPanel(null));
-  // Esc closes it wherever the focus is, but not while you're typing elsewhere or another box is open; the key (askAgent)
-  // opens and closes it.
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && panel && !(e.target as Element).closest?.('input, textarea, [contenteditable], dialog') && !document.querySelector('dialog[open]') && close();
-    const toggle = () => (panel ? close() : void open({ path: '', text: '' }));
-    addEventListener('keydown', esc);
-    addEventListener('lgtm:ask-toggle', toggle);
-    return () => (removeEventListener('keydown', esc), removeEventListener('lgtm:ask-toggle', toggle));
-  }, [panel]);
-  const ask = () => panel && q.trim() && who && !busy && send(panel, q.trim(), who, turns);
-  async function send(panel: Panel, asked: string, who: AgentId, turns: Turn[]) {
-    const k = keyOf(panel);
-    if (asking.current.has(k)) return; // already under way (closed and opened again meanwhile)
-    asking.current.add(k);
-    setBusy(true);
-    setError('');
-    setLive({ k, q: asked, text: '' });
-    if (shown.current === k) setQ('');
-    // More of the answer: shown, and followed down unless you've scrolled up to read.
-    const onText = (text: string) => {
-      setLive((l) => (l?.k === k ? { ...l, text } : l));
-      const p = panelRef.current;
-      if (p && shown.current === k && p.scrollHeight - p.scrollTop - p.clientHeight < 80) requestAnimationFrame(() => (p.scrollTop = p.scrollHeight));
-    };
-    // ponytail: the earlier answers go along whole; a long conversation is cut to its last 6 turns.
-    const question = turns.length
-      ? `Earlier in this conversation (oldest first):\n\n${turns.slice(-6).map((t) => `Q: ${t.q}\nA: ${t.text}`).join('\n\n')}\n\nTheir follow-up question: ${asked}`
-      : asked;
-    try {
-      let prompt: string;
-      if (panel.ci) prompt = ciPrompt(pr, panel.ci.check, panel.ci.onBase, panel.ci.log, files, turns.length ? question : undefined); // the first: the diagnosis
-      else if (!panel.path) prompt = prAskPrompt(pr, files, question); // the whole PR (the Agents menu's Ask)
-      else {
-        const f = files.find((f) => f.filename === panel.path);
-        const source = f?.status === 'removed' ? null : await getRaw(headRepo, panel.path, pr.head.sha).catch(() => null);
-        prompt = askPrompt(pr, panel.path, f?.patch, source, panel.text, question);
-      }
-      const text = await runAgent(prompt, who, onText);
-      const html = await renderGfm(text, repo); // GitHub sanitizes the HTML
-      const all = [...turns, { q: asked, text, html, by: who }];
-      keepConvo(keyOf(panel), all, panel);
-      if (shown.current === keyOf(panel)) {
-        // still on show (else it's kept for when it's opened again)
-        setTurns(all);
-        requestAnimationFrame(() => panelRef.current?.scrollTo({ top: panelRef.current.scrollHeight, behavior: 'smooth' }));
-      }
-      if (panel.ci && !turns.length) notifyAgentDone(pr.title, `${AGENTS[who].name} on why ${panel.ci.check} failed: ${text.replace(/[`*_>#]/g, '').split('\n').find((l) => l.trim())?.slice(0, 140) ?? ''} · ${repo.split('/').pop()}#${pr.number}`, `/${repo}/pull/${pr.number}`);
-    } catch (e: any) {
-      setError(e.message);
-      if (shown.current === k) setQ((q) => q || asked); // to ask again
-    }
-    setLive((l) => (l?.k === k ? null : l));
-    asking.current.delete(k);
-    setBusy(asking.current.size > 0);
-  }
+  if (!sel || !who) return null;
   return (
-    <>
-      {sel && !panel && who && (
-        <button
-          ref={askBtn}
-          class="ask-btn primary"
-          style={{ left: `${sel.x}px`, top: `${sel.y}px` }}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => (open({ path: sel.path, text: sel.text, line: sel.line }), setSel(null))}
-        >
-          <AgentMark id={who} /> Ask {AGENTS[who].short}
-        </button>
-      )}
-      {panel && who && (
-        <div class="ask-panel" role="dialog" aria-label={`Ask ${AGENTS[who].short}`} ref={panelRef}>
-          <div class="row">
-            <b>
-              Ask{' '}
-              {agents.length > 1 ? (
-                <Select aria-label="Agent" value={who} onChange={(e) => (pickAgent(e.currentTarget.value as AgentId), setAskAgent(e.currentTarget.value as AgentId))}>
-                  {agents.map((a) => <option key={a} value={a}>{AGENTS[a].short}</option>)}
-                </Select>
-              ) : (
-                <><AgentMark id={who} /> {AGENTS[who].short}</>
-              )}{' '}
-              about {panel.ci ? `the failed check ${panel.ci.check}` : panel.path ? fileLabel(panel.path) : `this ${pageTerm().PR}`}
-            </b>
-            <span class="spacer" />
-            {turns.length > 0 && !busy && (
-              <button class="link" title="Forget this conversation and ask again" onClick={() => (keepConvo(keyOf(panel), []), setTurns([]), panel.ci && void send(panel, 'Why did it fail?', who, []))}>
-                Start over
-              </button>
-            )}
-            <button title={`Close${hint(readBindings(localStorage.getItem('shortcuts') ?? '{}').askAgent)}`} onClick={close}><Octicon name="x" /></button>
-          </div>
-          {panel.text ? <pre class="ask-sel">{panel.text}</pre> : <p class="note">{AGENTS[who].short} reads {panel.ci ? "the end of the job's log and the diff" : "the description and every file's diff, specs included"}.</p>}
-          {turns.map((t) => {
-            // The answer as a comment of yours, marked as the agent's (🤖, as its review findings are), to edit before it goes.
-            const body = `🤖 ${AGENTS[t.by].name}${panel.ci ? ` on why ${panel.ci.check} failed` : ''}:\n\n${t.text}`;
-            return (
-              <div class="ask-turn">
-                <p class="ask-q">{t.q}</p>
-                <div class="md ask-answer" title={`${AGENTS[t.by].name}'s answer`} dangerouslySetInnerHTML={{ __html: t.html }} />
-                <div class="ask-use">
-                  {panel.path && (
-                    <button class="link" onClick={() => (onComment(panel.path, panel.line, body), (shown.current = ''), setPanel(null))}>
-                      <Octicon name="comment" /> Comment on {fileLabel(panel.path)}{panel.line ? `:${panel.line}` : ''}
-                    </button>
-                  )}
-                  <button class="link" onClick={() => ((shown.current = ''), setPanel(null), dispatchEvent(new CustomEvent('lgtm:finish', { detail: { append: body } })))}>
-                    <Octicon name="list-unordered" /> Add to the review's summary
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-          {live?.k === keyOf(panel) && (
-            <div class="ask-turn">
-              <p class="ask-q">{live.q}</p>
-              {live.text && <div class="md ask-answer ask-live">{live.text}</div>}
-            </div>
-          )}
-          <textarea
-            rows={2}
-            autoFocus
-            placeholder={turns.length || panel.ci ? 'A follow-up · ↵ to ask' : panel.path ? 'Your question · ↵ to ask' : "What's risky here? Does it match the spec? · ↵ to ask"}
-            value={q}
-            onInput={(e) => setQ(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.isComposing || e.keyCode === 229) return; // an input method's Enter or arrows (platform.ts composing)
-              if (e.key === 'Enter' && !e.shiftKey) (e.preventDefault(), void ask());
-              else if (e.key === 'Escape') close();
-            }}
-          />
-          <button class="primary" disabled={busy || !q.trim()} onClick={ask}>{busy ? `${AGENTS[who].short} is reading…` : 'Ask'}</button>
-          {error && (
-            <p class="error">
-              {error}
-              {/authenticat|oauth|log ?in/i.test(error) && <> Sign {AGENTS[who].name} in: run <code>{who === 'codex' ? 'codex login' : 'claude'}</code> in Terminal{who === 'claude' && <>, then <code>/login</code></>}.</>}
-            </p>
-          )}
-        </div>
-      )}
-    </>
+    <button
+      ref={askBtn}
+      class="ask-btn primary"
+      style={{ left: `${sel.x}px`, top: `${sel.y}px` }}
+      title={`Its ${who === 'codex' ? 'Codex conversation' : 'Claude Code session'}, with this code quoted for your question`}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => (agentSession(selectionPrompt(sel.path, sel.line, sel.text), who), setSel(null))}
+    >
+      <AgentMark id={who} /> Ask in a session
+    </button>
   );
 }
 

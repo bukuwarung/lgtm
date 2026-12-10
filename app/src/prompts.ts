@@ -19,7 +19,7 @@ const isMr = (url: string) => url.includes('/-/merge_requests/');
 // The prompts lgtm hands Claude, as templates you can change (Settings → Coding agents → Prompts). {name} fills in a value
 // (a name it doesn't know stays as written); what the agent must also have (the diff, the files, the answer's format) is
 // added after your text, so editing can't lose it.
-export type PromptKind = 'pr' | 'ask' | 'agent' | 'guide';
+export type PromptKind = 'pr' | 'agent' | 'guide';
 // Each fill-in and what it becomes.
 const COMMON: Record<string, string> = {
   kind: 'pull request, or merge request', ref: '#12, or !12', url: "the PR's address", title: 'its title', repo: 'owner/repo', site: 'GitHub or GitLab',
@@ -29,13 +29,7 @@ export const PROMPTS: Record<PromptKind, { label: string; initial: string; field
     label: 'Start a session',
     initial: "Let's look at this {kind}: {url}\n{ref} {title} ({branch} → {base})\nRead it with {read}.",
     fields: { ...COMMON, branch: 'its branch', base: 'the branch it merges into', read: 'the gh or glab commands that read it' },
-    after: 'from a comment: the comment, quoted, and "Help me address it."',
-  },
-  ask: {
-    label: 'Ask a question',
-    initial: "You're helping someone review a {site} {kind}. Answer their question in Markdown, concisely and concretely, naming files, identifiers and lines. If the answer depends on code you can't see here, say so.",
-    fields: COMMON,
-    after: 'what the question is about (the code you selected, or the whole PR), the code itself and your question',
+    after: 'from a comment: the comment, quoted, and "Help me address it."; from code you selected: the code, quoted, for your question; from a failed check: how to read its log',
   },
   agent: {
     label: 'Review first',
@@ -90,29 +84,6 @@ export function commentPrompt(c: { author: string; text: string; url: string }, 
   return [prPrompt(pr, repo), `A review comment from @${c.author}${place}:`, quote(c.text), `Comment: ${c.url}\nHelp me address it.`].join('\n\n');
 }
 
-// "Ask" about code selected in a file: the question with the file as it is now, its diff in this PR and the
-// selection.
-export function askPrompt(
-  pr: { html_url: string; title: string },
-  path: string,
-  patch: string | undefined,
-  source: string | null,
-  selection: string,
-  question: string,
-): string {
-  const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n) + '\n(cut here for length)' : s);
-  return [
-    fillPrompt(promptTemplate('ask'), prFields(pr)),
-    `Their question is about code they selected in ${path}.`,
-    '',
-    `PR: ${pr.html_url} (${pr.title})`,
-    `File: ${path}`,
-    `The file now:\n${source == null ? '(not available)' : cut(source, 150_000)}`,
-    `Its diff in this PR:\n${patch ? cut(patch, 100_000) : '(none: unchanged, binary or too large)'}`,
-    `Selected:\n${selection}`,
-    `Question: ${question}`,
-  ].join('\n\n');
-}
 
 // "Fix" in the comment box (a line comment's suggested change): the lines commented on, rewritten by an agent from
 // what the comment says so far, as the replacement lines alone.
@@ -138,47 +109,7 @@ export function reindent(text: string, like: string) {
   return add > 0 ? text.split('\n').map((l) => (l.trim() ? want.slice(0, add) + l : l)).join('\n') : text;
 }
 
-// "Why did it fail?" on a failed check: the end of its job log and the PR's diff, for a short diagnosis.
-// question: a follow-up (with the conversation so far); none, the diagnosis itself.
-export function ciPrompt(pr: { html_url: string; title: string }, check: string, onBase: string | null, log: string, files: { filename: string; patch?: string }[], question?: string): string {
-  let room = 150_000;
-  const diffs = files.map((f) => {
-    const d = `--- ${f.filename}\n${f.patch ?? '(binary, too large, or only renamed)'}`.slice(0, Math.max(0, room));
-    room -= d.length;
-    return d;
-  }).filter(Boolean);
-  return [
-    question
-      ? "A CI check failed on a pull request, and someone is asking about it. Answer their question in Markdown, concisely and concretely, from the log and the diff below."
-      : `A CI check failed on a pull request. Say why, in Markdown, short: first the cause in one or two sentences (quote the line of the log that shows it), then whether this PR's changes caused it, it looks flaky, or it's unrelated (and why you think so), then the fix in a few concrete steps. If the log doesn't show enough to tell, say what's missing.`,
-    `PR: ${pr.html_url} (${pr.title})`,
-    `The check: ${check}${onBase === 'failure' ? ' (it fails on the base branch\'s latest commit too)' : onBase === 'success' ? ' (it passes on the base branch\'s latest commit)' : ''}`,
-    `The end of its log:\n${log.slice(-40_000)}`,
-    `The PR's diff:\n${diffs.join('\n\n')}`,
-    question ? `Their question: ${question}` : '',
-  ].filter(Boolean).join('\n\n');
-}
 
-// A question about the whole PR: its description, then every file's diff (the specs among them), as much as fits.
-export function prAskPrompt(pr: { html_url: string; title: string; body: string | null }, files: { filename: string; patch?: string }[], question: string): string {
-  let room = 400_000;
-  const diffs = files.map((f) => {
-    const d = `--- ${f.filename}\n${f.patch ?? '(no diff: binary, too large, or only renamed)'}`;
-    const take = d.slice(0, Math.max(0, room));
-    room -= take.length;
-    return take.length < d.length ? take + '\n(cut here for length)' : take;
-  });
-  return [
-    fillPrompt(promptTemplate('ask'), prFields(pr)),
-    `Their question is about the whole ${prFields(pr).kind}.`,
-    '',
-    `PR: ${pr.html_url} (${pr.title})`,
-    `Description:\n${pr.body?.trim() || '(none)'}`,
-    `Files changed (${files.length}):\n${files.map((f) => f.filename).join('\n')}`,
-    `The diffs:\n${diffs.filter(Boolean).join('\n\n')}`,
-    `Question: ${question}`,
-  ].join('\n\n');
-}
 
 // After a review of a PR a Claude Code session sent to lgtm: the outcome, as a message for that session.
 export function reviewDonePrompt(

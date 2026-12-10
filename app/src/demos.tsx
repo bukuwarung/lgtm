@@ -578,7 +578,6 @@ const Bar = ({ linked, menu }: { linked?: boolean; menu?: boolean }) => (
           <div class="account-menu agents-pop" role="menu">
             <button role="menuitem"><AgentMark id="claude" /> Review with Claude Code <small>adversarial</small></button>
             <button role="menuitem"><AgentMark id="codex" /> Review with Codex <small>adversarial</small></button>
-            <button role="menuitem"><Octicon name="comment-discussion" /> Ask a question about this {T.PR} <small>no session</small></button>
             <button role="menuitem"><AgentMark id="claude" /> Open its Claude Code session <small>Retry payments</small></button>
             <button role="menuitem"><AgentMark id="claude" /> New Claude Code session <small>⌥-click</small></button>
           </div>
