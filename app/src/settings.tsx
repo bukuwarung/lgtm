@@ -1,3 +1,4 @@
+import { tokensToday } from './agentreview.ts';
 import { learnFromHistory, seenGuideChange, showGuideChange } from './reviewguide.ts';
 import { lineDiff } from './diff.ts';
 import { PROMPTS, fillPrompt, type PromptKind } from './prompts.ts';
@@ -165,14 +166,15 @@ function ReadingSteps() {
   );
 }
 
-// How many automatic reviews a day, at most (agentreview.ts); ones you ask for don't count.
+// How many tokens automatic reviews take a day, at most (agentreview.ts); ones you ask for don't count.
 function AgentLimit() {
-  const [limit, setLimit] = useStoredValue('agentReviewLimit', '20');
+  const [limit, setLimit] = useStoredValue('agentReviewTokens', '2000');
+  const used = Math.round(tokensToday() / 1000);
   return (
     <div class="set-row">
       <span>
-        At most <NumberField min={0} max={500} step={5} value={Number(limit) || 0} onChange={(n) => setLimit(String(n))} label="Agent reviews a day at most" /> a day
-        <small>0: no limit. Reviews you ask for don't count.</small>
+        At most <NumberField min={0} max={100000} step={250} value={Number(limit) || 0} onChange={(n) => setLimit(String(n))} label="Thousand tokens a day at most" />k tokens a day
+        <small>{used.toLocaleString()}k used today. Counted as Claude Code and Codex report them: input and output, not cache reads (the same context read again, at a tenth of the price). A review takes about 20k–300k, a re-review of a few lines far less. 0: no limit. Reviews you ask for don't count.</small>
       </span>
     </div>
   );

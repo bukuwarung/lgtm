@@ -8,7 +8,7 @@ import { Setup } from './signin.tsx';
 import '@fontsource-variable/jetbrains-mono';
 import { render } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { type AgentRun, agentBusy, agentLimit, agentReviewOn, agentReviewOwnOn, agentRunOf, offerConflictFix, retryAgent, reviewWithAgents } from './agentreview.ts';
+import { type AgentRun, agentBudget, agentBusy, agentReviewOn, agentReviewOwnOn, agentRunOf, offerConflictFix, retryAgent, reviewWithAgents } from './agentreview.ts';
 import { labMe, labStuckTimes, syncSavedReplies } from './gitlab.ts';
 import { labelRank, priorityRank, freshMedia, isOffline, offlineWhere, pingGitHub, closedPRs, forgetAllThreadStatus, getMentionStatus, getStaleBranches, deleteBranch, type StaleBranch, readyToMerge, stuck, neverRan, requiredChecks, getNeverRan, getOptionalFailing, failsOptional, getThreads, getConversation, jobLog, setPractice, disableAutoMerge, getChecks, slackRecipients, getMergeState, markReady, mergePR, requestReview, getEstimates, rerunFailedJobs, runOf, updateBranch, renderGfm, getReviewQueue, getOwnedDrafts, getTeamPRs, getAskedPRs, getTeams, getThreadStatus, getViewer, getGitHubViewer, site, isLab, loadPR, queueNews, withAnswered, type Answered, type ReviewEvent, loadToken, type LoadedPR, type QueueItem, prWebUrl, parsePrUrl, gistId, numRef, revertsOfMine, slackAskedPRs, searchRepos, getMyTeams, myActiveRepos, browseOrgs, orgMembers, takeReview, getPushedBranches, pushedNow, prTemplate, createPR, cardFor, type Pushed } from './github.ts';
 import { Editor } from './editor.tsx';
@@ -1866,7 +1866,7 @@ let revertsAsked = 0; // when reverts of my PRs were last asked about (github.ts
 // A coding agent's review of a PR waiting for mine (Settings → Reviewing, agentreview.ts), with its mark: under way,
 // what it found and where it put it, or why it couldn't (a click tries again).
 // What it read of the repo, in its checkout (agentreview.ts AgentRun.read): the rules it went by. None: it was given them.
-const readOf = (r: AgentRun) => (!r.read ? '' : r.read.length ? `\n\nRead in the repo: ${r.read.join(', ')}` : "\n\nIt didn't open any of the repo's files.");
+const readOf = (r: AgentRun) => (r.tokens ? `\n\nIt used ${Math.round(r.tokens / 1000).toLocaleString()}k tokens` : '') + (!r.read ? '' : r.read.length ? `\n\nRead in the repo: ${r.read.join(', ')}` : "\n\nIt didn't open any of the repo's files.");
 function AgentPill({ i }: { i: QueueItem }) {
   const r = agentRunOf(i);
   if (!r) return null;
@@ -1874,7 +1874,7 @@ function AgentPill({ i }: { i: QueueItem }) {
   if (r.state === 'queued' || r.state === 'running')
     return <span class="pill p-agent" title={r.state === 'queued' ? 'Waiting for its turn: two at a time' : `${r.by ?? 'The agent'} is reviewing it; you'll find its findings on it`}><Tg i={mark} t={r.state === 'queued' ? 'queued' : r.found ? `reviewing… ${r.found} found` : 'reviewing…'} /></span>;
   if (r.state === 'limited')
-    return <span class="pill p-warn" title={`Today's ${agentLimit()} agent reviews are used up: this one waits for tomorrow (Settings → Coding agents), or ask for it from the ${T.PR}'s Agents menu`}><Tg i={mark} t="limit reached" /></span>;
+    return <span class="pill p-warn" title={`Today's ${Math.round(agentBudget() / 1000).toLocaleString()}k tokens for agent reviews are used up: this one waits for tomorrow (Settings → Coding agents), or ask for it from the ${T.PR}'s Agents menu`}><Tg i={mark} t="limit reached" /></span>;
   if (r.state === 'failed')
     return (
       <span class="pill p-warn" role="button" title={`${r.by ?? 'The agent'} couldn't review it: ${r.error}. Click to try again.`} onClick={(e) => (e.preventDefault(), e.stopPropagation(), retryAgent(i))}>

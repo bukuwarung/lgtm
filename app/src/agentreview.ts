@@ -29,6 +29,7 @@ export type AgentRun = {
   read?: string[]; // the repo files it opened, in its checkout (a skill as "skill: name")
   session?: AgentSession; // kept to open (Settings → Coding agents → Keep agent review sessions)
   posted?: 'pending' | 'comment';
+  tokens?: number; // what it used, as the agent's own usage report says (agents.ts runAgent)
   rebased?: boolean; // a re-review where the push only rebased: nothing new, the agent not asked (nor counted)
   error?: string;
 };
@@ -83,14 +84,21 @@ export const agentBusy = (i: Pick<QueueItem, 'id'> & { headSha?: string }) => {
 // The PRs waiting for my review: each reviewed once, then again only when I'm asked to review it again (a new review
 // request, with new commits): that time only the changes since its last run. Queued, two run at a time. A run left
 // "running" by a closed window starts again.
-// At most this many automatic runs a day (Settings → Reviewing); 0, no limit.
-export const agentLimit = () => {
+// At most this many tokens a day for automatic runs (Settings → Coding agents, in thousands); 0, no limit. Tokens, as
+// the agents' own limits go, not runs: a re-review of a few lines costs little.
+export const agentBudget = () => {
   try {
-    return Math.max(0, Number(localStorage.getItem(own('agentReviewLimit')) ?? 20) || 0);
+    return Math.max(0, Number(localStorage.getItem(own('agentReviewTokens')) ?? 2000) || 0) * 1000;
   } catch {
-    return 20;
+    return 2_000_000;
   }
 };
+export const tokensToday = () => {
+  const today = new Date().toDateString();
+  return Object.values(all()).filter((r) => !r.manual && r.day === today).reduce((n, r) => n + (r.tokens ?? 0), 0);
+};
+// ponytail: checked as each run starts, so the two running at once can go over by what they use.
+const overBudget = () => agentBudget() > 0 && tokensToday() >= agentBudget();
 let active = 0;
 const queue: (Target & { manual?: boolean; agent: AgentId; since?: string })[] = [];
 const inflight = new Set<string>(); // queued or running in this window
@@ -100,7 +108,6 @@ export async function reviewWithAgents(waiting: QueueItem[]) {
   const agent = autoAgent();
   if (!agent) return; // none installed and on
   const today = new Date().toDateString();
-  let used = Object.values(all()).filter((r) => !r.manual && !r.rebased && r.state !== 'limited' && r.day === today).length;
   for (const i of waiting) {
     const r = all()[i.id];
     if (!i.headSha || inflight.has(i.id)) continue;
@@ -114,11 +121,10 @@ export async function reviewWithAgents(waiting: QueueItem[]) {
       }
       if (r.state === 'done') since = r.version; // else from where the failed one started
     }
-    if (agentLimit() && used >= agentLimit()) {
+    if (overBudget()) {
       if (r?.state !== 'limited') set(i.id, { version: i.headSha, state: 'limited', at: Date.now(), since });
       continue;
     }
-    used++;
     inflight.add(i.id);
     set(i.id, { version: i.headSha, state: 'queued', at: Date.now(), day: today, asked: i.waitingSince, since });
     queue.push({ ...i, agent, since });
@@ -147,6 +153,11 @@ function pump() {
     const i = queue.shift()!;
     const v = i.headSha ?? '', manual = i.manual, by = AGENTS[i.agent].name;
     const { day, asked, since } = all()[i.id] ?? {};
+    if (!manual && overBudget()) {
+      set(i.id, { version: v, state: 'limited', at: Date.now(), since });
+      inflight.delete(i.id);
+      continue;
+    }
     const base = { version: v, day, manual, by, asked, since };
     active++;
     const at = Date.now();
@@ -177,7 +188,8 @@ const say = (text: string) => (dispatchEvent(new CustomEvent('lgtm:toast', { det
 type Finding = { path: string; line?: number; start_line?: number; side?: 'RIGHT' | 'LEFT'; severity?: string; title: string; body: string; fix?: string };
 const SKIP = /(^|\/)([\w.-]+\.lock|package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$|\.(min\.js|map|svg|png|jpe?g|gif|webp|pdf|zip|jar)$/i;
 
-async function review(i: Target & { agent: AgentId; since?: string }, onText?: (soFar: string) => void): Promise<Pick<AgentRun, 'findings' | 'posted' | 'read' | 'session' | 'rebased'>> {
+async function review(i: Target & { agent: AgentId; since?: string }, onText?: (soFar: string) => void): Promise<Pick<AgentRun, 'findings' | 'posted' | 'read' | 'session' | 'rebased' | 'tokens'>> {
+  let tokens: number | undefined;
   let opened: string[] | undefined; // what it read of the repo, in its checkout
   let session: AgentSession | undefined;
   const { pr, files, threads } = await loadPR(i.repo, i.number);
@@ -255,7 +267,7 @@ async function review(i: Target & { agent: AgentId; since?: string }, onText?: (
     `The diff, each line numbered (R: the new file, L: the old):\n${shown.map((f) => numbered(f)).join('\n\n')}`.slice(0, 200_000),
     texts.join('\n\n'),
   ].filter(Boolean).join('\n\n');
-  const answer = await runAgent(build(guideNote), i.agent, onText, { repo: i.repo, sha: pr.base.sha, folder: claudeFolder(i.repo), input: build(repoNote) }, (x) => ((opened = x.read), (session = x.session)), localStorage.getItem(own('keepAgentSessions')) === '1');
+  const answer = await runAgent(build(guideNote), i.agent, onText, { repo: i.repo, sha: pr.base.sha, folder: claudeFolder(i.repo), input: build(repoNote) }, (x) => ((opened = x.read), (session = x.session), (tokens = x.tokens)), localStorage.getItem(own('keepAgentSessions')) === '1');
   const json = answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1);
   let parsed: { summary?: string; findings?: Finding[] };
   try {
@@ -279,7 +291,7 @@ async function review(i: Target & { agent: AgentId; since?: string }, onText?: (
   const mode = postMode();
   const summary = `🤖 ${since ? `Re-review of the changes since ${since.slice(0, 7)}` : 'Adversarial review'} by ${AGENTS[i.agent].name} (from lgtm): ${drafts.length ? `${drafts.length} finding${drafts.length > 1 ? 's' : ''}` : 'nothing found'}.${parsed.summary ? `\n\n${parsed.summary}` : ''}`;
   if (drafts.length) await postAgentFindings(i.repo, i.number, pr, drafts, summary, mode);
-  return { findings: drafts.length, posted: mode, read: opened, session };
+  return { findings: drafts.length, posted: mode, read: opened, session, tokens };
 }
 
 // The diff with every line numbered, as the agent is asked to cite it.

@@ -117,7 +117,7 @@ export type AgentLocal = { repo: string; sha: string; folder?: string; input: st
 export type AgentSession = { agent: 'claude' | 'codex'; id: string; dir?: string; repo?: string; sha?: string };
 // onInfo: the repo files it opened there (relative; a skill as "skill: name"), when it read the repo, and its session,
 // when `keep` keeps it.
-export async function runAgent(input: string, id: AgentId, onText?: (soFar: string) => void, local?: AgentLocal, onInfo?: (i: { read?: string[]; session?: AgentSession }) => void, keep = false): Promise<string> {
+export async function runAgent(input: string, id: AgentId, onText?: (soFar: string) => void, local?: AgentLocal, onInfo?: (i: { read?: string[]; session?: AgentSession; tokens?: number }) => void, keep = false): Promise<string> {
   await detectAgents();
   const model = agentModel(id) || undefined, agent = id;
   const effort = effortsOf(id, model ?? '').includes(agentEffort(id)) ? agentEffort(id) : undefined; // one the model takes
@@ -127,16 +127,16 @@ export async function runAgent(input: string, id: AgentId, onText?: (soFar: stri
     if (isDesktop) {
       const { Channel } = await import('@tauri-apps/api/core');
       const onPiece = new Channel<string>(more);
-      const r = await command<string | { text: string; read?: string[] | null; session?: AgentSession | null }>('agent_text', { input, model, effort, agent, local: local ?? null, keep, onText: onPiece });
+      const r = await command<string | { text: string; read?: string[] | null; session?: AgentSession | null; tokens?: number }>('agent_text', { input, model, effort, agent, local: local ?? null, keep, onText: onPiece });
       if (typeof r === 'string') return r;
-      onInfo?.({ read: r.read ?? undefined, session: r.session ?? undefined });
+      onInfo?.({ read: r.read ?? undefined, session: r.session ?? undefined, tokens: r.tokens });
       return r.text;
     }
     // A line of JSON per piece ({d}), then the answer ({text}) or why not ({error}): lgtm.mjs /agent-text.
     const res = await fetch('/agent-text', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input, model, effort, agent, local, keep }) });
     if (!res.ok || !res.body) throw new Error(res.statusText || `${AGENTS[id].name} failed`);
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-    let buf = '', end: { text?: string; error?: string; read?: string[]; session?: AgentSession } = {};
+    let buf = '', end: { text?: string; error?: string; read?: string[]; session?: AgentSession; tokens?: number } = {};
     for (let r = await reader.read(); !r.done; r = await reader.read()) {
       buf += r.value;
       for (let n; (n = buf.indexOf('\n')) >= 0; buf = buf.slice(n + 1)) {
@@ -146,7 +146,7 @@ export async function runAgent(input: string, id: AgentId, onText?: (soFar: stri
       }
     }
     if (typeof end.text !== 'string') throw new Error(end.error ?? `${AGENTS[id].name} failed`);
-    onInfo?.({ read: end.read, session: end.session });
+    onInfo?.({ read: end.read, session: end.session, tokens: end.tokens });
     return end.text;
   } finally {
     over = true;

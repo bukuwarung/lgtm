@@ -1425,8 +1425,9 @@ pub async fn agent_text(input: String, model: Option<String>, effort: Option<Str
     };
     let cwd = wt.as_ref().map(|w| w.dir.clone());
     let mut read: Vec<String> = vec![];
+    let mut tokens: u64 = 0;
     let codex = agent.as_deref() == Some("codex");
-    let res = if codex { codex_text(&input, model, effort, cwd.clone(), &mut read, keep, &mut session_id) } else { claude_text(&input, model, effort, cwd.clone(), &on_text, &mut read, keep, &mut session_id) };
+    let res = if codex { codex_text(&input, model, effort, cwd.clone(), &mut read, keep, &mut session_id, &mut tokens) } else { claude_text(&input, model, effort, cwd.clone(), &on_text, &mut read, keep, &mut session_id, &mut tokens) };
     if let Some(w) = wt {
         w.done();
     }
@@ -1435,7 +1436,7 @@ pub async fn agent_text(input: String, model: Option<String>, effort: Option<Str
         (Some(d), Some(l)) => json!({ "agent": if codex { "codex" } else { "claude" }, "id": id, "dir": d, "repo": l.repo, "sha": l.sha }),
         _ => json!({ "agent": if codex { "codex" } else { "claude" }, "id": id }),
     });
-    res.map(|text| json!({ "text": text, "read": if cwd.is_some() { json!(read) } else { Value::Null }, "session": session }))
+    res.map(|text| json!({ "text": text, "read": if cwd.is_some() { json!(read) } else { Value::Null }, "session": session, "tokens": tokens }))
 }
 
 /// A path inside `dir` (as given, or as macOS resolves /var to /private/var), relative to it; None outside it.
@@ -1456,7 +1457,9 @@ fn rel_to(dir: &str, p: &str) -> Option<String> {
     [dir.to_string(), real].iter().filter(|d| !d.is_empty()).find_map(|d| n.strip_prefix(&format!("{d}/")).map(String::from))
 }
 
-fn claude_text(input: &str, model: Option<String>, effort: Option<String>, cwd: Option<String>, on_text: &tauri::ipc::Channel<String>, read: &mut Vec<String>, keep: bool, session_id: &mut Option<String>) -> Result<String, String> {
+/// `tokens`: what it used, as its own usage report says: input, cache writes and output (cache reads, re-reading the
+/// same context at a tenth of the price, left out). The server's usedTokens().
+fn claude_text(input: &str, model: Option<String>, effort: Option<String>, cwd: Option<String>, on_text: &tauri::ipc::Channel<String>, read: &mut Vec<String>, keep: bool, session_id: &mut Option<String>, tokens: &mut u64) -> Result<String, String> {
     // The model and effort Settings picked for this prompt; none, Claude Code's own.
     let model = model.filter(|m| !m.is_empty());
     let effort = effort.filter(|e| !e.is_empty());
@@ -1507,6 +1510,8 @@ fn claude_text(input: &str, model: Option<String>, effort: Option<String>, cwd: 
             }
         }
     });
+    let u = &result["usage"];
+    *tokens = ["input_tokens", "cache_creation_input_tokens", "output_tokens"].iter().map(|k| u[*k].as_u64().unwrap_or(0)).sum();
     if out.missing {
         return Err("Claude Code isn't installed (see claude.com/code), or not on the PATH".into());
     }
@@ -1746,7 +1751,7 @@ fn codex_models() -> Value {
 /// The same through Codex's CLI (`codex login`): its last message back. Every tool it has switched off (shell, browser,
 /// computer use, apps, images, MCP servers, web search), read-only, in an empty folder: like Claude above, it only
 /// reads what it's given. The server's codexText().
-fn codex_text(input: &str, model: Option<String>, effort: Option<String>, cwd: Option<String>, read: &mut Vec<String>, keep: bool, session_id: &mut Option<String>) -> Result<String, String> {
+fn codex_text(input: &str, model: Option<String>, effort: Option<String>, cwd: Option<String>, read: &mut Vec<String>, keep: bool, session_id: &mut Option<String>, tokens: &mut u64) -> Result<String, String> {
     let model = model.filter(|m| !m.is_empty());
     let effort = effort.filter(|e| !e.is_empty());
     if model.as_deref().is_some_and(|m| !re(r"^[\w.\[\]-]{1,80}$").is_match(m)) || effort.as_deref().is_some_and(|e| !CODEX_EFFORTS.contains(&e)) {
@@ -1796,9 +1801,7 @@ fn codex_text(input: &str, model: Option<String>, effort: Option<String>, cwd: O
     if let Some(e) = effort_c.as_deref() {
         args.extend(["-c", e]);
     }
-    if cwd.is_some() || keep {
-        args.push("--json"); // its events: the commands it ran (what it read), its session's id
-    }
+    args.push("--json"); // its events: the commands it ran (what it read), its session's id, the tokens it used
     args.extend(["-o", &out_s, "-"]);
     let res = crate::cli::run_in("codex", &args, Some(input), std::time::Duration::from_secs(if cwd.is_some() { 600 } else { 300 }), cwd.as_deref());
     let text = std::fs::read_to_string(&out).unwrap_or_default();
@@ -1813,6 +1816,11 @@ fn codex_text(input: &str, model: Option<String>, effort: Option<String>, cwd: O
         }
         return Err(last);
     }
+    // Each turn's usage: input not read from its cache, and output.
+    *tokens = res.stdout.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|e| e["type"] == "turn.completed").map(|e| {
+        let u = &e["usage"];
+        u["input_tokens"].as_u64().unwrap_or(0).saturating_sub(u["cached_input_tokens"].as_u64().unwrap_or(0)) + u["output_tokens"].as_u64().unwrap_or(0)
+    }).sum();
     if keep {
         *session_id = res.stdout.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find(|e| e["type"] == "thread.started").and_then(|e| e["thread_id"].as_str().map(String::from));
     }

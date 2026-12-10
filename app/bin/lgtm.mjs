@@ -738,9 +738,11 @@ const CLAUDE_MODEL = /^[\w.[\]-]{1,80}$/, EFFORTS = ['low', 'medium', 'high', 'x
 // `read`: filled with the repo files it opened there (relative to it; a skill as "skill: name"), to show which rules it
 // went by.
 // `keep`: its session kept to open later (Settings → Coding agents), its id put in keep.id.
-function agentText(input, model, effort, agent, onDelta, cwd, read = [], keep = null) {
+// `use.tokens`: what it used, as its own usage report says: input, cache writes and output (cache reads, re-reading the
+// same context at a tenth of the price, left out; Codex's input read from its cache likewise).
+function agentText(input, model, effort, agent, onDelta, cwd, read = [], keep = null, use = {}) {
   if (typeof input !== 'string' || !input || input.length > 800_000) return Promise.reject(new Error('Bad request for Claude'));
-  if (agent === 'codex') return codexText(input, model, effort, cwd, read, keep);
+  if (agent === 'codex') return codexText(input, model, effort, cwd, read, keep, use);
   if ((model && !CLAUDE_MODEL.test(model)) || (effort && !EFFORTS.includes(effort))) return Promise.reject(new Error('Bad request for Claude'));
   return new Promise((resolve, reject) => {
     const tools = cwd ? ['--restricted', '--tools', 'Read,Grep,Glob,Skill', '--allowedTools', 'Read,Grep,Glob,Skill', '--strict-mcp-config'] : ['--tools', ''];
@@ -778,6 +780,8 @@ function agentText(input, model, effort, agent, onDelta, cwd, read = [], keep = 
         if (/authenticat|log ?in|oauth|unauthori[sz]ed/i.test(last)) return reject(new Error("Claude Code isn't signed in: run `claude` in Terminal, then /login"));
         return reject(new Error(last));
       }
+      const u = result?.usage ?? {};
+      use.tokens = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.output_tokens ?? 0);
       resolve(String(result?.result ?? text).trim());
     });
     child.stdin.end(input);
@@ -805,7 +809,7 @@ const CODEX_OFF = ['shell_tool', 'unified_exec', 'browser_use', 'browser_use_ext
 // `cwd`: the repo's copy (reviewWorktree), read through its shell under a permission profile that lets it read only
 // that copy, the system's basics (:minimal) and Codex's own install, and write nothing, no network: not your home
 // folder (your GitHub token, keys). Without one, no shell at all.
-async function codexText(input, model, effort, cwd, read = [], keep = null) {
+async function codexText(input, model, effort, cwd, read = [], keep = null, use = {}) {
   if ((model && !CLAUDE_MODEL.test(model)) || (effort && !CODEX_EFFORTS.includes(effort))) throw new Error('Bad request for Codex');
   const dir = await mkdtemp(join(tmpdir(), 'lgtm-codex-'));
   const off = cwd ? CODEX_OFF.filter((f) => !['shell_tool', 'unified_exec'].includes(f)) : CODEX_OFF;
@@ -820,13 +824,21 @@ async function codexText(input, model, effort, cwd, read = [], keep = null) {
       const child = execFile(
         'codex',
         ['exec', '--skip-git-repo-check', ...(keep ? [] : ['--ephemeral']), ...sandbox, '--color', 'never', '-C', cwd ?? dir, ...off.flatMap((f) => ['--disable', f]),
-          '-c', 'mcp_servers={}', '-c', 'web_search="disabled"', ...(model ? ['-m', model] : []), ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []), ...(cwd || keep ? ['--json'] : []), '-o', out, '-'],
+          '-c', 'mcp_servers={}', '-c', 'web_search="disabled"', ...(model ? ['-m', model] : []), ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []), '--json', '-o', out, '-'],
         { cwd: cwd ?? dir, maxBuffer: 1 << 26, timeout: cwd ? 600000 : 300000 },
         (err, stdout, stderr) => {
           if (err?.code === 'ENOENT') return reject(new Error("Codex isn't installed (brew install codex), or not on the PATH"));
           const last = (stderr || stdout).trim().split('\n').pop() || err?.message;
           if (err && /log ?in|auth|unauthori[sz]ed|401/i.test(last ?? '')) return reject(new Error("Codex isn't signed in: run `codex login` in Terminal, then try again"));
           if (err) return reject(new Error(last));
+          use.tokens = 0;
+          for (const line of stdout.split('\n')) {
+            if (!line.includes('"turn.completed"')) continue;
+            try {
+              const u = JSON.parse(line).usage ?? {};
+              use.tokens += Math.max(0, (u.input_tokens ?? 0) - (u.cached_input_tokens ?? 0)) + (u.output_tokens ?? 0);
+            } catch {}
+          }
           if (keep) keep.id = stdout.match(/"type":"thread\.started","thread_id":"([\w-]+)"/)?.[1] ?? null; // to resume it
           // Reading the repo: its events (--json), each command's words that are files of the repo, as what it read.
           if (cwd)
@@ -1218,13 +1230,13 @@ const server = createServer(async (req, res) => {
     return readJson(req, 4 << 20) // a prompt (up to 800k characters) with the PR's diff
       .then(async (b) => {
         wt = b?.local ? await reviewWorktree(b.local).catch(() => null) : null;
-        const read = [], keep = b?.keep ? {} : null;
-        const text = await agentText(wt && typeof b.local.input === 'string' ? b.local.input : b?.input, b?.model, b?.effort, b?.agent, (d) => say({ d }), wt?.dir, read, keep);
+        const read = [], keep = b?.keep ? {} : null, use = {};
+        const text = await agentText(wt && typeof b.local.input === 'string' ? b.local.input : b?.input, b?.model, b?.effort, b?.agent, (d) => say({ d }), wt?.dir, read, keep, use);
         // The session kept: its agent, id, and where it ran (the review's copy: made again there to open it).
         const session = keep?.id ? { agent: b.agent === 'codex' ? 'codex' : 'claude', id: keep.id, ...(wt ? { dir: wt.dir, repo: b.local.repo, sha: b.local.sha } : {}) } : undefined;
-        return { text, read: wt ? read : undefined, session };
+        return { text, read: wt ? read : undefined, session, tokens: use.tokens };
       })
-      .then(({ text, read, session }) => say({ text, read, session }), (e) => say({ error: e.message }))
+      .then(({ text, read, session, tokens }) => say({ text, read, session, tokens }), (e) => say({ error: e.message }))
       .finally(() => (wt?.done(), res.end()));
   }
   if (path === '/job-log') {
