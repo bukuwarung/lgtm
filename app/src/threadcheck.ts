@@ -2,7 +2,7 @@
 // review's, Settings → Reviewing) reads each of my open threads against the code now and the changes since my review,
 // and says whether the author dealt with it. On my own PR, the same for the reviewers who asked for changes, before I
 // ask them to look again. Kept per PR and head commit (per account), so it runs once a push.
-import { getCompare, getRaw, type PRFile, type Thread } from './github.ts';
+import { changesSince, getRaw, type PRFile, type Thread } from './github.ts';
 import { own } from './platform.ts';
 import { AGENTS, runAgent, type AgentId } from './agents.ts';
 
@@ -34,10 +34,11 @@ export function threadCheckPrompt(threads: { id: string; path: string; line: num
   ].join('\n\n');
 }
 
-export async function checkThreads(p: { repo: string; n: number; headRepo: string; head: string; since: string; threads: Thread[]; agent: AgentId }): Promise<ThreadCheck> {
+export async function checkThreads(p: { repo: string; n: number; headRepo: string; head: string; base: string; files: PRFile[]; since: string; threads: Thread[]; agent: AgentId }): Promise<ThreadCheck> {
   const base = { sha: p.head, by: p.agent };
   try {
-    const cmp = await getCompare(p.repo, p.since, p.head).catch(() => ({ files: [] as PRFile[] }));
+    // After a rebase, only what the author changed: a line the base branch fixed isn't theirs to be credited with.
+    const cmp = (await changesSince(p.repo, p.since, p.head, p.base, p.files)) ?? { files: [] as PRFile[] };
     const paths = [...new Set(p.threads.map((t) => t.path))];
     const texts = new Map(await Promise.all(paths.map(async (f) => [f, await getRaw(p.headRepo, f, p.head).catch(() => null)] as const)));
     const window = (path: string, line: number | null) => {

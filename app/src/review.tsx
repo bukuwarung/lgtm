@@ -1512,7 +1512,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       const agent = autoAgent();
       if (!agent) return;
       setCheck({ sha: head, by: agent, state: 'running', verdicts: {} });
-      checkThreads({ repo, n, headRepo: data.headRepo, head, since: checkSince, threads: myOpen, agent }).then((c) => {
+      checkThreads({ repo, n, headRepo: data.headRepo, head, base: data.pr.base.sha, files: data.files, since: checkSince, threads: myOpen, agent }).then((c) => {
         if (checking.current === run) setCheck(c);
         const all = Object.values(c.verdicts), done = all.filter((v) => v.addressed).length;
         if (c.state === 'done' && all.length) notifyAgentDone(data.pr.title, `${AGENTS[agent].name} checked ${ownPR ? 'their' : 'your'} threads: ${done} of ${all.length} addressed · ${repo.split('/').pop()}#${n}`, `/${repo}/pull/${n}`);

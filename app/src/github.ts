@@ -1,3 +1,4 @@
+import { interdiff } from './diff.ts';
 import { setEmojiMap } from './emoji.ts';
 import { ago, agentsAsBots, DAY, kept, knowFace, markAppAccounts, reportUsage, fetchJobLog, fetchToken, knownRepos, personKey, readBots, recordError, repliesDone, viewAs } from './platform.ts';
 import { tally, touchedLines, whoKnows, type Knows } from './expertise.ts';
@@ -1915,6 +1916,27 @@ export async function getCompare(repo: string, base: string, head: string): Prom
   if (isLab(repo)) return lab.getLabCompare(repo, base, head);
   const d = await json(`/repos/${repo}/compare/${base}...${head}`);
   return { status: d.status, files: d.files ?? [], commits: d.ahead_by ?? 0, message: d.commits?.at(-1)?.commit?.message };
+}
+
+// What the author changed in the PR's files since commit `since`. Rebased since (no shared history): each file's diff
+// now, cut to what it didn't have then (diff.ts interdiff), so the base branch's changes stay out. null when it can't
+// be told (a comparison failed, or 300 files or more then).
+export async function changesSince(repo: string, since: string, head: string, base: string, files: PRFile[]): Promise<{ files: PRFile[]; rebased: boolean } | null> {
+  const cmp = await getCompare(repo, since, head).catch(() => null);
+  if (!cmp) return null;
+  if (cmp.status !== 'diverged') return { files: cmp.files.filter((f) => files.some((p) => p.filename === f.filename)), rebased: false };
+  const then = await getCompare(repo, base, since).catch(() => null);
+  if (!then || then.files.length >= 300) return null;
+  const was = new Map(then.files.map((f) => [f.filename, f]));
+  return {
+    rebased: true,
+    files: files.flatMap((f) => {
+      const old = was.get(f.previous_filename ?? f.filename) ?? was.get(f.filename);
+      if (!f.patch) return old && old.sha === f.sha ? [] : [f];
+      const patch = interdiff(old?.patch, f.patch);
+      return patch ? [{ ...f, patch }] : [];
+    }),
+  };
 }
 
 // GitHub's emoji shortcodes (name → image URL), kept a month; without gh's sign-in, asked anonymously (the
