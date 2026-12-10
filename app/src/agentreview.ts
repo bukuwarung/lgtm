@@ -11,7 +11,7 @@
 import { prWebUrl, postAgentFindings, getCompare, getRaw, getReviewGuides, guideDir, repoPath, loadPR, type Draft, type PRFile, type QueueItem } from './github.ts';
 import { backToSession, claudeFolder, linkedSession, linkNewClaude, notifyAgentDone, openAppLink, own, term } from './platform.ts';
 import { type AgentSession, AGENTS, agentIdOf, autoAgent, detectAgents, runAgent, type AgentId } from './agents.ts';
-import { parsePatch } from './diff.ts';
+import { interdiff, parsePatch } from './diff.ts';
 import { reviewGuide } from './reviewguide.ts';
 import { claudeNewLink, fillPrompt, prFields, promptTemplate, reindent, unblockPrompt } from './prompts.ts';
 
@@ -29,6 +29,7 @@ export type AgentRun = {
   read?: string[]; // the repo files it opened, in its checkout (a skill as "skill: name")
   session?: AgentSession; // kept to open (Settings → Coding agents → Keep agent review sessions)
   posted?: 'pending' | 'comment';
+  rebased?: boolean; // a re-review where the push only rebased: nothing new, the agent not asked (nor counted)
   error?: string;
 };
 const KEY = 'agentRuns';
@@ -97,7 +98,7 @@ export async function reviewWithAgents(waiting: QueueItem[]) {
   const agent = autoAgent();
   if (!agent) return; // none installed and on
   const today = new Date().toDateString();
-  let used = Object.values(all()).filter((r) => !r.manual && r.state !== 'limited' && r.day === today).length;
+  let used = Object.values(all()).filter((r) => !r.manual && !r.rebased && r.state !== 'limited' && r.day === today).length;
   for (const i of waiting) {
     const r = all()[i.id];
     if (!i.headSha || inflight.has(i.id)) continue;
@@ -156,6 +157,7 @@ function pump() {
     })
       .then((r) => {
         set(i.id, { ...base, state: 'done', at: Date.now(), ...r });
+        if (r.rebased) return manual && say(`Only rebased since ${by}'s last review of ${ref(i)}: nothing new to read`);
         notifyAgentDone(i.title ?? ref(i), `${by} reviewed it: ${r.findings ? `${r.findings} finding${r.findings > 1 ? 's' : ''}` : 'nothing found'} · ${ref(i)}`, `/${i.repo}/pull/${i.number}`);
         if (manual) say(`${by} reviewed ${ref(i)}: ${r.findings ? `${r.findings} finding${r.findings > 1 ? 's' : ''}, ${r.posted === 'pending' ? 'in your pending review' : 'posted as comments'}` : 'nothing to point out'}`);
       })
@@ -173,15 +175,32 @@ const say = (text: string) => (dispatchEvent(new CustomEvent('lgtm:toast', { det
 type Finding = { path: string; line?: number; start_line?: number; side?: 'RIGHT' | 'LEFT'; severity?: string; title: string; body: string; fix?: string };
 const SKIP = /(^|\/)([\w.-]+\.lock|package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$|\.(min\.js|map|svg|png|jpe?g|gif|webp|pdf|zip|jar)$/i;
 
-async function review(i: Target & { agent: AgentId; since?: string }, onText?: (soFar: string) => void): Promise<Pick<AgentRun, 'findings' | 'posted' | 'read' | 'session'>> {
+async function review(i: Target & { agent: AgentId; since?: string }, onText?: (soFar: string) => void): Promise<Pick<AgentRun, 'findings' | 'posted' | 'read' | 'session' | 'rebased'>> {
   let opened: string[] | undefined; // what it read of the repo, in its checkout
   let session: AgentSession | undefined;
   const { pr, files, threads } = await loadPR(i.repo, i.number);
-  // A re-review reads the changes since the last run, in the PR's files; after a rebase (no shared history), all of it.
+  // A re-review reads the changes since the last run, in the PR's files.
   // ponytail: a merge of the base branch in those commits shows its changes to the PR's files too.
   const cmp = i.since ? await getCompare(i.repo, i.since, pr.head.sha).catch(() => null) : null;
-  const since = cmp && cmp.status !== 'diverged' ? i.since : undefined;
-  const changed = since ? cmp!.files.filter((f) => files.some((p) => p.filename === f.filename)) : files;
+  let since = cmp && cmp.status !== 'diverged' ? i.since : undefined;
+  let changed = since ? cmp!.files.filter((f) => files.some((p) => p.filename === f.filename)) : files;
+  // Rebased since the last run: the PR's diff now, cut to what it didn't have then (diff.ts interdiff, as the review
+  // page's "since your last review"), so the base branch's changes stay out. Nothing left: only a rebase, so the agent
+  // isn't asked at all. The diff then can't be worked out (300 files or more): all of it, as before.
+  if (i.since && cmp?.status === 'diverged') {
+    const then = await getCompare(i.repo, pr.base.sha, i.since).catch(() => null);
+    if (then && then.files.length < 300) {
+      const was = new Map(then.files.map((f) => [f.filename, f]));
+      changed = files.flatMap((f) => {
+        const old = was.get(f.previous_filename ?? f.filename) ?? was.get(f.filename);
+        if (!f.patch) return old && old.sha === f.sha ? [] : [f];
+        const patch = interdiff(old?.patch, f.patch);
+        return patch ? [{ ...f, patch }] : [];
+      });
+      if (!changed.length) return { findings: 0, rebased: true };
+      since = i.since;
+    }
+  }
   const shown = changed.filter((f) => f.patch && !SKIP.test(f.filename)).slice(0, 60);
   // The changed files as they are now, while the prompt has room (about 300 KB in all, 60 KB a file).
   let room = 300_000;
@@ -240,7 +259,7 @@ async function review(i: Target & { agent: AgentId; since?: string }, onText?: (
     'Answer with JSON only, no prose around it: {"summary": "one or two sentences", "findings": [{"path": "file path as in the diff", "line": 12, "side": "RIGHT", "severity": "high|medium|low", "title": "short", "body": "what is wrong and why, and what to do (Markdown)"}]}',
     'Line numbers: use the R numbers in the diff below (the new file); use side "LEFT" with an L number only for a removed line. Leave "line" out for a finding about a whole file.',
     'A simple fix: when a finding\'s fix is small and certain (a few lines, nothing to decide), add "fix": the replacement for its R lines, from "start_line" (add it when it is more than one line) to "line", whole lines with their indentation, no code fences. They must all be lines of the diff. Otherwise leave "fix" out.',
-    since ? `This is a re-review: you reviewed this ${T.PR} before, and its author asked again. The diff below is only what changed since then (from commit ${since.slice(0, 7)}): review those changes, including whether they break anything around them.` : '',
+    since ? `This is a re-review: you reviewed this ${T.PR} before, and its author asked again. The diff below is only what changed since then (from commit ${since.slice(0, 7)}${cmp?.status === 'diverged' ? ', rebased since: what came in from the base branch is left out' : ''}): review those changes, including whether they break anything around them.` : '',
     rules,
     guide ? `The reviewer you review for keeps this guide to how they review, learnt from their own reviews. Look for what they look for and let pass what they let pass; write your findings in your own clear words, and the answer format above still holds.\n\n${guide}` : '',
     said.length ? `Already said on this ${T.PR}, in open review threads (people, bots, and your own earlier findings; "unsent" ones wait in the reviewer's pending review):\n${said.join('\n')}\n\nDon't report any of these again, even in other words or on another line. Report only what none of them covers; if one of them is wrong, or misses something that matters, make that its own finding and say which one.` : '',

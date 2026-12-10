@@ -1881,6 +1881,7 @@ function AgentPill({ i }: { i: QueueItem }) {
         <Tg i={mark} t="couldn't review" />
       </span>
     );
+  if (r.rebased) return <span class="pill p-ok" title={`Only rebased since ${r.by ?? 'the agent'}'s last review: nothing new for it to read (not counted against the daily limit)`}><Tg i={mark} t="only rebased" /></span>;
   const where = r.posted === 'pending' ? 'in your pending review (Finish review sends them)' : 'as comments';
   const title = (r.findings ? `${r.by ?? 'The agent'}'s adversarial review: ${r.findings} finding${r.findings > 1 ? 's' : ''}, ${where}` : `${r.by ?? 'The agent'} found nothing to point out`) + readOf(r);
   const face = r.findings ? <Tg i={mark} n={r.findings} t={`finding${r.findings > 1 ? 's' : ''}`} /> : <Tg i={mark} t="nothing found" />;

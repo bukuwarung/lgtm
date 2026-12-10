@@ -1664,6 +1664,7 @@ test('interdiff: only the changes a push added, on the head\'s lines', () => {
   const now = '@@ -3,5 +3,5 @@\n a\n-b\n+B\n c\n d\n-e\n+E';
   assert.equal(interdiff(before, now, 1), '@@ -6,2 +6,2 @@\n d\n-e\n+E');
   assert.equal(interdiff(now, now), ''); // nothing new
+  assert.equal(interdiff('@@ -10,2 +10,3 @@\n a\n+b\n c', '@@ -40,2 +40,3 @@\n a\n+b\n c'), ''); // only rebased: the same change, further down
   assert.equal(interdiff(undefined, '@@ -0,0 +1,1 @@\n+x'), '@@ -0,0 +1,1 @@\n+x'); // a new file
   // A new file edited: just the edit, not the whole file.
   assert.equal(interdiff('@@ -0,0 +1,5 @@\n+a\n+b\n+c\n+d\n+e', '@@ -0,0 +1,5 @@\n+a\n+b\n+C\n+d\n+e', 1), '@@ -2,3 +2,3 @@\n b\n-c\n+C\n d');
