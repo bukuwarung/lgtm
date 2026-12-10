@@ -98,7 +98,7 @@ export function History() {
         ]} />
       )}
       <p class="history-sum">
-        {list.length ? (kept ? `LGTM kept ${kept.toLocaleString()} lines (about ${readTime(kept)} of reading) out of your way.` : '') : 'No reviews in the last 30 days.'}
+        {list.length ? (kept ? `LGTM kept ${kept.toLocaleString()} lines (about ${readTime(kept)} of reading) out of your way.` : '') : 'No reviews in the last 30 days'}
         {list.length > 0 && <button class="link" onClick={copy}>{copied ? 'Copied' : 'Copy as text'}</button>}
       </p>
       {days.map((d) => (

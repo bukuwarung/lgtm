@@ -464,7 +464,7 @@ function GroupSwitcher({ value, teams, recent, onPick, here }: { value: string; 
                 </>
               ),
             )}
-            {!flat.length && <p class="note">{!mine ? 'Loading…' : ql.length >= 2 ? 'Nothing by that name.' : 'Type to find any team or repository.'}</p>}
+            {!flat.length && <p class="note">{!mine ? 'Loading…' : ql.length >= 2 ? 'Nothing by that name' : 'Type to find any team or repository.'}</p>}
           </div>
         </div>
       )}
@@ -530,7 +530,7 @@ const STATE_ICON = { merged: 'git-merge', closed: 'git-pull-request-closed', dra
 function RecentList({ max, onGo }: { max: number; onGo?: () => void }) {
   const here = location.hash.slice(1);
   const list = useRecentPRs().filter((r) => `/${r.repo}/pull/${r.n}` !== here).slice(0, max);
-  if (!list.length) return onGo ? <p class="note bell-empty">None yet.</p> : null;
+  if (!list.length) return onGo ? <p class="note bell-empty">None yet</p> : null;
   const row = (r: RecentPR) => (
     <a class="recent-row" href={`#/${r.repo}/pull/${r.n}`} onClick={onGo}>
       <Octicon name={r.state ? STATE_ICON[r.state] : 'git-pull-request'} class={`recent-${r.state ?? 'open'}`} />

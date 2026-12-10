@@ -1434,7 +1434,7 @@ Object.assign(DEMOS, {
     ),
     on: (
       <div class="demo-panel">
-        <p class="t-verdict"><AgentMark id="claude" /> Your guide: <i>tests use fakes, not mocks · no magic numbers · lets missing docs pass</i></p>
+        <p class="t-verdict"><AgentMark id="claude" /> Your guide: tests use fakes, not mocks · no magic numbers · lets missing docs pass</p>
         <div class="comment"><b>you</b> 🤖 <b>Medium: <code>PayoutStoreTest</code> mocks <code>Clock</code> with mockk</b><br />The test pins mockk's behaviour rather than the store's. A <code>FakeClock</code> in <code>testFixtures</code> would let other tests reuse it.</div>
       </div>
     ),

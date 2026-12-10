@@ -92,11 +92,11 @@ export function PersonPage({ login, orgs }: { login: string; orgs: string[] }) {
       ]} />
       <section>
         <h4>Waiting on their review</h4>
-        {p.asked.length ? p.asked.map((i) => <Row i={i} waiting />) : <p class="note">None.</p>}
+        {p.asked.length ? p.asked.map((i) => <Row i={i} waiting />) : <p class="note">None</p>}
       </section>
       <section>
         <h4>Their open {term(login.includes('@')).PRs}</h4>
-        {p.mine.length ? p.mine.map((i) => <Row i={i} />) : <p class="note">None.</p>}
+        {p.mine.length ? p.mine.map((i) => <Row i={i} />) : <p class="note">None</p>}
       </section>
       <section>
         <h4>Reviewed in the last 30 days</h4>
@@ -109,7 +109,7 @@ export function PersonPage({ login, orgs }: { login: string; orgs: string[] }) {
             </a>
           ))
         ) : (
-          <p class="note">None.</p>
+          <p class="note">None</p>
         )}
       </section>
     </div>

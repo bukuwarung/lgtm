@@ -126,7 +126,7 @@ code, pre { font-family: var(--mono); }
 .spacer { flex: 1; }
 .signin { max-width: 600px; margin: 8vh auto 48px; padding: 0 16px; }
 .hero { display: grid; justify-items: center; gap: 4px; margin-bottom: 24px; text-align: center; }
-.hero h1 { margin: 8px 0 0; font-size: calc(28px * var(--ts)); font-weight: 700; letter-spacing: .02em; }
+.hero h1 { margin: 8px 0 0; font-size: calc(28px * var(--ts)); font-weight: 600; letter-spacing: .02em; }
 .tagline { margin: 0; color: var(--muted); font-size: calc(16px * var(--ts)); }
 .signin-card { display: grid; gap: 10px; padding: 20px 24px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); box-shadow: 0 1px 3px var(--shadow); }
 .signin-card :is(p, pre) { margin: 0; }
@@ -199,7 +199,7 @@ code, pre { font-family: var(--mono); }
 .history h2 { margin: 0 0 4px; }
 .history > .start-grid { margin: 16px 0 12px; } /* Your reviews' and a person's numbers */
 .history-sum { display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; color: var(--muted); }
-.history h4 { margin: 20px 0 6px; font-size: calc(12px * var(--ts)); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.history h4 { margin: 20px 0 6px; font-size: calc(13px * var(--ts)); font-weight: 600; color: var(--muted); }
 .history-row { display: grid; grid-template-columns: 160px 1fr; column-gap: 12px; padding: 6px 8px; border-radius: 6px; color: var(--fg); }
 html.tags-icons .history-row { grid-template-columns: 18px 1fr; } /* tags as icons: the verdict's icon alone, not 160px kept for its word */
 html.tags-icons .history-row:has(.person-pills) { grid-template-columns: 52px 1fr; } /* a person's PRs: its state and CI pills side by side */
@@ -276,7 +276,7 @@ tr.phase > td { border-top: 1px dashed color-mix(in srgb, var(--fg) 14%, transpa
 .ph-when { color: var(--c-when); background: color-mix(in srgb, var(--c-when) 18%, transparent); }
 .ph-then { color: var(--c-then); background: color-mix(in srgb, var(--c-then) 16%, transparent); }
 .ph-and { color: var(--muted); background: var(--soft); }
-.ph-rest { color: var(--muted); font-style: italic; }
+.ph-rest { color: var(--muted); }
 /* Android strings, read as texts: the name in a column, then the text as the app shows it. */
 .sx { display: flex; gap: 1.5ch; }
 .sx-key { flex: 0 0 min(34ch, 40%); overflow-wrap: anywhere; color: var(--muted); }
@@ -796,7 +796,7 @@ code.copyable.copied { color: var(--addfg); }
 .fn-tail { flex-shrink: .01; min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* gives way last, ending in … */
 .fn-tail:only-child { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* a name with no folder to shorten: its own … when too long */
 .tree-row.cur > .tree-file, .ix-item[aria-current] { background: color-mix(in srgb, var(--accent) 12%, transparent); box-shadow: inset 2px 0 0 var(--accent); }
-.ix-hidden-row { font-style: italic; }
+.ix-hidden-row { color: var(--muted); }
 /* Links that leave lgtm (GitHub pages, Jira, Slack, CI logs…): a small ↗ after their words. Links to a PR in text open
    here (main.tsx), so not those; nor @mentions, nor links that are a picture, an icon or a time. */
 :is(.md a[href^="http"]:not([href*="/pull/"]):not(.user-mention), a[target="_blank"][href^="http"]:not(.md a)):not(:has(img, svg, time, .who))::after {
@@ -860,7 +860,7 @@ html.ix-right .bar > .bar-index svg { transform: scaleX(-1); }
 .group-pop { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; width: 100%; box-sizing: border-box; display: grid; gap: 4px; padding: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px var(--shadow); }
 .group-pop input { width: 100%; box-sizing: border-box; }
 .group-list { max-height: 360px; overflow: auto; display: flex; flex-direction: column; } /* not a grid: it would squeeze the rows to fit */
-.group-sec { padding: 6px 6px 2px; color: var(--muted); font-size: calc(11px * var(--ts)); text-transform: uppercase; letter-spacing: .04em; }
+.group-sec { padding: 6px 6px 2px; color: var(--muted); font-size: calc(12px * var(--ts)); font-weight: 600; }
 .group-opt { flex: none; display: flex; justify-content: flex-start; align-items: center; gap: 8px; min-width: 0; min-height: 28px; padding: 4px 8px; line-height: 1.4; border: 0; border-radius: 4px; background: none; text-align: left; color: var(--fg); white-space: nowrap; overflow: hidden; }
 .group-opt .octicon { flex: none; }
 .group-opt small { overflow: hidden; text-overflow: ellipsis; }
@@ -952,7 +952,7 @@ dialog.base-dialog input { width: 100%; box-sizing: border-box; }
 .settings .set-row, .settings section > p, .settings .set-int, .settings .set-sub { max-width: 720px; }
 .settings h2 { margin: 0 0 16px; font-size: calc(20px * var(--ts)); font-weight: 600; }
 .settings section { margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
-.settings h3 { margin: 0 0 10px; font-size: calc(13px * var(--ts)); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.settings h3 { margin: 0 0 10px; font-size: calc(16px * var(--ts)); font-weight: 600; }
 .set-row { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; }
 .set-row > span:first-of-type { flex: 1; }
 /* A dropdown right after its label (as a switch sits by its own), not out at the row's far edge. */
@@ -1007,7 +1007,7 @@ fieldset:disabled .demo-pair.pickable .demo-side:hover { border-color: var(--bor
 fieldset:disabled .demo-pair { opacity: .5; }
 fieldset:disabled .demo-side.on { border-color: var(--border); box-shadow: none; }
 fieldset:disabled .demo-side.on .demo-label { color: var(--muted); }
-.demo-label { position: absolute; top: 4px; left: 8px; font: 600 calc(11px * var(--ts)) var(--sans); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.demo-label { position: absolute; top: 4px; left: 8px; font: 600 calc(11px * var(--ts)) var(--sans); color: var(--muted); }
 .demo-side.on .demo-label { color: var(--accent); }
 .demo-side .file { margin-bottom: 6px; content-visibility: visible; }
 .demo-side .file-h { position: static; padding: 3px 8px; }
@@ -1712,7 +1712,7 @@ html.glass .demo-solid .bar button:not(.primary) { background: var(--bg); border
 .settings .set-group > h4 { margin: 0 0 8px; display: flex; align-items: center; gap: 6px; }
 .set-toc button.sub { padding-left: 30px; font-size: calc(12px * var(--ts)); }
 .settings .set-group > p, .settings .set-group > .set-row { max-width: 720px; }
-.settings h5 { margin: 14px 0 6px; font-size: calc(12px * var(--ts)); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.settings h5 { margin: 16px 0 8px; font-size: calc(13px * var(--ts)); font-weight: 600; color: var(--muted); }
 .demo-macbar { font: 12px var(--sans); }
 .demo-macbar-strip { display: flex; justify-content: flex-end; align-items: center; gap: 12px; padding: 3px 10px; border-radius: 6px; background: light-dark(#e8e8ea, #3a3a3e); border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent); color: var(--fg); } /* a menu bar, distinct from the panel in dark too */
 .demo-tray { display: inline-flex; align-items: center; gap: 3px; padding: 0 5px; border-radius: 4px; background: color-mix(in srgb, var(--fg) 14%, transparent); }
@@ -1839,7 +1839,7 @@ dialog.qa-dialog .qa-edit { margin-right: auto; }
 .ticket-prs a:hover .ticket-pr-title { color: var(--accent); }
 .ticket-pr-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ticket-prs small { margin-left: auto; color: var(--muted); }
-.ticket-prs-more { justify-self: start; font-size: .85em; font-style: italic; color: var(--muted); }
+.ticket-prs-more { justify-self: start; font-size: .85em; color: var(--muted); }
 .merge-hold { color: var(--warnfg); flex-wrap: nowrap; align-items: baseline; }
 .merge-qa { color: var(--muted); }
 .merge-qa.qa-signed { color: var(--addfg); }
@@ -1889,7 +1889,7 @@ html:has(.sym-under) .diff :is(td.code, span.code) { cursor: pointer; } /* over 
 .sym-h small { color: var(--muted); }
 .sym-list { overflow: auto; padding: 4px 0; }
 .sym-list .note { margin: 4px 10px; }
-.sym-group { padding: 4px 10px 2px; color: var(--muted); font-size: calc(11px * var(--ts)); text-transform: uppercase; letter-spacing: .04em; }
+.sym-group { padding: 4px 10px 2px; color: var(--muted); font-size: calc(12px * var(--ts)); font-weight: 600; }
 .sym-use { display: flex; gap: 10px; width: 100%; padding: 3px 10px; border: 0; border-radius: 0; background: none; text-align: left; cursor: pointer; color: var(--fg); }
 .sym-use:hover, .sym-use:focus { background: var(--soft); outline: none; }
 .sym-use.old code { text-decoration: line-through; color: var(--muted); }
@@ -1922,7 +1922,7 @@ html.threads-hidden .file .thread:not(.awaiting), html.threads-hidden .file .set
 main.only-mine > :not(.my-threads) { display: none; } /* just them: not the description, conversation or banners */
 .my-threads h3 { display: flex; align-items: center; gap: 10px; margin: 8px 0 12px; }
 .my-threads h3 button { margin-left: auto; font-weight: normal; }
-.my-threads-sub { margin: 4px 0 10px; font-size: calc(12px * var(--ts)); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.my-threads-sub { margin: 4px 0 8px; font-size: calc(13px * var(--ts)); font-weight: 600; color: var(--muted); }
 .my-thread { margin: 0 0 16px; display: grid; gap: 6px; }
 .my-thread-at { justify-self: start; font: calc(12px * var(--cs)) var(--mono); }
 .my-thread > .thread { margin: 0; }
@@ -2008,7 +2008,7 @@ input:is([type=checkbox], [type=radio]):disabled { cursor: not-allowed; opacity:
 .comment-menu .account-menu { left: 0; right: auto; min-width: 180px; }
 .menu-h { margin: 4px 8px 2px; font-size: calc(11px * var(--ts)); color: var(--muted); }
 .hidden-comment > summary { cursor: pointer; }
-.hidden-why { color: var(--muted); font-style: italic; }
+.hidden-why { color: var(--muted); }
 /* Index section headers' buttons (+, the bell, the lock): pushed right, quiet until hovered or on. */
 .ix-head-acts { display: inline-flex; gap: 2px; margin-left: auto; }
 .ix-head-btn { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }

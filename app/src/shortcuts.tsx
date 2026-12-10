@@ -229,7 +229,7 @@ function AssigneeRows({ repo, n, canEdit, adding, onDone, skip, slack }: { repo:
       {adding && canEdit && (
         <Picker
           placeholder="Find someone to assign…"
-          empty="Nobody matches."
+          empty="Nobody matches"
           load={async (q) => (await getAssignable(repo, q)).filter((u) => !meta.assignees.includes(u.login)).map((u) => ({ key: u.login, label: <><img class="ix-face" src={faceOf(u.login)} alt="" /> {u.login}{u.name && <small> {u.name}</small>}</> }))}
           onPick={(login) => set([...(metas.get(`${repo}#${n}`)?.assignees ?? meta.assignees), login])}
           onClose={onDone}
@@ -315,7 +315,7 @@ function DetailsSec({ repo, pr, canEdit }: { repo: string; pr: PR; canEdit: bool
       {adding === 'label' && (
         <Picker
           placeholder="Find a label…"
-          empty="No label to add."
+          empty="No label to add"
           load={async (q) => (await repoLabels(repo)).filter((l) => !labels.some((x) => x.name === l.name) && has(q, l.name)).map((l) => ({ key: l.name, title: l.description || undefined, label: <><span class="label-dot" style={chip(l)} /> {l.name}</> }))}
           onPick={async (name) => ((l) => l && flipLabel(l, true))((await repoLabels(repo)).find((x) => x.name === name))}
           onClose={close}
@@ -324,7 +324,7 @@ function DetailsSec({ repo, pr, canEdit }: { repo: string; pr: PR; canEdit: bool
       {adding === 'milestone' && meta && (
         <Picker
           placeholder="Find a milestone…"
-          empty="No open milestones."
+          empty="No open milestones"
           load={async (q) => ((milestones = await getMilestones(repo)), milestones.filter((m) => m.id !== meta.milestone?.id && has(q, m.title)).map((m) => ({ key: String(m.id), label: <><Octicon name="milestone" /> {m.title}{m.due && <small> · due {new Date(m.due).toLocaleDateString()}</small>}</> })))}
           onPick={(id) => (setMs(milestones.find((m) => String(m.id) === id) ?? null), close())}
           onClose={close}
@@ -333,7 +333,7 @@ function DetailsSec({ repo, pr, canEdit }: { repo: string; pr: PR; canEdit: bool
       {adding === 'project' && (projErr ? <p class="warn ix-pad">{projErr}</p> : (
         <Picker
           placeholder="Find a Project…"
-          empty="No other open Projects."
+          empty="No other open Projects"
           load={async (q) => (projects ?? []).filter((p) => !p.item && has(q, p.title)).map((p) => ({ key: p.id, label: <><Octicon name="tasklist" /> {p.title}</> }))}
           onPick={(id) => (close(), void project(addToProject(id, pr.node_id)))}
           onClose={close}
@@ -367,7 +367,7 @@ function DetailsSec({ repo, pr, canEdit }: { repo: string; pr: PR; canEdit: bool
           <Picker
             key={f.id}
             placeholder={`${f.name} on ${p.title}…`}
-            empty="No such option."
+            empty="No such option"
             load={async (q) => [...(f.options ?? []).filter((o) => has(q, o.name)).map((o) => ({ key: o.id, label: <>{o.name}{o.name === now(f) && <small> · now</small>}</> })), ...(now(f) ? [{ key: '\0clear', label: <small>Clear {f.name}</small> }] : [])]}
             onPick={(o) => set(f, o === '\0clear' ? null : o)}
             onClose={() => setFieldOf(null)}
@@ -376,7 +376,7 @@ function DetailsSec({ repo, pr, canEdit }: { repo: string; pr: PR; canEdit: bool
           <Picker
             key="fields"
             placeholder={`A field on ${p.title}…`}
-            empty="No such field."
+            empty="No such field"
             load={async (q) => [...p.fields.filter((x) => has(q, x.name)).map((x) => ({ key: x.id, label: <>{x.name}<small> · {now(x) ?? '—'}</small></> })), ...(has(q, 'add another project') ? [{ key: '\0add', label: <small>Add it to another Project…</small> }] : [])]}
             onPick={(id) => {
               if (id === '\0add') return void (setFieldOf(null), open('project'));
@@ -945,7 +945,7 @@ function CheckEntry({ c, repo, onRefresh, base, drop = '', changed }: { c: Check
         </ul>
       )}
       {reportOpen && (reportErr ? <p class="error ix-pad">Couldn't load the report: {reportErr} <Retry onClick={loadReport} /></p>
-        : report == null ? <Lines n={4} /> : report ? <div class="md ix-report" dangerouslySetInnerHTML={{ __html: report }} /> : <p class="note ix-pad">It wrote no report.</p>)}
+        : report == null ? <Lines n={4} /> : report ? <div class="md ix-report" dangerouslySetInnerHTML={{ __html: report }} /> : <p class="note ix-pad">It wrote no report</p>)}
       {open && (logErr ? <p class="error ix-pad">Couldn't load the log: {logErr} <Retry onClick={loadLog} /></p> : log == null ? <Lines n={4} /> : <pre class="ix-log">{log}</pre>)}
     </>
   );
@@ -975,7 +975,7 @@ function CommitChecks({ repo, n, p, base }: { repo: string; n: number; p: PushPo
     <div class="ix-commit-checks">
       {err ? <p class="error ix-pad">Couldn't load its checks: {err} <Retry onClick={load} /></p>
         : !list ? <div class="ix-pad"><Lines /></div>
-        : !list.length ? <p class="note ix-pad">No checks ran on this commit.</p>
+        : !list.length ? <p class="note ix-pad">No checks ran on this commit</p>
         : list.map((c) => <CheckEntry key={c.name} c={c} repo={repo} onRefresh={load} base={base} drop={sharedWorkflow(list)} />)}
     </div>
   );
@@ -1220,7 +1220,7 @@ export function ShortcutIndex({ filter, commits = [], atCommit, fromCommit, read
         <AssigneeRows repo={repo} n={pr.number} canEdit={canLabel} adding={peopleAdd === 'assign'} onDone={() => setPeopleAdd(null)} skip={new Set([pr.user.login, ...reviewers.keys()])} slack={slackLinks} />
         {/* Reviewers as a group of their own, as GitHub's sidebar has them: who opened it and who's assigned above. */}
         <p class="ix-group-h">Reviewers</p>
-        {!reviewers.size && <p class="note ix-pad">No reviewer yet.</p>}
+        {!reviewers.size && <p class="note ix-pad">No reviewer yet</p>}
         {[...reviewers].map(([who, r]) => (
           <div class="ix-check">
             <button class={r.id ? 'ix-item ix-person' : 'ix-item ix-person dim-click'} onClick={() => r.id && jumpTo('cv-' + r.id)} title={r.id ? `Go to @${who}'s review` : `@${who}: ${r.meta}`}>
@@ -1251,7 +1251,7 @@ export function ShortcutIndex({ filter, commits = [], atCommit, fromCommit, read
         {/* Asking someone: after the people it's with (its header's icon, or by itself while no one reviews). */}
         {(peopleAdd === 'ask' || !reviewers.size) && ask && (
           <>
-            {pr.draft && <p class="note ix-pad">Asking someone marks it ready for review.</p>}
+            {pr.draft && <p class="note ix-pad">Asking someone marks it ready for review</p>}
             {ask}
           </>
         )}

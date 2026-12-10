@@ -338,7 +338,7 @@ function AskReviewer({ pr, repo, n, skip, slackOk, onAsked, findings = [], files
         </div>
       )}
       {picks == null && !err && <p class="note ix-pad">Finding who's free…</p>}
-      {picks?.length === 0 && <p class="note ix-pad">No one to suggest.</p>}
+      {picks?.length === 0 && <p class="note ix-pad">No one to suggest</p>}
       {!!picks?.length && <p class="note ix-pad ix-suggest">Suggested, a click asks:</p>}
       {picks
         ?.slice(0, 6)
@@ -607,7 +607,7 @@ function BranchDialog({ repo, title, skip, busyWord, option, act, onClose }: { r
         }}
       />
       <div class="base-list" role="listbox">
-        {list == null ? <p class="note">Loading…</p> : !list.length ? <p class="note">No branch matches.</p> : list.map((b, k) => (
+        {list == null ? <p class="note">Loading…</p> : !list.length ? <p class="note">No branch matches</p> : list.map((b, k) => (
           <button role="option" aria-selected={k === at} class={k === at ? 'on' : ''} disabled={!!busy} onMouseEnter={() => setAt(k)} onClick={() => pick(b)} ref={(el) => void (k === at && el?.scrollIntoView({ block: 'nearest' }))}>
             {busy === b ? busyWord : b}
           </button>
@@ -3834,8 +3834,8 @@ function SubmitPanel({ session, unviewed = 0, viewAll, discard, inline = false, 
           {/* What submitting does beyond the obvious (the verdict and your summary): said only when there's some of it. */}
           {(() => {
             const nothing = event !== 'APPROVE' && !body.trim() && !count && !(event === 'REQUEST_CHANGES' && mySummary);
-            if (nothing && event === 'COMMENT') return myOpenThreads ? <div class="sends">Nothing new to send.</div> : null;
-            if (nothing) return <div class="sends">Say what to change above.</div>;
+            if (nothing && event === 'COMMENT') return myOpenThreads ? <div class="sends">Nothing new to send</div> : null;
+            if (nothing) return <div class="sends">Say what to change above</div>;
             const extra = [
               event === 'REQUEST_CHANGES' && !body.trim() && 'a summary of your comments as its text',
             ].filter(Boolean);
@@ -4488,7 +4488,7 @@ function BinaryInfo({ file, ctx }: { file: File; ctx: Ctx }) {
   const ships = path.match(/(?:^|\/)src\/(\w+)\/(?:assets|res\/raw)\//)?.[1]; // Android: packed into the app as is
   const { was, now } = info ?? {};
   if (info && !was?.size && !now?.size)
-    return <p class="note pad">{file.status === 'removed' ? 'An empty file, deleted.' : file.status === 'added' ? 'An empty file, added.' : 'No diff to show.'} <a href={file.blob_url} target="_blank" rel="noopener">View on {site(ctx.repo)}</a></p>;
+    return <p class="note pad">{file.status === 'removed' ? 'An empty file, deleted.' : file.status === 'added' ? 'An empty file, added.' : 'No diff to show'} <a href={file.blob_url} target="_blank" rel="noopener">View on {site(ctx.repo)}</a></p>;
   return (
     <div class="bin-info">
       <p>
@@ -4683,7 +4683,7 @@ function LintBaselineView({ file, ctx }: { file: File; ctx: Ctx }) {
           <ul>{added.map((x) => row(x, true))}</ul>
         </>
       ) : (
-        <p>No new suppressions.</p>
+        <p>No new suppressions</p>
       )}
       {removed.length > 0 && (
         <details>
@@ -4691,7 +4691,7 @@ function LintBaselineView({ file, ctx }: { file: File; ctx: Ctx }) {
           <ul>{removed.map((x) => row(x))}</ul>
         </details>
       )}
-      {!added.length && !removed.length && <p class="note">Only line numbers moved.</p>}
+      {!added.length && !removed.length && <p class="note">Only line numbers moved</p>}
     </div>
   );
 }
@@ -5535,7 +5535,7 @@ function SpecPeek({ p, ix, onEnter, onLeave, onGo }: { p: PeekAt; ix: CodeIndex;
           ))}
         </table>
       ) : (
-        <p class="note">No lines to show.</p>
+        <p class="note">No lines to show</p>
       )}
     </div>
   );
@@ -6763,7 +6763,7 @@ function MyThreads({ threads, drafts, files, ctx, close }: { threads: Thread[]; 
         Your threads <span class="note">{[sending && `${sending} to send`, open.length && `${open.length} open`, done.length && `${done.length} resolved or outdated`].filter(Boolean).join(', ') || 'none yet'}</span>
         <button onClick={() => close()}>Back to the diff <kbd>Esc</kbd></button>
       </h3>
-      {!mine.length && !drafts.length && <p class="note">No comments yet.</p>}
+      {!mine.length && !drafts.length && <p class="note">No comments yet</p>}
       {sending > 0 && (
         <h4 class="my-threads-sub">
           To send with your review
@@ -6810,7 +6810,7 @@ function SinceSummary(p: { me: string; threads: Thread[]; lastReviewAt: string; 
       run: p.onResolveAll,
     }),
   ].filter(Boolean);
-  if (!parts.length) return <span class="since-sum">New commits since your last review.</span>;
+  if (!parts.length) return <span class="since-sum">New commits since your last review</span>;
   return (
     <span class="since-sum">
       Since your last review: {parts.map((x, i) => (i ? [' · ', x] : x))}
@@ -6954,7 +6954,7 @@ function Ticket({ id, lang }: { id: string; lang?: string }) {
         <a href={issue.url} target="_blank" rel="noopener">{issue.key}</a> <span class={'jira-st js-' + issue.statusCategory}>{issue.status}</span>{' '}
         <span class="badge">{issue.type}</span>{issue.priority && <> <span class="badge" title="Priority">{issue.priority}</span></>} <b>{issue.summary}</b>
       </summary>
-      {html ? <div class="md" data-lang={lang ?? ''} dangerouslySetInnerHTML={{ __html: html }} /> : <p class="note">No description.</p>}
+      {html ? <div class="md" data-lang={lang ?? ''} dangerouslySetInnerHTML={{ __html: html }} /> : <p class="note">No description</p>}
     </details>
   );
 }
@@ -6977,7 +6977,7 @@ function LinkedIssues({ repo, n, lang }: { repo: string; n: number; lang?: strin
               <a href={i.url} target="_blank" rel="noopener">{ref}</a> <span class={`jira-st ${i.open ? 'js-new' : 'js-done'}`}><Octicon name={i.open ? 'issue-opened' : 'issue-closed'} /> {i.open ? 'Open' : 'Closed'}</span>{' '}
               {i.labels.map((l) => <><span class="badge">{l}</span> </>)}<b>{i.title}</b>
             </summary>
-            {html.trim() ? <div class="md" data-lang={lang ?? ''} dangerouslySetInnerHTML={{ __html: html }} /> : <p class="note">No description.</p>}
+            {html.trim() ? <div class="md" data-lang={lang ?? ''} dangerouslySetInnerHTML={{ __html: html }} /> : <p class="note">No description</p>}
             {(i.assignees.length > 0 || i.milestone) && (
               <p class="note">{[i.assignees.length && `Assigned to ${i.assignees.map((a) => shownName(a, repo)).join(', ')}`, i.milestone && `Milestone ${i.milestone}`].filter(Boolean).join(' · ')}</p>
             )}
@@ -7473,7 +7473,7 @@ function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads
             {peek.node}
           </div>
         ) : (
-          <p class="note">No description.</p>
+          <p class="note">No description</p>
         )}
         {!editing && <Reactions id={pr.node_id} />}
         {!editing && shots.length > 0 && (

@@ -728,7 +728,7 @@ export function Settings() {
           <Flag k="slackSent" initial={false} label="People you asked on Slack, not as reviewers" hint={`Whoever you DM'd your ${T.PR} to, with a button to ask them.`} demo />
           <Flag k="closeReply" initial={false} label="Tell your review request when you close" hint="A reply in its thread, tagging the reviewers asked." demo />
           <Flag k="askThreadReply" initial={false} label="Answer in the thread where you were asked" hint="Your after-review message replies there, not as a DM." demo />
-          <Flag k="againInThread" initial={false} label="Ask again in your review request's thread" hint="Not as a DM." demo />
+          <Flag k="againInThread" initial={false} label="Ask again in your review request's thread" hint="Not as a DM" demo />
           <Flag k="qaRequest" initial={true} label="Ask QA" hint={`A button on your ${T.PRs}. Filled in from the ${T.PR}; you read it first.`} demo>
             <SlackChannel k="qaChannel" initial={QA_CHANNEL} label="QA channel" />
           </Flag>
@@ -759,7 +759,7 @@ export function Settings() {
         <div class="set-row">
           <span>
             Colour theme
-            <small>Each card: light, then dark.</small>
+            <small>Each card: light, then dark</small>
           </span>
         </div>
         <div class="thm-grid" role="radiogroup" aria-label="Colour theme">
@@ -1049,7 +1049,7 @@ function ThemeGallery({ look }: { look: Look }) {
       ) : (
         <div class="tg-list">
           {!list && <Lines />}
-          {list?.length === 0 && <p class="note">No themes match.</p>}
+          {list?.length === 0 && <p class="note">No themes match</p>}
           {list?.map((x) => (
             <div class="tg-item">
               <span>
@@ -1179,7 +1179,7 @@ function SlackChannel({ k, initial, label }: { k: string; initial: string; label
     return () => ((stop = true), clearTimeout(t));
   }, [channel]);
   // What Slack says, under the field (the label's column is narrow).
-  const status = !channel ? null : !SLACK_CHANNEL.test(channel) ? <span class="set-warn">Not a channel ID, #name or link.</span>
+  const status = !channel ? null : !SLACK_CHANNEL.test(channel) ? <span class="set-warn">Not a channel ID, #name or link</span>
     : check === 'checking' ? 'Checking on Slack…'
     : check?.ok ? <span class="ok"><CheckMark state="success" /> {check.name ?? check.id} exists</span>
     : check && ((near) => (
@@ -1193,7 +1193,7 @@ function SlackChannel({ k, initial, label }: { k: string; initial: string; label
       <label class="set-row">
         <span>
           {label}
-          <small>Its ID, #name or link.</small>
+          <small>Its ID, #name or link</small>
         </span>
         <input type="text" value={channel} spellcheck={false} placeholder="#channel" onInput={(e) => setChannel(e.currentTarget.value.trim())} />
         {initial && channel !== initial && <button class="md-reset" title="Back to #qa-task-requests" onClick={() => setChannel(initial)}>↺</button>}
@@ -1456,7 +1456,7 @@ function About() {
   return (
     <div class="note set-version">
       LGTM {__APP_VERSION__}
-      {__DEV_BUILD__ && <b> dev{__COMMIT__ && ` (${__COMMIT__})`}</b>} · {isDesktop ? 'macOS app' : 'browser version'} · <i>Say LGTM and mean it.</i>
+      {__DEV_BUILD__ && <b> dev{__COMMIT__ && ` (${__COMMIT__})`}</b>} · {isDesktop ? 'macOS app' : 'browser version'} · Say LGTM and mean it.
       {update && (
         <p class="notice">
           LGTM {update} is out. Update with <code>{UPGRADE}</code>{!isDesktop && ' (the browser version runs from source)'}.
@@ -1512,7 +1512,7 @@ function TimeToReview() {
       </p>
       <ul class="note set-sources">
         <li>Code: 300 changed lines an hour, the careful end of the SmartBear/Cisco review study.</li>
-        <li>Description: 200 words a minute.</li>
+        <li>Description: 200 words a minute</li>
         <li>Tests twice as fast, docs six times, deleted lines a third; generated files skipped.</li>
       </ul>
       <label class="set-row set-pace">
@@ -1667,7 +1667,7 @@ function KeyTable<A extends string>({ list, b, setKey, say, fixed = [] }: { list
           ))}
         </tbody>
       </table>
-      {editing && <p class="note">Backspace for no key, Esc to keep it.</p>}
+      {editing && <p class="note">Backspace for no key, Esc to keep it</p>}
     </>
   );
 }
@@ -1690,7 +1690,7 @@ function SlackPick({ m, busy, onSave, onSearch }: { m: SlackMatch; busy: boolean
           </button>
         ))
       ) : (
-        <small class="inline">No one found on Slack.</small>
+        <small class="inline">No one found on Slack</small>
       )}
       <form onSubmit={(e) => (e.preventDefault(), q.trim() && onSearch(q))}>
         <input value={q} onInput={(e) => setQ(e.currentTarget.value)} placeholder="Name, @handle, email, or a link to them or your DM" aria-label="Search Slack" />

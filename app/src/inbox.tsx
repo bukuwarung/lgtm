@@ -117,7 +117,7 @@ export function Inbox({ items }: { items: QueueItem[] | null }) {
       {head}
       <h2>Waiting on your reply</h2>
       {loadErr && <Empty tone="err" action={['Retry', () => (setLoadErr(''), setList(null), setTries((t) => t + 1))]}>Couldn't load your threads. {loadErr}</Empty>}
-      {!count && !loadErr && <Empty tone="ok">Nothing waits on your reply.</Empty>}
+      {!count && !loadErr && <Empty tone="ok">Nothing waits on your reply</Empty>}
       {count > 0 && <p class="note inbox-count">
         {`${[threadCount && `${threadCount} thread${threadCount === 1 ? '' : 's'}`, mentionCount && `${mentionCount} mention${mentionCount === 1 ? '' : 's'}`].filter(Boolean).join(' and ')} in ${open.length} ${T.PR}${open.length === 1 ? '' : 's'}.`}
         {(
@@ -167,7 +167,7 @@ export function Updates({ onGo }: { onGo?: () => void }) {
     location.hash = `/${repo}/pull/${num}`; // opening it clears what it said (main.tsx's route effect)
     onGo?.();
   };
-  if (!list.length) return <p class="note bell-empty">No new updates.</p>;
+  if (!list.length) return <p class="note bell-empty">No new updates</p>;
   return (
     <div class="inbox-updates">
       {list.map((n) => (

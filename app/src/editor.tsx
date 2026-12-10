@@ -213,7 +213,7 @@ export function Editor(p: Props) {
     setTab('preview');
     setAc(null);
     setPreview(null);
-    if (!p.value.trim()) return setPreview({ html: '<p class="note">Nothing to preview.</p>' });
+    if (!p.value.trim()) return setPreview({ html: '<p class="note">Nothing to preview</p>' });
     renderGfm(p.value, p.repo).then((html) => setPreview({ html }), (e) => setPreview({ error: e.message }));
   };
 
