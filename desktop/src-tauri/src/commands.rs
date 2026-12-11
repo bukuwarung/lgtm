@@ -1610,6 +1610,204 @@ fn antigravity_text(input: &str, model: Option<String>, effort: Option<String>, 
     Ok(answer)
 }
 
+/// A fresh empty folder for a run with no copy of the repo (removed after).
+fn empty_dir(tag: &str) -> Result<std::path::PathBuf, String> {
+    let d = std::env::temp_dir().join(format!("lgtm-{tag}-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
+    std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    Ok(d)
+}
+
+/// The same through OpenCode (`opencode run`), as the server's opencodeText(): locked down by a config for this run only
+/// (a private server, --standalone, as its shared one ignores it): everything denied but read, glob and grep in its
+/// folder (the review's copy of the repo), and with no copy, an empty folder and nothing at all; the repo's own config
+/// and Claude Code's files not read. Its session is deleted after unless kept.
+fn opencode_lock(read: bool) -> String {
+    let tools = ["read", "glob", "grep"];
+    let mut policies = vec![json!({ "action": "tool.use", "resource": "*", "effect": "deny" })];
+    let mut agent = vec![json!({ "action": "*", "resource": "*", "effect": "deny" })];
+    if read {
+        policies.extend(tools.iter().map(|t| json!({ "action": "tool.use", "resource": format!("{t}:*"), "effect": "allow" })));
+        agent.extend(tools.iter().map(|t| json!({ "action": t, "resource": "*", "effect": "allow" })));
+        agent.push(json!({ "action": "external_directory", "resource": "*", "effect": "deny" }));
+    }
+    policies.extend(["mcp.use", "plugin.use", "skill.use", "experimental.server.pair"].iter().map(|a| json!({ "action": a, "resource": "*", "effect": "deny" })));
+    json!({ "update": "disable", "snapshots": false, "default_agent": "lgtm", "permissions": [{ "action": "*", "resource": "*", "effect": "deny" }], "policies": policies, "agents": { "lgtm": { "description": "lgtm read-only reviewer", "mode": "primary", "permissions": agent } } }).to_string()
+}
+fn opencode_text(input: &str, model: Option<String>, effort: Option<String>, cwd: Option<String>, on_text: &tauri::ipc::Channel<String>, read: &mut Vec<String>, keep: bool, session_id: &mut Option<String>, tokens: &mut u64) -> Result<String, String> {
+    let model = model.filter(|m| !m.is_empty());
+    let effort = effort.filter(|e| !e.is_empty());
+    if model.as_deref().is_some_and(|m| !re(r"^[\w.-]{1,40}/[\w.:\[\]-]{1,100}$").is_match(m)) || effort.as_deref().is_some_and(|e| !re(r"^[\w-]{1,20}$").is_match(e)) {
+        return Err("Bad request for OpenCode".into());
+    }
+    let empty = if cwd.is_none() { Some(empty_dir("oc")?) } else { None };
+    let dir = cwd.clone().unwrap_or_else(|| empty.as_ref().unwrap().to_string_lossy().to_string());
+    let lock = opencode_lock(cwd.is_some());
+    let pick = model.map(|m| effort.map(|e| format!("{m}#{e}")).unwrap_or(m));
+    let mut args = vec!["run", "--standalone", "--format", "json", "--agent", "lgtm", "--title", "lgtm review"];
+    if let Some(m) = pick.as_deref() {
+        args.extend(["-m", m]);
+    }
+    let env = [("OPENCODE_CONFIG", ""), ("OPENCODE_CONFIG_CONTENT", lock.as_str()), ("OPENCODE_DISABLE_PROJECT_CONFIG", "1"), ("OPENCODE_DISABLE_CLAUDE_CODE", "1"), ("OPENCODE_DISABLE_AUTOUPDATE", "1")];
+    let (mut text, mut error, mut id) = (String::new(), None::<String>, None::<String>);
+    *tokens = 0;
+    let secs = if cwd.is_some() { 600 } else { 300 };
+    let out = crate::cli::run_lines_env("opencode", &args, input, std::time::Duration::from_secs(secs), Some(&dir), &env, |line| {
+        let Ok(e) = serde_json::from_str::<Value>(line) else { return };
+        if id.is_none() {
+            id = e["sessionID"].as_str().map(String::from);
+        }
+        let p = &e["part"];
+        match e["type"].as_str() {
+            Some("step_start") => text.clear(), // the answer is the last step's text
+            Some("text") => {
+                if let Some(t) = p["text"].as_str().filter(|t| !t.is_empty()) {
+                    text.push_str(t);
+                    let _ = on_text.send(t.to_string());
+                }
+            }
+            Some("tool_use") if p["tool"] == "read" && p["state"]["status"] == "completed" => {
+                let i = &p["state"]["input"];
+                if let Some(f) = cwd.as_deref().and_then(|c| i["path"].as_str().or(i["filePath"].as_str()).and_then(|x| rel_to(c, x))) {
+                    if !read.contains(&f) {
+                        read.push(f);
+                    }
+                }
+            }
+            Some("step_finish") => *tokens += ["input", "output", "reasoning"].iter().map(|k| p["tokens"][k].as_u64().unwrap_or(0)).sum::<u64>(),
+            Some("error") => error = e["error"]["message"].as_str().or(e["error"]["type"].as_str()).map(String::from).or(Some("OpenCode failed".into())),
+            _ => {}
+        }
+    });
+    match (&id, keep) {
+        (Some(_), true) => *session_id = id.clone(),
+        (Some(i), false) => {
+            let _ = crate::cli::run_in("opencode", &["session", "delete", i], None, std::time::Duration::from_secs(30), Some(&dir));
+        }
+        _ => {}
+    }
+    if let Some(d) = empty {
+        let _ = std::fs::remove_dir_all(d);
+    }
+    if out.missing {
+        return Err("OpenCode's CLI isn't installed (brew install opencode), or not on the PATH".into());
+    }
+    if let Some(e) = error {
+        return Err(e);
+    }
+    if !out.ok {
+        return Err(last_line(&plain(&out.stderr)));
+    }
+    Ok(text.trim().to_string())
+}
+/// OpenCode's models (`opencode models`: provider/model), named by their model; null when it can't say.
+fn opencode_models() -> Value {
+    let o = run("opencode", &["--standalone", "models"], None, std::time::Duration::from_secs(30));
+    let ok = re(r"^[\w.-]{1,40}/[\w.:\[\]-]{1,100}$");
+    let all: Vec<Value> = o.stdout.lines().map(str::trim).filter(|l| ok.is_match(l)).map(|l| json!({ "id": l, "name": l.split_once('/').map(|x| x.1).unwrap_or(l), "efforts": [] })).collect();
+    if !o.ok || all.is_empty() { Value::Null } else { Value::Array(all) }
+}
+
+/// The same through Grok's CLI, as the server's grokText(): its tools cut to reading (none with no copy of the repo),
+/// everything else disallowed and denied too (deny wins over the allow rules it takes from Claude Code's settings), in
+/// its `minimal` sandbox, asking nothing (dontAsk), Claude Code's and Cursor's MCP servers, hooks, rules and skills not
+/// loaded. Its session is deleted after unless kept.
+const GROK_OFF: &str = "run_terminal_cmd,search_replace,write,web_search,web_fetch,task,Agent,Shell,StrReplace,EditNotebook,Delete,Execute,CallMcpTool,GetMcpTools,FetchMcpResource,ListMcpResources,GenerateImage,GenerateVideo,image_gen,search_tool,use_tool,ask_user_question,AskQuestion,send_feedback,SendFeedback,exit_plan_mode,SwitchMode";
+const GROK_EFFORTS: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+fn grok_env() -> Vec<(String, String)> {
+    let mut env: Vec<(String, String)> = ["CLAUDE", "CURSOR"].iter().flat_map(|w| ["AGENTS", "HOOKS", "MCPS", "RULES", "SKILLS"].map(|k| (format!("GROK_{w}_{k}_ENABLED"), "false".to_string()))).collect();
+    env.extend([("GROK_DISABLE_AUTOUPDATER", "1"), ("GROK_MEMORY", "0"), ("GROK_SUBAGENTS", "0"), ("GROK_WEB_FETCH", "0"), ("GROK_WORKFLOWS", "0"), ("GROK_SANDBOX", "minimal")].map(|(k, v)| (k.to_string(), v.to_string())));
+    env
+}
+fn grok_text(input: &str, model: Option<String>, effort: Option<String>, cwd: Option<String>, on_text: &tauri::ipc::Channel<String>, read: &mut Vec<String>, keep: bool, session_id: &mut Option<String>, tokens: &mut u64) -> Result<String, String> {
+    let model = model.filter(|m| !m.is_empty());
+    let effort = effort.filter(|e| !e.is_empty());
+    if model.as_deref().is_some_and(|m| !re(r"^[\w.\[\]-]{1,80}$").is_match(m)) || effort.as_deref().is_some_and(|e| !GROK_EFFORTS.contains(&e)) {
+        return Err("Bad request for Grok".into());
+    }
+    let empty = if cwd.is_none() { Some(empty_dir("grok")?) } else { None };
+    let dir = cwd.clone().unwrap_or_else(|| empty.as_ref().unwrap().to_string_lossy().to_string());
+    let off = if cwd.is_some() { GROK_OFF.to_string() } else { format!("{GROK_OFF},read_file,grep,list_dir") };
+    let mut args: Vec<String> = ["-p", "-", "--cwd", &dir, "--output-format", "streaming-json", "--permission-mode", "dontAsk", "--sandbox", "minimal", "--max-turns", "60", "--no-memory", "--no-subagents", "--no-plan", "--disable-web-search", "--tools", if cwd.is_some() { "read_file,grep,list_dir" } else { "todo_write" }, "--disallowed-tools", &off].iter().map(|s| s.to_string()).collect();
+    let mut deny = vec!["Bash", "Edit", "Write", "WebFetch", "WebSearch", "MCPTool(*)", "Read(~/.grok/**)"];
+    if cwd.is_none() {
+        deny.extend(["Read", "Grep"]);
+    }
+    for d in deny {
+        args.extend(["--deny".to_string(), d.to_string()]);
+    }
+    if let Some(m) = model {
+        args.extend(["-m".to_string(), m]);
+    }
+    if let Some(e) = effort {
+        args.extend(["--reasoning-effort".to_string(), e]);
+    }
+    let argv: Vec<&str> = args.iter().map(String::as_str).collect();
+    let env = grok_env();
+    let envs: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let (mut text, mut end, mut error) = (String::new(), Value::Null, None::<String>);
+    let secs = if cwd.is_some() { 600 } else { 300 };
+    let out = crate::cli::run_lines_env("grok", &argv, input, std::time::Duration::from_secs(secs), Some(&dir), &envs, |line| {
+        let Ok(e) = serde_json::from_str::<Value>(line) else { return };
+        match e["type"].as_str() {
+            Some("text") => {
+                if let Some(t) = e["data"].as_str().filter(|t| !t.is_empty()) {
+                    text.push_str(t);
+                    let _ = on_text.send(t.to_string());
+                }
+            }
+            Some("tool_call") => text.clear(), // what it said before a tool isn't the answer
+            Some("tool_call_update") if e["status"] == "completed" => {
+                if let Some(f) = cwd.as_deref().and_then(|c| e["rawOutput"]["FileContent"]["absolute_path"].as_str().and_then(|x| rel_to(c, x))) {
+                    if !read.contains(&f) {
+                        read.push(f);
+                    }
+                }
+            }
+            Some("end") => end = e,
+            Some("error") => error = Some(e["message"].as_str().unwrap_or("Grok failed").to_string()),
+            _ => {}
+        }
+    });
+    let id = end["sessionId"].as_str().map(String::from);
+    match (&id, keep) {
+        (Some(_), true) => *session_id = id.clone(),
+        (Some(i), false) => {
+            let i = i.clone();
+            std::thread::spawn(move || crate::cli::run_env("grok", &["sessions", "delete", &i], None, std::time::Duration::from_secs(30), &[("GROK_SANDBOX", "minimal")]));
+        }
+        _ => {}
+    }
+    if let Some(d) = empty {
+        let _ = std::fs::remove_dir_all(d);
+    }
+    let u = &end["usage"];
+    *tokens = ["input_tokens", "output_tokens", "reasoning_tokens"].iter().map(|k| u[k].as_u64().unwrap_or(0)).sum();
+    if out.missing {
+        return Err("Grok's CLI isn't installed (brew install --cask grok-build), or not on the PATH".into());
+    }
+    if !out.ok || error.is_some() || end.is_null() {
+        let last = error.unwrap_or_else(|| last_line(&plain(&out.stderr)));
+        if re(r"(?i)not logged in|unauthori[sz]ed|log ?in").is_match(&last) {
+            return Err("Grok isn't signed in: run `grok login` in Terminal, then try again".into());
+        }
+        return Err(last);
+    }
+    if let Some(r) = end["stopReason"].as_str().filter(|r| *r != "end_turn") {
+        return Err(format!("Grok stopped: {}", r.replace('_', " ")));
+    }
+    Ok(text.trim().to_string())
+}
+/// Grok's models as its CLI last fetched them (~/.grok/agent-host/models_cache.json), with the efforts each takes.
+fn grok_models() -> Value {
+    let Some(d) = std::fs::read_to_string(home().join(".grok").join("agent-host").join("models_cache.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return Value::Null };
+    let ok = re(r"^[\w.\[\]-]{1,80}$");
+    let all: Vec<Value> = d["models"].as_object().into_iter().flat_map(|m| m.values()).filter(|m| m["supportsAgent"] == true && m["name"].as_str().is_some_and(|n| ok.is_match(n))).map(|m| {
+        let efforts: Vec<Value> = m["parameterDefinitions"].as_array().into_iter().flatten().filter(|p| p["id"] == "reasoning_effort").flat_map(|p| p["parameterType"]["enumParameter"]["values"].as_array().cloned().unwrap_or_default()).filter_map(|v| v["value"].as_str().filter(|e| GROK_EFFORTS.contains(e)).map(|e| json!(e))).collect();
+        json!({ "id": m["name"], "name": m["clientDisplayName"].as_str().or(m["name"].as_str()), "efforts": efforts })
+    }).collect();
+    if all.is_empty() { Value::Null } else { Value::Array(all) }
+}
+
 /// Antigravity's models (`agy models`: "<id>\t<label>"), one per model with its efforts from the ids that end in one; null
 /// when it can't say (not signed in). The server's antigravityModels().
 fn antigravity_models() -> Value {
@@ -1845,12 +2043,12 @@ pub struct Provider {
     resume: &'static str,
     archive: Option<fn(&str, bool) -> Result<(), String>>,
     auth: fn() -> Value, // {ok, plan?}: signed in, and on what
-    npm: Option<&'static str>, // its npm package: its newest release (npm_latest)
+    latest: Option<fn() -> Option<String>>, // its newest release
     update: Option<&'static [&'static str]>, // its own update command
 }
 /// (input, model, effort, cwd, on_text, read, keep, session_id, tokens): agent_text's.
 type TextFn = fn(&str, Option<String>, Option<String>, Option<String>, &tauri::ipc::Channel<String>, &mut Vec<String>, bool, &mut Option<String>, &mut u64) -> Result<String, String>;
-static PROVIDERS: [Provider; 4] = [
+static PROVIDERS: [Provider; 6] = [
     Provider {
         id: "claude",
         bin: "claude",
@@ -1864,7 +2062,7 @@ static PROVIDERS: [Provider; 4] = [
         resume: "claude --resume",
         archive: None,
         auth: claude_auth,
-        npm: Some("@anthropic-ai/claude-code"),
+        latest: Some(|| npm_latest("@anthropic-ai/claude-code")),
         update: Some(&["claude", "update"]),
     },
     Provider {
@@ -1879,7 +2077,7 @@ static PROVIDERS: [Provider; 4] = [
         resume: "codex resume",
         archive: Some(codex_archive),
         auth: codex_auth,
-        npm: Some("@openai/codex"),
+        latest: Some(|| npm_latest("@openai/codex")),
         update: Some(&["codex", "update"]), // through how it was installed (Homebrew, npm)
     },
     Provider {
@@ -1898,8 +2096,54 @@ static PROVIDERS: [Provider; 4] = [
             let o = run("agy", &["usage", "--json"], None, std::time::Duration::from_secs(15));
             json!({ "ok": o.ok && serde_json::from_str::<Value>(&o.stdout).is_ok_and(|d| d["status"] == "SUCCESS") })
         },
-        npm: None, // no npm release to compare with
+        latest: None, // no release feed to compare with
         update: None,
+    },
+    Provider {
+        id: "opencode",
+        bin: "opencode",
+        text: opencode_text,
+        models: Some(opencode_models),
+        skill: "",
+        skills: || home().join(".config").join("opencode").join("skills"),
+        mod_on: None,
+        app_resume: None,
+        resume: "opencode -s",
+        archive: None,
+        // Signed in to a provider (`opencode auth list`); its free models need none.
+        auth: || {
+            let o = run("opencode", &["auth", "list", "--format", "json"], None, std::time::Duration::from_secs(15));
+            let names: Vec<String> = serde_json::from_str::<Value>(&o.stdout).ok().and_then(|d| d.as_array().cloned()).unwrap_or_default().iter().filter_map(|p| p["name"].as_str().map(String::from)).collect();
+            if o.ok { json!({ "ok": true, "plan": if names.is_empty() { "Free models".to_string() } else { names.join(", ") } }) } else { json!({ "ok": false }) }
+        },
+        latest: Some(|| npm_latest("@opencode/cli")),
+        update: Some(&["opencode", "upgrade"]),
+    },
+    Provider {
+        id: "grok",
+        bin: "grok",
+        text: grok_text,
+        models: Some(grok_models),
+        skill: "",
+        skills: || home().join(".grok").join("skills"),
+        mod_on: None,
+        app_resume: None,
+        resume: "GROK_SANDBOX=minimal grok -r", // where its sessions are kept depends on the sandbox
+        archive: None,
+        // Signed in, and its plan: its usage answers (`grok usage`, no model call).
+        auth: || {
+            let u = run("grok", &["usage", "--json"], None, std::time::Duration::from_secs(15));
+            match serde_json::from_str::<Value>(&u.stdout).ok().filter(|d| d["status"] == "ok") {
+                Some(d) => json!({ "ok": true, "plan": d["plan"].as_str().map(|p| format!("Grok {p}")) }),
+                None => json!({ "ok": false }),
+            }
+        },
+        // Its newest release from xAI's feed (as its Homebrew cask checks); updated by Homebrew, not by itself.
+        latest: Some(|| {
+            let o = run("curl", &["-fsS", "--max-time", "4", "https://x.ai/cli/unified/latest"], None, std::time::Duration::from_secs(6));
+            Some(o.stdout.trim().to_string()).filter(|v| re(r"^\d+\.\d+\.\d+$").is_match(v))
+        }),
+        update: Some(&["brew", "upgrade", "--cask", "grok-build"]),
     },
     Provider {
         id: "t3",
@@ -1915,7 +2159,7 @@ static PROVIDERS: [Provider; 4] = [
         archive: None,
         // Ready: its app's server answers (`t3 thread list`).
         auth: || json!({ "ok": run("t3", &["thread", "list", "--json"], None, std::time::Duration::from_secs(15)).ok }),
-        npm: None,
+        latest: None,
         update: None,
     },
 ];
@@ -2057,13 +2301,13 @@ fn codex_home() -> std::path::PathBuf {
 pub async fn agents() -> Result<Value, String> {
     let version = |bin: &str| {
         let o = run(bin, &["--version"], None, std::time::Duration::from_secs(15));
-        let v = o.stdout.lines().next().unwrap_or("").trim().trim_start_matches("codex-cli ").trim_start_matches("t3 v").trim_end_matches(" (Claude Code)").to_string();
+        let v = o.stdout.lines().next().unwrap_or("").trim().trim_start_matches("codex-cli ").trim_start_matches("t3 v").trim_start_matches("opencode v").trim_start_matches("grok ").split(" (").next().unwrap_or("").to_string();
         if o.ok && !v.is_empty() { Value::String(v) } else { Value::Null }
     };
     let all: Vec<Value> = PROVIDERS.iter().map(|p| {
         let ver = version(p.bin);
         let found = !ver.is_null();
-        let latest = p.npm.filter(|_| found).and_then(npm_latest);
+        let latest = p.latest.filter(|_| found).and_then(|f| f());
         let mut v = json!({ "id": p.id, "version": ver, "auth": if found { (p.auth)() } else { Value::Null }, "latest": latest });
         if let Some(m) = p.models {
             v["models"] = if found { m() } else { Value::Null };

@@ -851,6 +851,164 @@ async function antigravityText(input, model, effort, onDelta, cwd, read = [], ke
     if (!cwd) await rm(dir, { recursive: true, force: true });
   }
 }
+// The same through OpenCode (`opencode run`, its models: GitHub Copilot's or its own free ones): its answer. Locked down
+// by a config for this run only (OPENCODE_CONFIG_CONTENT, a private server: --standalone, as its shared one ignores it):
+// every permission and tool denied but read, glob and grep inside its folder (the review's copy of the repo), and with
+// no copy, an empty folder and nothing at all. The repo's own opencode.json and Claude Code's files aren't read. A
+// refused action is refused without asking (it can't ask in a run). Its session is deleted after unless kept.
+const OC_READ = ['read', 'glob', 'grep'];
+const opencodeLock = (read) =>
+  JSON.stringify({
+    update: 'disable',
+    snapshots: false,
+    default_agent: 'lgtm',
+    permissions: [{ action: '*', resource: '*', effect: 'deny' }],
+    policies: [
+      { action: 'tool.use', resource: '*', effect: 'deny' },
+      ...(read ? OC_READ.map((t) => ({ action: 'tool.use', resource: `${t}:*`, effect: 'allow' })) : []),
+      ...['mcp.use', 'plugin.use', 'skill.use', 'experimental.server.pair'].map((action) => ({ action, resource: '*', effect: 'deny' })),
+    ],
+    agents: { lgtm: { description: 'lgtm read-only reviewer', mode: 'primary', permissions: [{ action: '*', resource: '*', effect: 'deny' }, ...(read ? [...OC_READ.map((action) => ({ action, resource: '*', effect: 'allow' })), { action: 'external_directory', resource: '*', effect: 'deny' }] : [])] } },
+  });
+const OC_MODEL = /^[\w.-]{1,40}\/[\w.:[\]-]{1,100}$/;
+async function opencodeText(input, model, effort, onDelta, cwd, read = [], keep = null, use = {}) {
+  if ((model && !OC_MODEL.test(model)) || (effort && !/^[\w-]{1,20}$/.test(effort))) throw new Error('Bad request for OpenCode');
+  const dir = cwd ?? (await mkdtemp(join(tmpdir(), 'lgtm-oc-')));
+  const { OPENCODE_CONFIG: _, ...env } = process.env;
+  Object.assign(env, { OPENCODE_CONFIG_CONTENT: opencodeLock(!!cwd), OPENCODE_DISABLE_PROJECT_CONFIG: '1', OPENCODE_DISABLE_CLAUDE_CODE: '1', OPENCODE_DISABLE_AUTOUPDATE: '1' });
+  const args = ['run', '--standalone', '--format', 'json', '--agent', 'lgtm', '--title', 'lgtm review', ...(model ? ['-m', effort ? `${model}#${effort}` : model] : [])];
+  let id = null;
+  try {
+    return await new Promise((resolve, reject) => {
+      const child = spawn('opencode', args, { cwd: dir, env });
+      let text = '', error = null, err = '', buf = '', late = false;
+      use.tokens = 0;
+      const timer = setTimeout(() => ((late = true), child.kill()), cwd ? 600000 : 300000);
+      child.stdout.setEncoding('utf8').on('data', (d) => {
+        buf += d;
+        for (let n; (n = buf.indexOf('\n')) >= 0; buf = buf.slice(n + 1)) {
+          let e;
+          try {
+            e = JSON.parse(buf.slice(0, n));
+          } catch {
+            continue;
+          }
+          id ||= e.sessionID || null;
+          const p = e.part ?? {};
+          if (e.type === 'step_start') text = ''; // the answer is the last step's text: earlier ones say what it reads
+          else if (e.type === 'text' && p.text) (text += p.text), onDelta?.(p.text);
+          else if (e.type === 'tool_use' && cwd && p.tool === 'read' && p.state?.status === 'completed') {
+            const f = relTo(cwd, p.state.input?.path ?? p.state.input?.filePath);
+            if (f && !read.includes(f)) read.push(f);
+          } else if (e.type === 'step_finish') use.tokens += (p.tokens?.input ?? 0) + (p.tokens?.output ?? 0) + (p.tokens?.reasoning ?? 0);
+          else if (e.type === 'error') error = e.error?.message || e.error?.type || 'OpenCode failed';
+        }
+      });
+      child.stderr.setEncoding('utf8').on('data', (d) => (err = (err + d).slice(-8000)));
+      child.stdin.on('error', () => {});
+      child.on('error', (e) => (clearTimeout(timer), reject(e.code === 'ENOENT' ? new Error("OpenCode's CLI isn't installed (brew install opencode), or not on the PATH") : e)));
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        if (late) return reject(new Error('OpenCode took too long and was stopped'));
+        if (code || error) return reject(new Error(error || err.trim().split('\n').pop() || `OpenCode stopped (${code})`));
+        resolve(text.trim());
+      });
+      child.stdin.end(input);
+    });
+  } finally {
+    if (keep && id) keep.id = id;
+    else if (id) await new Promise((ok) => execFile('opencode', ['session', 'delete', id], { cwd: dir, timeout: 30000 }, ok));
+    if (!cwd) await rm(dir, { recursive: true, force: true });
+  }
+}
+// OpenCode's models (`opencode models`: provider/model), named by their model; null when it can't say.
+const opencodeModels = () =>
+  cliOut(['opencode', '--standalone', 'models']).then(
+    (o) => o.split('\n').filter((l) => OC_MODEL.test(l.trim())).map((l) => ({ id: l.trim(), name: l.trim().split('/')[1], efforts: [] })),
+    () => null,
+  );
+
+// The same through Grok's CLI (grok, signed in through Cursor): its answer. Locked down for this run only: its tools
+// cut to reading (read_file, grep, list_dir; none with no copy of the repo), everything else disallowed and denied too
+// (deny wins over the allow rules it takes from Claude Code's settings), in its `minimal` sandbox (reads only its folder),
+// asking nothing (dontAsk: what needs asking is refused), and Claude Code's and Cursor's MCP servers, hooks, rules and
+// skills not loaded. Its session is deleted after unless kept.
+const GROK_OFF = 'run_terminal_cmd,search_replace,write,web_search,web_fetch,task,Agent,Shell,StrReplace,EditNotebook,Delete,Execute,CallMcpTool,GetMcpTools,FetchMcpResource,ListMcpResources,GenerateImage,GenerateVideo,image_gen,search_tool,use_tool,ask_user_question,AskQuestion,send_feedback,SendFeedback,exit_plan_mode,SwitchMode';
+const GROK_DENY = ['Bash', 'Edit', 'Write', 'WebFetch', 'WebSearch', 'MCPTool(*)', 'Read(~/.grok/**)'];
+const GROK_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+const grokEnv = () => ({
+  ...process.env,
+  ...Object.fromEntries(['CLAUDE', 'CURSOR'].flatMap((w) => ['AGENTS', 'HOOKS', 'MCPS', 'RULES', 'SKILLS'].map((k) => [`GROK_${w}_${k}_ENABLED`, 'false']))),
+  GROK_DISABLE_AUTOUPDATER: '1',
+  GROK_MEMORY: '0',
+  GROK_SUBAGENTS: '0',
+  GROK_WEB_FETCH: '0',
+  GROK_WORKFLOWS: '0',
+  GROK_SANDBOX: 'minimal',
+});
+async function grokText(input, model, effort, onDelta, cwd, read = [], keep = null, use = {}) {
+  if ((model && !CLAUDE_MODEL.test(model)) || (effort && !GROK_EFFORTS.includes(effort))) throw new Error('Bad request for Grok');
+  const dir = cwd ?? (await mkdtemp(join(tmpdir(), 'lgtm-grok-')));
+  const args = ['-p', '-', '--cwd', dir, '--output-format', 'streaming-json', '--permission-mode', 'dontAsk', '--sandbox', 'minimal', '--max-turns', '60', '--no-memory', '--no-subagents', '--no-plan', '--disable-web-search', '--tools', cwd ? 'read_file,grep,list_dir' : 'todo_write', '--disallowed-tools', cwd ? GROK_OFF : `${GROK_OFF},read_file,grep,list_dir`, ...[...GROK_DENY, ...(cwd ? [] : ['Read', 'Grep'])].flatMap((d) => ['--deny', d]), ...(model ? ['-m', model] : []), ...(effort ? ['--reasoning-effort', effort] : [])];
+  let id = null;
+  try {
+    return await new Promise((resolve, reject) => {
+      const child = spawn('grok', args, { cwd: dir, env: grokEnv() });
+      let text = '', end = null, error = null, err = '', buf = '', late = false;
+      const timer = setTimeout(() => ((late = true), child.kill()), cwd ? 600000 : 300000);
+      child.stdout.setEncoding('utf8').on('data', (d) => {
+        buf += d;
+        for (let n; (n = buf.indexOf('\n')) >= 0; buf = buf.slice(n + 1)) {
+          let e;
+          try {
+            e = JSON.parse(buf.slice(0, n));
+          } catch {
+            continue;
+          }
+          if (e.type === 'text' && e.data) (text += e.data), onDelta?.(e.data);
+          else if (e.type === 'tool_call') text = ''; // what it said before a tool isn't the answer
+          else if (e.type === 'tool_call_update' && cwd && e.status === 'completed') {
+            const f = relTo(cwd, e.rawOutput?.FileContent?.absolute_path);
+            if (f && !read.includes(f)) read.push(f);
+          } else if (e.type === 'end') (end = e), (id = e.sessionId ?? null);
+          else if (e.type === 'error') error = e.message || 'Grok failed';
+        }
+      });
+      child.stderr.setEncoding('utf8').on('data', (d) => (err = (err + d).slice(-8000)));
+      child.stdin.on('error', () => {});
+      child.on('error', (e) => (clearTimeout(timer), reject(e.code === 'ENOENT' ? new Error("Grok's CLI isn't installed (brew install --cask grok-build), or not on the PATH") : e)));
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        if (late) return reject(new Error('Grok took too long and was stopped'));
+        const u = end?.usage ?? {};
+        use.tokens = (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.reasoning_tokens ?? 0);
+        if (code || error || !end) {
+          const last = error || err.trim().split('\n').pop() || `Grok stopped (${code})`;
+          if (/not logged in|unauthori[sz]ed|log ?in/i.test(last)) return reject(new Error("Grok isn't signed in: run `grok login` in Terminal, then try again"));
+          return reject(new Error(last));
+        }
+        if (end.stopReason && end.stopReason !== 'end_turn') return reject(new Error(`Grok stopped: ${end.stopReason.replace(/_/g, ' ')}`));
+        resolve(text.trim());
+      });
+      child.stdin.end(input);
+    });
+  } finally {
+    if (keep && id) keep.id = id;
+    else if (id) execFile('grok', ['sessions', 'delete', id], { timeout: 30000, env: grokEnv() }, () => {});
+    if (!cwd) await rm(dir, { recursive: true, force: true });
+  }
+}
+// Grok's models, as its CLI last fetched them (~/.grok/agent-host/models_cache.json), with the efforts each takes.
+const grokModels = () =>
+  readFile(join(homedir(), '.grok', 'agent-host', 'models_cache.json'), 'utf8').then(
+    (t) =>
+      Object.values(JSON.parse(t).models ?? {}).filter((m) => m.supportsAgent && CLAUDE_MODEL.test(m.name ?? '')).map((m) => ({
+        id: m.name,
+        name: m.clientDisplayName || m.name,
+        efforts: (m.parameterDefinitions ?? []).filter((p) => p.id === 'reasoning_effort').flatMap((p) => p.parameterType?.enumParameter?.values ?? []).map((v) => v.value).filter((e) => GROK_EFFORTS.includes(e)),
+      })),
+    () => null,
+  );
 // The same through T3 Code (`t3 thread start`, its app's server running): its reply. T3 Code has no read-only mode, so
 // the agent in its thread can run commands and read anything (Settings warns of it); it runs in an empty folder, a T3
 // Code project of LGTM's, and is never given a copy of the repo. `model`: claudeAgent/<slug> or codex/<slug> (t3Models),
@@ -921,7 +1079,7 @@ const antigravityModels = () =>
 
 // The coding agents' CLIs installed (Settings → Coding agents): each one's --version, or null.
 const agentVersion = (bin) =>
-  new Promise((resolve) => execFile(bin, ['--version'], { timeout: 15000 }, (err, stdout) => resolve(err ? null : stdout.trim().split('\n')[0].replace(/^(codex-cli\s+|t3 v)/, '').replace(/\s*\(Claude Code\)$/, '') || null)));
+  new Promise((resolve) => execFile(bin, ['--version'], { timeout: 15000 }, (err, stdout) => resolve(err ? null : stdout.trim().split('\n')[0].replace(/^(codex-cli\s+|t3 v|opencode v|grok\s+)/, '').replace(/\s+\(.*$/, '').replace(/\s*\(Claude Code\)$/, '') || null)));
 // Codex's models as its CLI last fetched them (~/.codex/models_cache.json): the ones it lists, each with the efforts it
 // takes. None (no cache yet): the model is typed.
 const codexModels = () =>
@@ -931,7 +1089,7 @@ const codexModels = () =>
   );
 const detectAgents = () => Promise.all([...Object.entries(AGENT_CLIS).map(async ([id, c]) => {
   const version = await agentVersion(c.bin);
-  const [models, auth, latest] = version ? await Promise.all([c.models?.(), c.auth().catch(() => null), c.npm ? npmLatest(c.npm) : null]) : [];
+  const [models, auth, latest] = version ? await Promise.all([c.models?.(), c.auth().catch(() => null), c.latest?.() ?? null]) : [];
   return { id, version, ...(c.models ? { models: models ?? null } : {}), auth: auth ?? null, latest: latest ?? null };
 })]);
 
@@ -1248,7 +1406,7 @@ const AGENT_CLIS = {
     skill: () => join(homedir(), '.claude', 'skills'),
     // Its record of installed plugins (~/.claude, or CLAUDE_CONFIG_DIR) names it as lgtm-links@<marketplace>.
     mod: async () => Object.keys(JSON.parse(await readFile(join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'plugins', 'installed_plugins.json'), 'utf8').catch(() => '{}'))?.plugins ?? {}).some((k) => k.startsWith('lgtm-links@')),
-    npm: '@anthropic-ai/claude-code', // its newest release (npmLatest)
+    latest: () => npmLatest('@anthropic-ai/claude-code'), // its newest release
     update: ['claude', 'update'],
     // Signed in, and its plan (`claude auth status`).
     auth: () => cliOut(['claude', 'auth', 'status', '--json']).then((o) => {
@@ -1270,7 +1428,7 @@ const AGENT_CLIS = {
       return !!table && !/^\s*enabled\s*=\s*false/m.test(table[1]);
     },
     resume: 'codex resume',
-    npm: '@openai/codex',
+    latest: () => npmLatest('@openai/codex'),
     update: ['codex', 'update'], // through how it was installed (Homebrew, npm)
     // Signed in (`codex login status`), and its ChatGPT plan: only that claim of the sign-in's ID token is read.
     auth: () => cliOut(['codex', 'login', 'status']).then(async (o) => {
@@ -1291,6 +1449,29 @@ const AGENT_CLIS = {
     resume: 'agy --conversation',
     // Signed in: its usage answers (`agy usage`, no model call).
     auth: () => cliOut(['agy', 'usage', '--json']).then((o) => ({ ok: JSON.parse(o).status === 'SUCCESS' }), () => ({ ok: false })),
+  },
+  opencode: {
+    bin: 'opencode',
+    text: (...a) => opencodeText(...a),
+    models: () => opencodeModels(),
+    skill: null,
+    resume: 'opencode -s',
+    latest: () => npmLatest('@opencode/cli'),
+    update: ['opencode', 'upgrade'],
+    // Signed in to a provider (`opencode auth list`); its free models need none.
+    auth: () => cliOut(['opencode', 'auth', 'list', '--format', 'json']).then((o) => ({ ok: true, plan: JSON.parse(o).map((p) => p.name).join(', ') || 'Free models' }), () => ({ ok: false })),
+  },
+  grok: {
+    bin: 'grok',
+    text: (...a) => grokText(...a),
+    models: () => grokModels(),
+    skill: null,
+    resume: 'GROK_SANDBOX=minimal grok -r', // where its sessions are kept depends on the sandbox
+    // Its newest release, from xAI's feed (as its Homebrew cask checks); updated by Homebrew, not by itself.
+    latest: () => fetch('https://x.ai/cli/unified/latest', { signal: AbortSignal.timeout(4000) }).then((r) => (r.ok ? r.text() : null)).then((t) => (/^\d+\.\d+\.\d+$/.test(t?.trim() ?? '') ? t.trim() : null), () => null),
+    update: ['brew', 'upgrade', '--cask', 'grok-build'],
+    // Signed in, and its plan: its usage answers (`grok usage`, no model call).
+    auth: () => cliOut(['grok', 'usage', '--json']).then((o) => JSON.parse(o), () => null).then((u) => (u?.status === 'ok' ? { ok: true, ...(u.plan ? { plan: `Grok ${u.plan}` } : {}) } : { ok: false })),
   },
   t3: {
     bin: 't3',

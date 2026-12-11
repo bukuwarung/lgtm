@@ -70,10 +70,21 @@ fn run_env_in(program: &str, args: &[&str], input: Option<&str>, timeout: Durati
 
 /// As run, with stdout handed over a line at a time as the program writes it (stdout comes back empty).
 /// In `dir` when given (a review's checkout), else here.
-pub fn run_lines_in(program: &str, args: &[&str], input: &str, timeout: Duration, dir: Option<&str>, mut on_line: impl FnMut(&str)) -> Out {
+pub fn run_lines_in(program: &str, args: &[&str], input: &str, timeout: Duration, dir: Option<&str>, on_line: impl FnMut(&str)) -> Out {
+    run_lines_env(program, args, input, timeout, dir, &[], on_line)
+}
+/// The same with environment variables set for it (an empty value: that variable removed).
+pub fn run_lines_env(program: &str, args: &[&str], input: &str, timeout: Duration, dir: Option<&str>, env: &[(&str, &str)], mut on_line: impl FnMut(&str)) -> Out {
     let mut cmd = Command::new(program);
     if let Some(d) = dir {
         cmd.current_dir(d);
+    }
+    for (k, v) in env {
+        if v.is_empty() {
+            cmd.env_remove(k);
+        } else {
+            cmd.env(k, v);
+        }
     }
     let mut child = match cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
         Ok(c) => c,

@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { command, isDesktop, own } from './platform.ts';
 
-export type AgentId = 'claude' | 'codex' | 'antigravity' | 't3';
+export type AgentId = 'claude' | 'codex' | 'antigravity' | 'opencode' | 'grok' | 't3';
 export const AGENTS: Record<AgentId, {
   name: string; // in lgtm's text
   short: string; // in a button
@@ -63,6 +63,28 @@ export const AGENTS: Record<AgentId, {
     // Antigravity's mark (its site's favicon), in full colour.
     markImg: '/antigravity-mark.svg',
     mark: 'M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z',
+  },
+  // OpenCode (the CLI) with the models it's signed in to (GitHub Copilot's, others) or its own free ones.
+  opencode: {
+    name: 'OpenCode',
+    short: 'OpenCode',
+    efforts: [],
+    install: 'brew install opencode',
+    login: 'opencode auth login',
+    noun: 'session',
+    markImg: '/opencode-mark.svg', // its site's mark
+    mark: '',
+  },
+  // xAI's Grok CLI (Grok Build), signed in through Cursor.
+  grok: {
+    name: 'Grok',
+    short: 'Grok',
+    efforts: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+    install: 'brew install --cask grok-build',
+    login: 'grok login',
+    noun: 'session',
+    markImg: '/grok-mark.svg', // grok.com's mark
+    mark: '',
   },
   // T3 Code runs Claude Code and Codex in its threads, through its app's server (t3 thread start); a model is one of
   // theirs (claudeAgent/…, codex/…). It has no read-only mode.

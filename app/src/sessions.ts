@@ -6,7 +6,7 @@ import { agentSkill, archiveSession, claudeFolder, claudeSessionState, type Sess
 import { claudeNewLink } from './prompts.ts';
 
 type Sessions = {
-  start: (prompt: string, folder?: string) => Promise<unknown>; // a new one with the prompt, in the repo's folder if it takes one
+  start: (prompt: string, folder?: string) => Promise<unknown>; // a new one with the prompt, in the repo's folder if it takes one; a string: what it did instead
   open: (id: string, message: boolean) => Promise<string | void>; // an existing one; a note when it did something else instead
   linksNew?: boolean; // a new one is linked to its PR once the agent's app records it (linkNewClaude); else once its skill sends the PR back
   state?: (id: string) => Promise<SessionState>; // its title and what it's doing (working, waiting for you), when its app says
@@ -35,6 +35,15 @@ const SESSIONS: Record<AgentId, Sessions> = {
     start: (prompt, folder) => openAppLink(`antigravity://open?prompt=${encodeURIComponent(prompt)}${folder ? `&project=${encodeURIComponent(folder.split('/').pop()!)}` : ''}`),
     open: () => openAppLink('antigravity://open'),
   },
+  // CLIs alone, with no app to open a new one in: the prompt copied, to paste in it in Terminal; a kept one opens there.
+  opencode: {
+    start: (prompt, folder) => copyText(prompt).then(() => `Copied the prompt: run \`opencode\`${folder ? ` in ${folder}` : ''} in Terminal and paste it`),
+    open: (id) => openAgentSession({ agent: 'opencode', id }),
+  },
+  grok: {
+    start: (prompt, folder) => copyText(prompt).then(() => `Copied the prompt: run \`grok\`${folder ? ` in ${folder}` : ''} in Terminal and paste it`),
+    open: (id) => openAgentSession({ agent: 'grok', id }),
+  },
   // In the T3 Code app (a thread, by its link: the server's AGENT_CLIS.t3.appResume).
   t3: {
     start: (prompt) => openAppLink(`t3code://new?prompt=${encodeURIComponent(prompt.slice(0, 8000))}`),
@@ -54,9 +63,9 @@ export async function startSession(a: AgentId, prompt: string, repo: string, pr?
     await openAppLink(`t3code://new?prompt=${encodeURIComponent(prompt)}${a === 't3' ? '' : `&provider=${a}`}&${where}`);
     return a === 't3' ? 'Drafted in T3 Code: send it there' : `Drafted in T3 Code for ${AGENTS[a].name}: send it there`;
   }
-  await SESSIONS[a].start(prompt, claudeFolder(repo));
+  const did = await SESSIONS[a].start(prompt, claudeFolder(repo));
   if (pr && SESSIONS[a].linksNew) linkNewClaude(repo, pr.n, pr.url);
-  return `Asked in a new ${place(a)}`;
+  return typeof did === 'string' ? did : `Asked in a new ${place(a)}`;
 }
 
 // Back to a session, with a message if there is one: the message is left for it (the user says "check lgtm" there;
