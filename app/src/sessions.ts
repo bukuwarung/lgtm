@@ -44,6 +44,10 @@ const SESSIONS: Record<AgentId, Sessions> = {
     start: (prompt, folder) => copyText(prompt).then(() => `Copied the prompt: run \`grok\`${folder ? ` in ${folder}` : ''} in Terminal and paste it`),
     open: (id) => openAgentSession({ agent: 'grok', id }),
   },
+  kiro: {
+    start: (prompt, folder) => copyText(prompt).then(() => `Copied the prompt: run \`kiro-cli\`${folder ? ` in ${folder}` : ''} in Terminal and paste it`),
+    open: (id) => openAgentSession({ agent: 'kiro', id }),
+  },
   hermes: {
     start: (prompt) => copyText(prompt).then(() => 'Copied the prompt: run `hermes` in Terminal and paste it'),
     open: (id) => openAgentSession({ agent: 'hermes', id }),

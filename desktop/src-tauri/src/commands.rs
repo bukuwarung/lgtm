@@ -1810,6 +1810,98 @@ fn grok_models() -> Value {
     if all.is_empty() { Value::Null } else { Value::Array(all) }
 }
 
+/// The same through Kiro's CLI (`kiro-cli login`), as the server's kiroText(): its v2 engine, pinned (v3 loads a folder's
+/// own hooks, agents and MCP servers), under an agent lgtm writes into the folder it runs in: no tools but reading and
+/// searching, those only inside that folder (anything else needs an approval, which a run on its own refuses), no MCP
+/// servers. Without a copy of the repo, no tools at all. It counts credits, not tokens.
+const KIRO_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+fn kiro_text(input: &str, model: Option<String>, effort: Option<String>, cwd: Option<String>, on_text: &tauri::ipc::Channel<String>, read: &mut Vec<String>, keep: bool, session_id: &mut Option<String>, _tokens: &mut u64) -> Result<String, String> {
+    let model = model.filter(|m| !m.is_empty());
+    let effort = effort.filter(|e| !e.is_empty());
+    if model.as_deref().is_some_and(|m| !re(r"^[\w.\[\]-]{1,80}$").is_match(m)) || effort.as_deref().is_some_and(|e| !KIRO_EFFORTS.contains(&e)) {
+        return Err("Bad request for Kiro".into());
+    }
+    let empty = if cwd.is_none() { Some(empty_dir("kiro")?) } else { None };
+    let dir = std::fs::canonicalize(cwd.clone().map(std::path::PathBuf::from).unwrap_or_else(|| empty.clone().unwrap())).map_err(|e| e.to_string())?.to_string_lossy().to_string();
+    let tools: &[&str] = if cwd.is_some() { &["read", "grep", "glob"] } else { &[] };
+    let inside = json!({ "allowedPaths": [format!("{dir}/**")] });
+    let settings: Map<String, Value> = tools.iter().map(|t| (t.to_string(), inside.clone())).collect();
+    let agents = std::path::Path::new(&dir).join(".kiro").join("agents");
+    std::fs::create_dir_all(&agents).map_err(|e| e.to_string())?;
+    let config = json!({ "name": "lgtm-review", "description": "lgtm: reads this folder only", "prompt": null, "mcpServers": {}, "tools": tools, "toolAliases": {}, "allowedTools": [], "resources": [], "hooks": {}, "toolsSettings": settings, "includeMcpJson": false, "model": null });
+    std::fs::write(agents.join("lgtm-review.json"), config.to_string()).map_err(|e| e.to_string())?;
+    let mut args = vec!["chat", "--no-interactive", "--agent", "lgtm-review", "--agent-engine", "v2", "--output-format", "stream-json", "--wrap", "never"];
+    if let Some(m) = model.as_deref() {
+        args.extend(["--model", m]);
+    }
+    if let Some(e) = effort.as_deref() {
+        args.extend(["--effort", e]);
+    }
+    let (mut text, mut end) = (String::new(), Value::Null);
+    let secs = if cwd.is_some() { 600 } else { 300 };
+    let out = crate::cli::run_lines_in("kiro-cli", &args, input, std::time::Duration::from_secs(secs), Some(&dir), |line| {
+        let Ok(e) = serde_json::from_str::<Value>(line) else { return };
+        if e["type"] == "runFinished" {
+            end = e["data"].clone();
+            return;
+        }
+        let u = &e["data"]["update"];
+        match u["sessionUpdate"].as_str() {
+            Some("agent_message_chunk") => {
+                if let Some(t) = u["content"]["text"].as_str().filter(|t| !t.is_empty()) {
+                    text.push_str(t);
+                    let _ = on_text.send(t.to_string());
+                }
+            }
+            Some("tool_call") => text.clear(), // what it said before a tool isn't the answer
+            Some("tool_call_update") => {
+                text.clear();
+                if cwd.is_none() || u["kind"] != "read" || u["status"] != "completed" {
+                    return;
+                }
+                for o in u["rawInput"]["operations"].as_array().into_iter().flatten() {
+                    if let Some(f) = o["path"].as_str().and_then(|p| rel_to(&dir, p)) {
+                        if !read.contains(&f) {
+                            read.push(f);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    });
+    let id = end["sessionId"].as_str().map(String::from);
+    match (&id, keep) {
+        (Some(_), true) => *session_id = id.clone(),
+        (Some(i), false) => {
+            let _ = crate::cli::run_lines_in("kiro-cli", &["chat", "--delete-session", i], "", std::time::Duration::from_secs(30), Some(&dir), |_| {});
+        }
+        _ => {}
+    }
+    if let Some(d) = empty {
+        let _ = std::fs::remove_dir_all(d);
+    }
+    if out.missing {
+        return Err("Kiro's CLI isn't installed (brew install --cask kiro-cli), or not on the PATH".into());
+    }
+    if !out.ok || end["status"] != "success" {
+        let last = end["error"]["message"].as_str().or(end["error"].as_str()).map(String::from).unwrap_or_else(|| last_line(&plain(&out.stderr)));
+        if re(r"(?i)not logged in|log ?in|unauthori[sz]ed").is_match(&last) {
+            return Err("Kiro isn't signed in: run `kiro-cli login` in Terminal, then try again".into());
+        }
+        return Err(last);
+    }
+    // Its finalText has what it said before its tools too.
+    Ok(Some(text.trim().to_string()).filter(|t| !t.is_empty()).or(end["finalText"].as_str().map(|t| t.trim().to_string())).unwrap_or_default())
+}
+// Kiro's models (`kiro-cli chat --list-models`): those it offers your account.
+fn kiro_models() -> Value {
+    let o = run("kiro-cli", &["chat", "--list-models", "--format", "json"], None, std::time::Duration::from_secs(20));
+    let ok = re(r"^[\w.\[\]-]{1,80}$");
+    let all: Vec<Value> = serde_json::from_str::<Value>(&o.stdout).ok().and_then(|d| d["models"].as_array().cloned()).unwrap_or_default().into_iter().filter(|m| m["model_id"].as_str().is_some_and(|i| ok.is_match(i))).map(|m| json!({ "id": m["model_id"], "name": m["model_name"].as_str().or(m["model_id"].as_str()) })).collect();
+    if all.is_empty() { Value::Null } else { Value::Array(all) }
+}
+
 /// The same through Hermes Agent (`hermes chat`, run by its gateway with the provider and model set up in it), as the
 /// server's hermesText(): no tools at all (its file tools can't be kept to reading), so the PR's text only, never a copy of
 /// the repo; the repo's rules and its memory and skills not loaded. 30 minutes, for local models. Its session is deleted
@@ -2014,7 +2106,7 @@ fn review_worktree(l: &Local, at: Option<String>) -> Option<Worktree> {
     let dir = at.unwrap_or_else(|| std::env::temp_dir().join(format!("lgtm-review-{}-{nonce}", std::process::id())).to_string_lossy().to_string());
     let _ = git(&main, &["worktree", "prune"]); // a copy of it removed before: its old record goes first
     // No hooks: a repo's own (a relative core.hooksPath, as husky sets) would run from the checked-out tree.
-    git(&main, &["-c", "core.hooksPath=/dev/null", "worktree", "add", "--detach", "--quiet", &dir, &l.sha]).ok()?;
+    git(&main, &["-c", "core.hooksPath=/dev/null", "-c", "core.symlinks=false", "worktree", "add", "--detach", "--quiet", &dir, &l.sha]).ok()?; // no symlinks (each a file holding its target): one could lead an agent's reads out of the copy
     Some(Worktree { dir, main })
 }
 
@@ -2105,7 +2197,7 @@ pub struct Provider {
 }
 /// (input, model, effort, cwd, on_text, read, keep, session_id, tokens): agent_text's.
 type TextFn = fn(&str, Option<String>, Option<String>, Option<String>, &tauri::ipc::Channel<String>, &mut Vec<String>, bool, &mut Option<String>, &mut u64) -> Result<String, String>;
-static PROVIDERS: [Provider; 7] = [
+static PROVIDERS: [Provider; 8] = [
     Provider {
         id: "claude",
         bin: "claude",
@@ -2202,6 +2294,34 @@ static PROVIDERS: [Provider; 7] = [
             Some(o.stdout.trim().to_string()).filter(|v| re(r"^\d+\.\d+\.\d+$").is_match(v))
         }),
         update: Some(&["brew", "upgrade", "--cask", "grok-build"]),
+    },
+    Provider {
+        id: "kiro",
+        bin: "kiro-cli",
+        text: kiro_text,
+        models: Some(kiro_models),
+        skill: "",
+        skills: || home().join(".kiro").join("skills"),
+        mod_on: None,
+        app_resume: None,
+        resume: "kiro-cli chat --resume-id", // from the folder it ran in
+        archive: None,
+        // Signed in (`kiro-cli whoami`, no model call), with what it signed in with.
+        auth: || {
+            let o = run("kiro-cli", &["whoami", "--format", "json"], None, std::time::Duration::from_secs(15));
+            match serde_json::from_str::<Value>(&o.stdout).ok().filter(|w| w["accountType"].is_string()) {
+                Some(w) => json!({ "ok": true, "plan": w["provider"].as_str().map(|p| format!("Kiro · {p} sign-in")) }),
+                None => json!({ "ok": false }),
+            }
+        },
+        // Its newest release, as its own check says; updated by Homebrew, as installed.
+        latest: Some(|| {
+            let o = run("kiro-cli", &["update", "--check"], None, std::time::Duration::from_secs(20));
+            let mut v: Vec<Vec<u64>> = re(r"\d+\.\d+\.\d+").find_iter(&o.stdout).map(|m| m.as_str().split('.').filter_map(|n| n.parse().ok()).collect()).collect();
+            v.sort();
+            v.pop().map(|n| n.iter().map(|x| x.to_string()).collect::<Vec<_>>().join("."))
+        }),
+        update: Some(&["brew", "upgrade", "--cask", "kiro-cli"]),
     },
     Provider {
         id: "hermes",
@@ -2453,7 +2573,7 @@ fn codex_limits() -> Option<Value> {
 pub async fn agents() -> Result<Value, String> {
     let version = |bin: &str| {
         let o = run(bin, &["--version"], None, std::time::Duration::from_secs(15));
-        let v = o.stdout.lines().next().unwrap_or("").trim().trim_start_matches("codex-cli ").trim_start_matches("t3 v").trim_start_matches("opencode v").trim_start_matches("grok ").trim_start_matches("Hermes Agent v").split(" (").next().unwrap_or("").to_string();
+        let v = o.stdout.lines().next().unwrap_or("").trim().trim_start_matches("codex-cli ").trim_start_matches("t3 v").trim_start_matches("opencode v").trim_start_matches("grok ").trim_start_matches("Hermes Agent v").trim_start_matches("kiro-cli ").split(" (").next().unwrap_or("").to_string();
         if o.ok && !v.is_empty() { Value::String(v) } else { Value::Null }
     };
     let all: Vec<Value> = PROVIDERS.iter().map(|p| {

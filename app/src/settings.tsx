@@ -260,7 +260,7 @@ function AutoAgent() {
         </span>
         {ticked && <AgentUsage agent={a} />}
       </span>
-      {ticked && <AgentLimit agent={a} />}
+      {ticked && (AGENTS[a].credits ? <small class="auto-agent-limit">counts credits, not tokens: no daily limit</small> : <AgentLimit agent={a} />)}
     </li>
   );
   return (

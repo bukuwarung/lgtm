@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { command, isDesktop, own } from './platform.ts';
 
-export type AgentId = 'claude' | 'codex' | 'antigravity' | 'opencode' | 'grok' | 'hermes' | 't3';
+export type AgentId = 'claude' | 'codex' | 'antigravity' | 'opencode' | 'grok' | 'kiro' | 'hermes' | 't3';
 export const AGENTS: Record<AgentId, {
   name: string; // in lgtm's text
   short: string; // in a button
@@ -27,6 +27,7 @@ export const AGENTS: Record<AgentId, {
   warning?: [string, string]; // a risk in using it: in a word (its status), and in full (its settings)
   offAtFirst?: boolean; // switched off until you switch it on
   repoCopy?: false; // can't be kept to a copy of the repo: given the PR's text only, never asked to read the repo
+  credits?: true; // counts credits, not tokens: no daily token limit for it
 }> = {
   claude: {
     name: 'Claude Code',
@@ -86,6 +87,18 @@ export const AGENTS: Record<AgentId, {
     noun: 'session',
     markImg: '/grok-mark.svg', // grok.com's mark
     mark: '',
+  },
+  // AWS's Kiro CLI, under an agent lgtm writes that reads only the folder it runs in.
+  kiro: {
+    name: 'Kiro',
+    short: 'Kiro',
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    install: 'brew install --cask kiro-cli',
+    login: 'kiro-cli login',
+    noun: 'session',
+    markImg: '/kiro-mark.svg', // kiro.dev's mark
+    mark: '',
+    credits: true,
   },
   // Nous Research's Hermes Agent, with the provider and model set up in it (a local one too). It can't be kept to reading,
   // so it reads nothing: it reviews from the PR's text alone.

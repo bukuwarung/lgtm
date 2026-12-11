@@ -999,6 +999,74 @@ async function grokText(input, model, effort, onDelta, cwd, read = [], keep = nu
     if (!cwd) await rm(dir, { recursive: true, force: true });
   }
 }
+// The same through Kiro's CLI (`kiro-cli login`), as grokText: its v2 engine, pinned (v3 loads a folder's own hooks, agents
+// and MCP servers), under an agent lgtm writes into the folder it runs in: no tools but reading and searching, those only
+// inside that folder (anything else needs an approval, which a run on its own refuses), no MCP servers. Without a
+// copy of the repo, no tools at all. It counts credits, not tokens.
+const KIRO_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+async function kiroText(input, model, effort, onDelta, cwd, read = [], keep = null) {
+  if ((model && !CLAUDE_MODEL.test(model)) || (effort && !KIRO_EFFORTS.includes(effort))) throw new Error('Bad request for Kiro');
+  const dir = realpathSync(cwd ?? (await mkdtemp(join(tmpdir(), 'lgtm-kiro-'))));
+  const tools = cwd ? ['read', 'grep', 'glob'] : [];
+  await mkdir(join(dir, '.kiro', 'agents'), { recursive: true });
+  await writeFile(
+    join(dir, '.kiro', 'agents', 'lgtm-review.json'),
+    JSON.stringify({ name: 'lgtm-review', description: 'lgtm: reads this folder only', prompt: null, mcpServers: {}, tools, toolAliases: {}, allowedTools: [], resources: [], hooks: {}, toolsSettings: Object.fromEntries(tools.map((t) => [t, { allowedPaths: [`${dir}/**`] }])), includeMcpJson: false, model: null }),
+  );
+  const args = ['chat', '--no-interactive', '--agent', 'lgtm-review', '--agent-engine', 'v2', '--output-format', 'stream-json', '--wrap', 'never', ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : [])];
+  let id = null;
+  try {
+    return await new Promise((resolve, reject) => {
+      const child = spawn('kiro-cli', args, { cwd: dir });
+      let text = '', end = null, err = '', buf = '', late = false;
+      const timer = setTimeout(() => ((late = true), child.kill()), cwd ? 600000 : 300000);
+      child.stdout.setEncoding('utf8').on('data', (d) => {
+        buf += d;
+        for (let n; (n = buf.indexOf('\n')) >= 0; buf = buf.slice(n + 1)) {
+          let e;
+          try {
+            e = JSON.parse(buf.slice(0, n));
+          } catch {
+            continue;
+          }
+          const u = e.type === 'sessionUpdate' ? e.data?.update ?? {} : {};
+          if (u.sessionUpdate === 'agent_message_chunk' && u.content?.text) (text += u.content.text), onDelta?.(u.content.text);
+          else if (u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update') text = ''; // what it said before a tool isn't the answer
+          if (u.sessionUpdate === 'tool_call_update' && cwd && u.kind === 'read' && u.status === 'completed')
+            for (const o of u.rawInput?.operations ?? []) {
+              const f = relTo(dir, o.path);
+              if (f && !read.includes(f)) read.push(f);
+            }
+          else if (e.type === 'runFinished') (end = e.data ?? {}), (id = end.sessionId ?? null);
+        }
+      });
+      child.stderr.setEncoding('utf8').on('data', (d) => (err = (err + d).slice(-8000)));
+      child.stdin.on('error', () => {});
+      child.on('error', (e) => (clearTimeout(timer), reject(e.code === 'ENOENT' ? new Error("Kiro's CLI isn't installed (brew install --cask kiro-cli), or not on the PATH") : e)));
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        if (late) return reject(new Error('Kiro took too long and was stopped'));
+        if (code || !end || end.status !== 'success') {
+          const last = end?.error?.message || end?.error || err.trim().split('\n').pop() || `Kiro stopped (${code})`;
+          if (/not logged in|log ?in|unauthori[sz]ed/i.test(String(last))) return reject(new Error("Kiro isn't signed in: run `kiro-cli login` in Terminal, then try again"));
+          return reject(new Error(String(last)));
+        }
+        resolve((text.trim() || end.finalText || '').trim()); // its finalText has what it said before its tools too
+      });
+      child.stdin.end(input);
+    });
+  } finally {
+    if (keep && id) keep.id = id;
+    else if (id) await new Promise((ok) => execFile('kiro-cli', ['chat', '--delete-session', id], { cwd: dir, timeout: 30000 }, () => ok()));
+    if (!cwd) await rm(dir, { recursive: true, force: true });
+  }
+}
+// Kiro's models (`kiro-cli chat --list-models`): those it offers your account.
+const kiroModels = () =>
+  cliOut(['kiro-cli', 'chat', '--list-models', '--format', 'json']).then(
+    (o) => (JSON.parse(o).models ?? []).filter((m) => CLAUDE_MODEL.test(m.model_id ?? '')).map((m) => ({ id: m.model_id, name: m.model_name || m.model_id })),
+    () => null,
+  );
 // Grok's models, as its CLI last fetched them (~/.grok/agent-host/models_cache.json), with the efforts each takes.
 const grokModels = () =>
   readFile(join(homedir(), '.grok', 'agent-host', 'models_cache.json'), 'utf8').then(
@@ -1126,7 +1194,7 @@ const antigravityModels = () =>
 
 // The coding agents' CLIs installed (Settings → Coding agents): each one's --version, or null.
 const agentVersion = (bin) =>
-  new Promise((resolve) => execFile(bin, ['--version'], { timeout: 15000 }, (err, stdout) => resolve(err ? null : stdout.trim().split('\n')[0].replace(/^(codex-cli\s+|t3 v|opencode v|grok\s+|Hermes Agent v)/, '').replace(/\s+\(.*$/, '').replace(/\s*\(Claude Code\)$/, '') || null)));
+  new Promise((resolve) => execFile(bin, ['--version'], { timeout: 15000 }, (err, stdout) => resolve(err ? null : stdout.trim().split('\n')[0].replace(/^(codex-cli\s+|t3 v|opencode v|grok\s+|Hermes Agent v|kiro-cli\s+)/, '').replace(/\s+\(.*$/, '').replace(/\s*\(Claude Code\)$/, '') || null)));
 // Codex's models as its CLI last fetched them (~/.codex/models_cache.json): the ones it lists, each with the efforts it
 // takes. None (no cache yet): the model is typed.
 const codexModels = () =>
@@ -1311,7 +1379,7 @@ async function reviewWorktree({ repo, sha, folder }, at = null) {
   if (!(await git(co.dir, ['cat-file', '-e', `${sha}^{commit}`]).then(() => true, () => false))) await git(co.dir, ['fetch', '--quiet', '--no-tags', co.remote, sha]);
   const dir = at ?? join(tmpdir(), `lgtm-review-${randomBytes(6).toString('hex')}`);
   await git(co.dir, ['worktree', 'prune']); // a copy of it removed before: its old record goes first
-  await git(co.dir, ['-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--detach', '--quiet', dir, sha]); // no hooks: a repo's own (a relative core.hooksPath, as husky sets) would run from the checked-out tree
+  await git(co.dir, ['-c', 'core.hooksPath=/dev/null', '-c', 'core.symlinks=false', 'worktree', 'add', '--detach', '--quiet', dir, sha]); // no hooks: a repo's own (a relative core.hooksPath, as husky sets) would run from the checked-out tree; no symlinks (each a file holding its target): one could lead an agent's reads out of the copy
   return { dir, done: () => git(co.dir, ['worktree', 'remove', '--force', dir]).catch(() => rm(dir, { recursive: true, force: true })) };
 }
 
@@ -1553,6 +1621,18 @@ const AGENT_CLIS = {
       Promise.all(['whoami --format json', 'usage --json'].map((a) => cliOut(['grok', ...a.split(' ')]).then(JSON.parse, () => null))).then(([who, u]) =>
         who?.isAuthenticated ? { ok: true, ...(u?.plan ? { plan: `Grok ${u.plan}` } : {}) } : { ok: false },
       ),
+  },
+  kiro: {
+    bin: 'kiro-cli',
+    text: (...a) => kiroText(...a),
+    models: () => kiroModels(),
+    skill: null,
+    resume: 'kiro-cli chat --resume-id', // from the folder it ran in
+    // Its newest release, as its own check says; updated by Homebrew, as installed.
+    latest: () => cliOut(['kiro-cli', 'update', '--check']).then((o) => (o.match(/\d+\.\d+\.\d+/g) ?? []).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))[0] ?? null, () => null),
+    update: ['brew', 'upgrade', '--cask', 'kiro-cli'],
+    // Signed in (`kiro-cli whoami`, no model call), with what it signed in with.
+    auth: () => cliOut(['kiro-cli', 'whoami', '--format', 'json']).then(JSON.parse, () => null).then((w) => (w?.accountType ? { ok: true, ...(w.provider ? { plan: `Kiro · ${w.provider} sign-in` } : {}) } : { ok: false })),
   },
   hermes: {
     bin: 'hermes',
