@@ -86,40 +86,42 @@ export const agentBusy = (i: Pick<QueueItem, 'id'> & { headSha?: string }) => {
 // The PRs waiting for my review: each reviewed once, then again only when I'm asked to review it again (a new review
 // request, with new commits): that time only the changes since its last run. Queued, two run at a time. A run left
 // "running" by a closed window starts again.
-// At most this many tokens a day for automatic runs (Settings → Coding agents, in thousands); 0, no limit. Tokens, as
-// the agents' own limits go, not runs: a re-review of a few lines costs little.
-export const agentBudget = () => {
+// At most this many tokens a day for an agent's automatic runs (Settings → Reviewing, in thousands; until set, the one
+// limit there was for all of them); 0, no limit. Each its own: their quotas are. Tokens, as the agents' own limits go,
+// not runs: a re-review of a few lines costs little.
+export const agentBudget = (a: AgentId) => {
   try {
-    return Math.max(0, Number(localStorage.getItem(own('agentReviewTokens')) ?? 2000) || 0) * 1000;
+    return Math.max(0, Number(localStorage.getItem(own(`agentReviewTokens.${a}`)) ?? localStorage.getItem(own('agentReviewTokens')) ?? 2000) || 0) * 1000;
   } catch {
     return 2_000_000;
   }
 };
-export const tokensToday = () => {
+// An agent's tokens on automatic runs today.
+export const tokensToday = (a: AgentId) => {
   const today = new Date().toDateString();
-  return Object.values(all()).filter((r) => !r.manual && r.day === today).reduce((n, r) => n + (r.tokens ?? 0), 0);
+  return Object.values(all()).filter((r) => !r.manual && r.day === today && r.by === AGENTS[a].name).reduce((n, r) => n + (r.tokens ?? 0), 0);
 };
 // ponytail: checked as each run starts, so the two running at once can go over by what they use.
-const overBudget = () => agentBudget() > 0 && tokensToday() >= agentBudget();
+const overBudget = (a: AgentId) => agentBudget(a) > 0 && tokensToday(a) >= agentBudget(a);
 let active = 0;
 const queue: (Target & { manual?: boolean; agent: AgentId; since?: string; tried?: string[] })[] = [];
 // Agents out of quota, until when: skipped for automatic reviews meanwhile. ponytail: a guessed 30 minutes, as the CLIs
 // don't say when their limit resets.
 const resting = new Map<AgentId, number>();
 const QUOTA = /usage limit|hit your limit|rate.?limit|quota|resource.?exhausted|too many requests|\b429\b|credit balance|out of credits/i;
-// Who reviews next: the first in `order` not tried yet (`tried`: their names) and not out of quota. For a new review
-// with all of them out of quota, the first anyway; for a fallback, none.
-export const pickAgent = (order: AgentId[], tried: string[], rest: Map<AgentId, number>, now: number): AgentId | null => {
-  const left = order.filter((a) => !tried.includes(AGENTS[a].name));
+// Who reviews next: the first in `order` not tried yet (`tried`: their names), not over its daily limit (`full`) and not
+// out of quota. For a new review with all of those out of quota, the first anyway; for a fallback, none. None at all
+// when each is tried or over its limit.
+export const pickAgent = (order: AgentId[], tried: string[], rest: Map<AgentId, number>, now: number, full: (a: AgentId) => boolean = () => false): AgentId | null => {
+  const left = order.filter((a) => !tried.includes(AGENTS[a].name) && !full(a));
   return left.find((a) => !((rest.get(a) ?? 0) > now)) ?? (tried.length ? null : left[0] ?? null);
 };
-const nextAgent = (tried: string[] = []) => pickAgent(autoAgents(), tried, resting, Date.now());
+const nextAgent = (tried: string[] = []) => pickAgent(autoAgents(), tried, resting, Date.now(), overBudget);
 const inflight = new Set<string>(); // queued or running in this window
 export async function reviewWithAgents(waiting: QueueItem[]) {
   if (!agentReviewOn() || own(KEY) === KEY) return; // not before lgtm knows whose runs these are
   await detectAgents();
-  const agent = nextAgent();
-  if (!agent) return; // none installed and on
+  if (!autoAgent()) return; // none installed and on
   const today = new Date().toDateString();
   for (const i of waiting) {
     const r = all()[i.id];
@@ -134,7 +136,9 @@ export async function reviewWithAgents(waiting: QueueItem[]) {
       }
       if (r.state === 'done') since = r.version; // else from where the failed one started
     }
-    if (overBudget()) {
+    const agent = nextAgent();
+    if (!agent) {
+      // Every agent in the list over its limit for today.
       if (r?.state !== 'limited') set(i.id, { version: i.headSha, state: 'limited', at: Date.now(), since });
       continue;
     }
@@ -164,14 +168,19 @@ export function reviewNow(i: Target, agent: AgentId) {
 function pump() {
   while (active < 2 && queue.length) {
     const i = queue.shift()!;
-    const v = i.headSha ?? '', manual = i.manual, by = AGENTS[i.agent].name;
+    const v = i.headSha ?? '', manual = i.manual;
     const { day, asked, since } = all()[i.id] ?? {};
-    const instead = i.tried?.join('; ');
-    if (!manual && overBudget()) {
-      set(i.id, { version: v, state: 'limited', at: Date.now(), since });
-      inflight.delete(i.id);
-      continue;
+    // Its agent over its limit since it was queued: the next one in the list, else it waits for tomorrow.
+    if (!manual && overBudget(i.agent)) {
+      const next = nextAgent(i.tried?.map((t) => t.slice(0, t.indexOf(':'))));
+      if (!next) {
+        set(i.id, { version: v, state: 'limited', at: Date.now(), since });
+        inflight.delete(i.id);
+        continue;
+      }
+      i.agent = next;
     }
+    const by = AGENTS[i.agent].name, instead = i.tried?.join('; ');
     const base = { version: v, day, manual, by, asked, since, ...(instead ? { instead } : {}) };
     active++;
     const at = Date.now();

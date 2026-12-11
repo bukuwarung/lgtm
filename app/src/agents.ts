@@ -43,6 +43,7 @@ export const AGENTS: Record<AgentId, {
   },
   codex: {
     name: 'Codex',
+    markImg: '/codex-mark.svg', // the ChatGPT app's, as Codex's app now is
     short: 'Codex',
     efforts: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
     install: 'brew install codex',

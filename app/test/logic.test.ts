@@ -1928,4 +1928,7 @@ test('automatic reviews fall back down the agents list', async () => {
   assert.equal(pickAgent([...order], [], resting, 150), 'claude'); // rested
   assert.equal(pickAgent(['claude'], [], resting, 50), 'claude'); // the only one: tried anyway
   assert.equal(pickAgent(['claude', 'codex'], ['Codex'], resting, 50), null); // fallback to one out of quota: none
+  const full = (a: string) => a === 'claude';
+  assert.equal(pickAgent([...order], [], none, 0, full), 'codex'); // over its daily limit: skipped
+  assert.equal(pickAgent(['claude'], [], none, 0, full), null); // the only one, over its limit: none (it waits)
 });

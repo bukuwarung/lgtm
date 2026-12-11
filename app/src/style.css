@@ -2334,3 +2334,9 @@ p.note .agents-checked:hover { color: var(--fg); }
 .auto-agents .set-steps li.still { cursor: default; }
 @media (prefers-reduced-motion: reduce) { .auto-agents .set-steps li { transition: none; } }
 .auto-agents .set-steps li small { display: inline; margin-left: 4px; }
+.auto-agent-limit { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; cursor: default; }
+.auto-agent-limit small { color: var(--muted); white-space: nowrap; }
+.auto-agents .set-steps { max-width: 640px; }
+.auto-agent-limit { gap: 2px; font-size: calc(12px * var(--ts)); }
+.auto-agent-limit button.select { height: auto; min-height: 0; padding: 2px 22px 2px 6px; background-position-x: calc(100% - 6px); font-size: inherit; color: var(--muted); background-color: transparent; border-color: transparent; box-shadow: none; }
+.auto-agent-limit button.select:is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--fg); border-color: var(--border); }

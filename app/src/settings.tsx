@@ -1,4 +1,4 @@
-import { tokensToday } from './agentreview.ts';
+import { agentBudget, tokensToday } from './agentreview.ts';
 import { learnFromHistory, seenGuideChange, showGuideChange } from './reviewguide.ts';
 import { lineDiff } from './diff.ts';
 import { PROMPTS, fillPrompt, type PromptKind } from './prompts.ts';
@@ -167,22 +167,19 @@ function ReadingSteps() {
   );
 }
 
-// How many tokens automatic reviews take a day, at most (agentreview.ts); ones you ask for don't count.
-function AgentLimit() {
-  const [limit, setLimit] = useStoredValue('agentReviewTokens', '2000'); // thousands; 0, no limit
-  const k = (n: number) => (n >= 1000 ? `${+(n / 1000).toFixed(1)}M` : `${n}k`);
+// How many tokens an agent's automatic reviews take a day, at most (agentreview.ts): its row's own limit, by its use today.
+const kTokens = (n: number) => (n >= 1000 ? `${+(n / 1000).toFixed(1)}M` : `${n}k`);
+function AgentLimit({ agent }: { agent: AgentId }) {
+  const [limit, setLimit] = useStoredValue(`agentReviewTokens.${agent}`, String(agentBudget(agent) / 1000)); // thousands; 0, no limit
+  const used = tokensToday(agent);
   const choices = [...new Set([500, 1000, 2000, 5000, 10000, 0, Number(limit) || 0])];
   return (
-    <label class="set-row">
-      <span>
-        Up to{' '}
-        <Select value={String(Number(limit) || 0)} onChange={(e) => setLimit(e.currentTarget.value)} aria-label="Tokens a day for automatic reviews">
-          {choices.map((n) => <option value={String(n)}>{n ? `${k(n)} tokens` : 'any number of tokens'}</option>)}
-        </Select>{' '}
-        a day
-        <small>{tokensToday() >= 500 ? k(Math.round(tokensToday() / 1000)) : 'None'} used today, as the agents count them (cache reads left out). A review takes about 20k–300k. Reviews you ask for don't count.</small>
-      </span>
-    </label>
+    <span class="auto-agent-limit">
+      <small>{used >= 500 ? kTokens(Math.round(used / 1000)) : 'None'} used today ·</small>
+      <Select value={String(Number(limit) || 0)} onChange={(e) => setLimit(e.currentTarget.value)} aria-label={`Tokens a day for ${AGENTS[agent].name}'s automatic reviews`}>
+        {choices.map((n) => <option value={String(n)}>{n ? `up to ${kTokens(n)} a day` : 'no limit'}</option>)}
+      </Select>
+    </span>
   );
 }
 
@@ -217,7 +214,7 @@ function AutoAgent() {
   };
   const grab = (e: PointerEvent) => {
     const el = e.currentTarget as HTMLElement;
-    if (e.button !== 0 || used.length < 2 || (e.target as Element).closest('input') || list.current?.closest('fieldset')?.disabled) return;
+    if (e.button !== 0 || used.length < 2 || (e.target as Element).closest('input, button') || list.current?.closest('fieldset')?.disabled) return;
     e.preventDefault();
     const rows = [...list.current!.children] as HTMLElement[];
     const from = rows.indexOf(el), y0 = e.clientY;
@@ -253,13 +250,16 @@ function AutoAgent() {
       <span>
         <b>{AGENTS[a].name}</b> <small>{!ticked ? 'not used' : used.length < 2 ? '' : k ? `if ${AGENTS[used[k - 1]].name} can't` : 'first'}</small>
       </span>
+      {ticked && <AgentLimit agent={a} />}
     </li>
   );
   return (
     <div class="auto-agents">
       <span>
         Reviewed by, in this order
-        <small>Drag them into order. When one fails or runs out of quota, the next one reviews the {T.PR}; one out of quota is skipped for half an hour.</small>
+        <small>
+          Drag them into order. When one fails, runs out of quota or reaches its daily limit, the next one reviews the {T.PR}; one out of quota is skipped for half an hour. Tokens as each agent counts them (cache reads left out): a review takes about 20k–300k. Reviews you ask for don't count.
+        </small>
       </span>
       <ol class="set-steps" ref={list}>
         {used.map((a, k) => row(a, k, true))}
@@ -754,7 +754,6 @@ export function Settings() {
         >
           <AutoAgent />
           <AgentPost />
-          <AgentLimit />
           <Flag k="agentReviewOwn" initial={false} label={`Your own ${T.PRs} too`} hint={`Once each, when it's ready for review (not a draft). Again from its Agents menu.`} demo />
         </Flag>
         <Flag
