@@ -230,7 +230,7 @@ function ReviewGuide() {
   return (
     <div class="set-guide">
       <textarea rows={10} value={text} placeholder="Empty until your first review with comments in it." onChange={(e) => setText(e.currentTarget.value)} aria-label="Your review guide" />
-      <small>{from ? `Last learnt from ${from.pr}, ${ago(from.at)}, by ${from.by}. ` : ''}Yours to edit: the agent starts from what's here. The prompt it learns with: Prompts, above.</small>
+      <small>{from ? `Last learnt from ${from.pr}, ${ago(from.at)}, by ${from.by}. ` : ''}Yours to edit: the agent starts from what's here. The prompt it learns with: Prompts, above. Kept on this Mac for this account, in ~/.config/lgtm/review-guide.md for Claude Code's and Codex's lgtm-review skill.</small>
       {diff && (
         <details class="guide-change" ref={change}>
           <summary>
@@ -280,12 +280,12 @@ function Flag({ k, initial, label, hint, demo, live, children }: { k: string; in
           {hint && <small>{hint}</small>}
         </span>
       </label>
+      {demo && <DemoPair k={k} active={on} pick={toggle} />}
       {children && (
         <fieldset class="set-sub" disabled={!on}>
           {children}
         </fieldset>
       )}
-      {demo && <DemoPair k={k} active={on} pick={toggle} />}
     </div>
   );
 }
@@ -687,16 +687,16 @@ export function Settings() {
           hint={`Each ${T.PR} new to Needs your review, and what changed on a re-review. Findings go on it under your name, starting with 🤖.`}
           demo
         >
-          <Flag k="agentReviewOwn" initial={false} label={`Your own ${T.PRs} too`} hint={`Once each, when it's ready for review (not a draft). Again from its Agents menu.`} demo />
           <AutoAgent />
           <AgentPost />
           <AgentLimit />
+          <Flag k="agentReviewOwn" initial={false} label={`Your own ${T.PRs} too`} hint={`Once each, when it's ready for review (not a draft). Again from its Agents menu.`} demo />
         </Flag>
         <Flag
           k="learnReviewGuide"
           initial={false}
           label="Learn your review guide from your reviews"
-          hint="After each review you send, your coding agent (the one that reviews first) reads your comments in it, with the code they're on, and updates a guide to what you look for and what you let pass. Agent reviews follow it, and so do Claude Code and Codex whenever they review for you: their lgtm-review skill reads it from ~/.config/lgtm/review-guide.md. Kept on this Mac, for this account."
+          hint="After each review you send, your coding agent learns from your comments what you look for and what you let pass. Agent reviews follow the guide, and so do Claude Code and Codex when they review for you."
           demo
         >
           <ReviewGuide />

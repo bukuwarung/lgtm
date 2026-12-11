@@ -1451,8 +1451,13 @@ Object.assign(DEMOS, {
   },
   agentReviewOwn: {
     title: `An agent reviews your own ${T.PRs}`,
-    off: <div class="demo-list">{agentGroup('m', `Your ${T.PRs}`, [listItem('Payouts: idempotency keys', 'you', 'acme/shop#418', [])])}</div>,
-    on: <div class="demo-list">{agentGroup('m', `Your ${T.PRs}`, [listItem('Payouts: idempotency keys', 'you', 'acme/shop#418', [['p-agent', <Tg i="claude" n={2} t="findings" />]])])}</div>,
+    off: <div class="demo-list">{agentGroup('m-waiting', 'Waiting', [listItem('Payouts: idempotency keys', 'you', 'acme/shop#418', [])])}</div>,
+    on: (
+      <div class="demo-list">
+        {agentGroup('m-waiting', 'Waiting', [listItem('Payouts: idempotency keys', 'you', 'acme/shop#418', [['p-agent', <Tg i="claude" n={2} t="findings" />]])])}
+        <div class="comment"><b>you</b> 🤖 <b>High: a retried payout reuses an expired key</b><br />Keys expire after 24h, so a retry the next day pays twice.</div>
+      </div>
+    ),
   },
   showDrafts: {
     title: `Other people's draft ${T.PRs}`,
@@ -1506,10 +1511,14 @@ Object.assign(DEMOS, {
   },
   keepAgentSessions: {
     title: 'Keep agent review sessions',
-    off: <div class="pills"><span class="pill p-agent"><Tg i="claude" n={2} t="findings" /></span></div>,
+    off: <div class="demo-list demo-tall">{listItem('Retry failed payments with backoff', 'rina', 'acme/shop#412', [['p-agent', <Tg i="claude" n={2} t="findings" />]])}<p class="note">Its findings only: how it got there is gone.</p></div>,
     on: (
-      <div class="pills">
-        <span class="pill-drop"><span class="pill p-agent"><Tg i="claude" n={2} t="findings" /> <span class="caret" aria-hidden="true" /></span><span class="quick-menu">Open the session</span></span>
+      <div class="demo-list demo-tall">
+        <a class="pr-item g-needs">
+          <span class="pr-title">Retry failed payments with backoff</span>
+          <span class="meta"><span class="m-who"><img class="pr-face" src={face('rina')} alt="rina" /></span><span class="m-repo">acme/shop#412</span></span>
+          <span class="pills"><span class="pill-drop"><span class="pill p-agent"><Tg i="claude" n={2} t="findings" /> <span class="caret" aria-hidden="true" /></span><span class="quick-menu">Open the session</span></span></span>
+        </a>
       </div>
     ),
   },
