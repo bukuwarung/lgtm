@@ -39,7 +39,7 @@ import { openPdfs, setPageName, closeOnBackdrop, checkSlackChannel, composing, d
 import { archiveLinked, backToSession, sessionState, startSession } from './sessions.ts';
 import { adfToMarkdown, jiraKeys, knowJiraKeys, withKey } from './jira.ts';
 import { changedRange, changedStrings, isLocaleDir, isStringsXml, parseString, stringHtml, stringsOf, translationNotes } from './strings.ts';
-import { agentRunOf, offerConflictFix, reviewNow } from './agentreview.ts';
+import { agentRunOf, offerConflictFix, reviewNow, usedText } from './agentreview.ts';
 import { RequiredTag } from './shortcuts.tsx';
 import { openAgentSession, agentIdOf, AGENTS, AGENT_IDS, autoAgent, detectAgents, place, runAgent, useAgents, type AgentId } from './agents.ts';
 import { checkThreads, savedCheck, type ThreadCheck, type Verdict } from './threadcheck.ts';
@@ -7217,7 +7217,7 @@ function AgentRunPill({ id, repo }: { id: string; repo: string }) {
     n ? ['p-agent', `${n} finding${n > 1 ? 's' : ''}`] : ['p-ok', 'nothing found'];
   const title =
     (r.state === 'failed' ? `${r.by} couldn't review it: ${r.error}` : r.state === 'queued' || r.state === 'running' ? `${r.by} is reviewing this ${pageTerm().PR}` : `${r.by}'s adversarial review`) +
-    (r.instead ? `\n\nBefore it, in your list: ${r.instead}` : '') + (r.tokens ? `\n\nIt used ${Math.round(r.tokens / 1000).toLocaleString()}k tokens` : '') + (r.session ? '\n\nClick: open its session' : '');
+    (r.instead ? `\n\nBefore it, in your list: ${r.instead}` : '') + (r.tokens ? `\n\nIt used ${usedText(r)}` : '') + (r.session ? '\n\nClick: open its session' : '');
   const open = r.session && (() => void openAgentSession(r.session!, claudeFolder(repo)).catch((e: Error) => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Couldn't open the session: ${e.message}` } }))));
   return (
     <span class={`pill ${cls} agent-run-pill`} title={title} role={open ? 'button' : undefined} onClick={open || undefined}>

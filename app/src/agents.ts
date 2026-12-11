@@ -295,8 +295,15 @@ export async function openAgentSession(s: AgentSession, folder?: string): Promis
 // How much of its plan's limits an agent has used, each window with when it resets (lgtm.mjs agentUsage): mins 0 for
 // the plan's own period. Claude Code's known once it has run here; Codex's and Grok's asked of them. Null: unknown.
 export type Usage = { mins: number; used: number; resetsAt: number }[] | null;
-export const agentUsage = (a: AgentId): Promise<Usage> =>
-  (isDesktop ? command<Usage>('agent_usage', { agent: a }) : fetch(`/agent-usage?agent=${a}`).then((r) => (r.ok ? r.json() : null))).catch(() => null);
+// Asked again after 10 minutes (`fresh`: now), Codex's app server and Grok's usage being slow-ish to ask.
+const usageSeen = new Map<AgentId, { at: number; u: Promise<Usage> }>();
+export const agentUsage = (a: AgentId, fresh = false): Promise<Usage> => {
+  const seen = usageSeen.get(a);
+  if (!fresh && seen && seen.at > Date.now() - 10 * 60_000) return seen.u;
+  const u = (isDesktop ? command<Usage>('agent_usage', { agent: a }) : fetch(`/agent-usage?agent=${a}`).then((r) => (r.ok ? r.json() : null))).catch(() => null);
+  usageSeen.set(a, { at: Date.now(), u });
+  return u;
+};
 // Until when an agent out of quota is out: its latest reset among the windows it has used up; null, none used up.
 export const usedUpUntil = (u: Usage, now: number) => Math.max(0, ...(u ?? []).filter((w) => w.used >= 100 && w.resetsAt > now).map((w) => w.resetsAt)) || null;
 // Its fullest window, in words: "28% of its 5-hour limit used, resets 3:30 PM".

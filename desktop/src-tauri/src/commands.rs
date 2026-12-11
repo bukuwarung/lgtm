@@ -1813,9 +1813,10 @@ fn grok_models() -> Value {
 /// The same through Kiro's CLI (`kiro-cli login`), as the server's kiroText(): its v2 engine, pinned (v3 loads a folder's
 /// own hooks, agents and MCP servers), under an agent lgtm writes into the folder it runs in: no tools but reading and
 /// searching, those only inside that folder (anything else needs an approval, which a run on its own refuses), no MCP
-/// servers. Without a copy of the repo, no tools at all. It counts credits, not tokens.
+/// servers. Without a copy of the repo, no tools at all. It counts credits, not tokens: its `tokens` are thousandths of a
+/// credit, so a daily limit works the same.
 const KIRO_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
-fn kiro_text(input: &str, model: Option<String>, effort: Option<String>, cwd: Option<String>, on_text: &tauri::ipc::Channel<String>, read: &mut Vec<String>, keep: bool, session_id: &mut Option<String>, _tokens: &mut u64) -> Result<String, String> {
+fn kiro_text(input: &str, model: Option<String>, effort: Option<String>, cwd: Option<String>, on_text: &tauri::ipc::Channel<String>, read: &mut Vec<String>, keep: bool, session_id: &mut Option<String>, tokens: &mut u64) -> Result<String, String> {
     let model = model.filter(|m| !m.is_empty());
     let effort = effort.filter(|e| !e.is_empty());
     if model.as_deref().is_some_and(|m| !re(r"^[\w.\[\]-]{1,80}$").is_match(m)) || effort.as_deref().is_some_and(|e| !KIRO_EFFORTS.contains(&e)) {
@@ -1837,10 +1838,15 @@ fn kiro_text(input: &str, model: Option<String>, effort: Option<String>, cwd: Op
     if let Some(e) = effort.as_deref() {
         args.extend(["--effort", e]);
     }
-    let (mut text, mut end) = (String::new(), Value::Null);
+    let (mut text, mut end, mut credits) = (String::new(), Value::Null, 0.0);
     let secs = if cwd.is_some() { 600 } else { 300 };
     let out = crate::cli::run_lines_in("kiro-cli", &args, input, std::time::Duration::from_secs(secs), Some(&dir), |line| {
         let Ok(e) = serde_json::from_str::<Value>(line) else { return };
+        if e["type"] == "metadata" {
+            // Each turn's own.
+            credits += e["data"]["meteringUsage"].as_array().into_iter().flatten().filter(|m| m["unit"] == "credit").filter_map(|m| m["value"].as_f64()).sum::<f64>();
+            return;
+        }
         if e["type"] == "runFinished" {
             end = e["data"].clone();
             return;
@@ -1870,6 +1876,7 @@ fn kiro_text(input: &str, model: Option<String>, effort: Option<String>, cwd: Op
             _ => {}
         }
     });
+    *tokens = (credits * 1000.0).round() as u64;
     let id = end["sessionId"].as_str().map(String::from);
     match (&id, keep) {
         (Some(_), true) => *session_id = id.clone(),

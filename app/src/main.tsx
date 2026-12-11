@@ -8,7 +8,7 @@ import { Setup } from './signin.tsx';
 import '@fontsource-variable/jetbrains-mono';
 import { render } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { type AgentRun, agentBusy, agentReviewOn, agentReviewOwnOn, agentRunOf, offerConflictFix, retryAgent, reviewWithAgents } from './agentreview.ts';
+import { type AgentRun, agentBusy, agentReviewOn, agentReviewOwnOn, agentRunOf, offerConflictFix, usedText, retryAgent, reviewWithAgents } from './agentreview.ts';
 import { labMe, labStuckTimes, syncSavedReplies } from './gitlab.ts';
 import { labelRank, priorityRank, freshMedia, isOffline, offlineWhere, pingGitHub, closedPRs, forgetAllThreadStatus, getMentionStatus, getStaleBranches, deleteBranch, type StaleBranch, readyToMerge, stuck, neverRan, requiredChecks, getNeverRan, getOptionalFailing, failsOptional, getThreads, getConversation, jobLog, setPractice, disableAutoMerge, getChecks, slackRecipients, getMergeState, markReady, mergePR, requestReview, getEstimates, rerunFailedJobs, runOf, updateBranch, renderGfm, getReviewQueue, getOwnedDrafts, getTeamPRs, getAskedPRs, getTeams, getThreadStatus, getViewer, getGitHubViewer, site, isLab, loadPR, queueNews, withAnswered, type Answered, type ReviewEvent, loadToken, type LoadedPR, type QueueItem, prWebUrl, parsePrUrl, gistId, numRef, revertsOfMine, slackAskedPRs, searchRepos, getMyTeams, myActiveRepos, browseOrgs, orgMembers, takeReview, getPushedBranches, pushedNow, prTemplate, createPR, cardFor, type Pushed } from './github.ts';
 import { Editor } from './editor.tsx';
@@ -1864,7 +1864,7 @@ let revertsAsked = 0; // when reverts of my PRs were last asked about (github.ts
 // A coding agent's review of a PR waiting for mine (Settings → Reviewing, agentreview.ts), with its mark: under way,
 // what it found and where it put it, or why it couldn't (a click tries again).
 // What it read of the repo, in its checkout (agentreview.ts AgentRun.read): the rules it went by. None: it was given them.
-const readOf = (r: AgentRun) => (r.instead ? `\n\nBefore it, in your list: ${r.instead}` : '') + (r.tokens ? `\n\nIt used ${Math.round(r.tokens / 1000).toLocaleString()}k tokens` : '') + (!r.read ? '' : r.read.length ? `\n\nRead in the repo: ${r.read.join(', ')}` : "\n\nIt didn't open any of the repo's files.");
+const readOf = (r: AgentRun) => (r.instead ? `\n\nBefore it, in your list: ${r.instead}` : '') + (r.tokens ? `\n\nIt used ${usedText(r)}` : '') + (!r.read ? '' : r.read.length ? `\n\nRead in the repo: ${r.read.join(', ')}` : "\n\nIt didn't open any of the repo's files.");
 function AgentPill({ i }: { i: QueueItem }) {
   const r = agentRunOf(i);
   if (!r) return null;

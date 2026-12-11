@@ -89,14 +89,18 @@ export const agentBusy = (i: Pick<QueueItem, 'id'> & { headSha?: string }) => {
 // At most this many tokens a day for an agent's automatic runs (Settings → Reviewing, in thousands; until set, the one
 // limit there was for all of them); 0, no limit. Each its own: their quotas are. Tokens, as the agents' own limits go,
 // not runs: a re-review of a few lines costs little.
+// One counting credits (Kiro): in credits, 20 until set, its tokens being thousandths of a credit.
 export const agentBudget = (a: AgentId) => {
   try {
-    return Math.max(0, Number(localStorage.getItem(own(`agentReviewTokens.${a}`)) ?? localStorage.getItem(own('agentReviewTokens')) ?? 2000) || 0) * 1000;
+    const set = localStorage.getItem(own(`agentReviewTokens.${a}`)) ?? (AGENTS[a].credits ? 20 : localStorage.getItem(own('agentReviewTokens')) ?? 2000);
+    return Math.max(0, Number(set) || 0) * 1000;
   } catch {
     return 2_000_000;
   }
 };
 // An agent's tokens on automatic runs today.
+// What a run used, in words: its tokens, or a credit-counting agent's credits.
+export const usedText = (r: AgentRun) => (AGENTS[agentIdOf(r.by) ?? 'claude'].credits ? `${+((r.tokens ?? 0) / 1000).toFixed(2)} credits` : `${Math.round((r.tokens ?? 0) / 1000).toLocaleString()}k tokens`);
 export const tokensToday = (a: AgentId) => {
   const today = new Date().toDateString();
   return Object.values(all()).filter((r) => !r.manual && r.day === today && r.by === AGENTS[a].name).reduce((n, r) => n + (r.tokens ?? 0), 0);
@@ -121,6 +125,8 @@ export async function reviewWithAgents(waiting: QueueItem[]) {
   if (!agentReviewOn() || own(KEY) === KEY) return; // not before lgtm knows whose runs these are
   await detectAgents();
   if (!autoAgent()) return; // none installed and on
+  // One that has used up its plan's limit (as it says) is benched until its reset, not tried and failed first.
+  await Promise.all(autoAgents().map((a) => agentUsage(a).then((u) => ((at) => at && resting.set(a, Math.max(resting.get(a) ?? 0, at)))(usedUpUntil(u, Date.now())))));
   const today = new Date().toDateString();
   for (const i of waiting) {
     const r = all()[i.id];
@@ -203,7 +209,7 @@ function pump() {
           if (QUOTA.test(e.message)) {
             const a = i.agent;
             resting.set(a, Date.now() + 30 * 60_000);
-            void agentUsage(a).then((u) => ((at) => at && resting.set(a, at))(usedUpUntil(u, Date.now())));
+            void agentUsage(a, true).then((u) => ((at) => at && resting.set(a, at))(usedUpUntil(u, Date.now())));
           }
           const tried = [...(i.tried ?? []), `${by}: ${e.message}`];
           const next = nextAgent(tried.map((t) => t.slice(0, t.indexOf(':'))));

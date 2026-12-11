@@ -178,13 +178,14 @@ function AgentUsage({ agent }: { agent: AgentId }) {
 const kTokens = (n: number) => (n >= 1000 ? `${+(n / 1000).toFixed(1)}M` : `${n}k`);
 function AgentLimit({ agent }: { agent: AgentId }) {
   const [limit, setLimit] = useStoredValue(`agentReviewTokens.${agent}`, String(agentBudget(agent) / 1000)); // thousands; 0, no limit
-  const used = tokensToday(agent);
-  const choices = [...new Set([500, 1000, 2000, 5000, 10000, 0, Number(limit) || 0])];
+  const used = tokensToday(agent), credits = AGENTS[agent].credits; // credits: in thousandths, as its tokens
+  const choices = [...new Set([...(credits ? [5, 10, 20, 50, 100] : [500, 1000, 2000, 5000, 10000]), 0, Number(limit) || 0])];
+  const amount = (n: number) => (credits ? `${n} credit${n === 1 ? '' : 's'}` : kTokens(n));
   return (
     <span class="auto-agent-limit">
-      <small>{used >= 500 ? kTokens(Math.round(used / 1000)) : 'None'} used today ·</small>
-      <Select value={String(Number(limit) || 0)} onChange={(e) => setLimit(e.currentTarget.value)} aria-label={`Tokens a day for ${AGENTS[agent].name}'s automatic reviews`}>
-        {choices.map((n) => <option value={String(n)}>{n ? `up to ${kTokens(n)} a day` : 'no limit'}</option>)}
+      <small>{credits ? (used ? `${+(used / 1000).toFixed(2)} credits` : 'None') : used >= 500 ? kTokens(Math.round(used / 1000)) : 'None'} used today ·</small>
+      <Select value={String(Number(limit) || 0)} onChange={(e) => setLimit(e.currentTarget.value)} aria-label={`${credits ? 'Credits' : 'Tokens'} a day for ${AGENTS[agent].name}'s automatic reviews`}>
+        {choices.map((n) => <option value={String(n)}>{n ? `up to ${amount(n)} a day` : 'no limit'}</option>)}
       </Select>
     </span>
   );
@@ -260,7 +261,7 @@ function AutoAgent() {
         </span>
         {ticked && <AgentUsage agent={a} />}
       </span>
-      {ticked && (AGENTS[a].credits ? <small class="auto-agent-limit">counts credits, not tokens: no daily limit</small> : <AgentLimit agent={a} />)}
+      {ticked && <AgentLimit agent={a} />}
     </li>
   );
   return (
@@ -268,7 +269,7 @@ function AutoAgent() {
       <span>
         Reviewed by, in this order
         <small>
-          Drag them into order. When one fails, runs out of quota or reaches its daily limit, the next one reviews the {T.PR}; one out of quota is skipped until its limit resets (half an hour where it doesn't say when). Tokens as each agent counts them (cache reads left out): a review takes about 20k–300k. Reviews you ask for don't count.
+          Drag them into order. When one fails, runs out of quota or reaches its daily limit, the next one reviews the {T.PR}; one out of quota is skipped until its limit resets (half an hour where it doesn't say when). Tokens as each agent counts them (cache reads left out): a review takes about 20k–300k (Kiro counts credits instead). Reviews you ask for don't count.
         </small>
       </span>
       <ol class="set-steps" ref={list}>

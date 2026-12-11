@@ -1002,9 +1002,10 @@ async function grokText(input, model, effort, onDelta, cwd, read = [], keep = nu
 // The same through Kiro's CLI (`kiro-cli login`), as grokText: its v2 engine, pinned (v3 loads a folder's own hooks, agents
 // and MCP servers), under an agent lgtm writes into the folder it runs in: no tools but reading and searching, those only
 // inside that folder (anything else needs an approval, which a run on its own refuses), no MCP servers. Without a
-// copy of the repo, no tools at all. It counts credits, not tokens.
+// copy of the repo, no tools at all. It counts credits, not tokens: its `tokens` are thousandths of a credit (agents.ts
+// AGENTS.kiro.credits), so a daily limit works the same.
 const KIRO_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-async function kiroText(input, model, effort, onDelta, cwd, read = [], keep = null) {
+async function kiroText(input, model, effort, onDelta, cwd, read = [], keep = null, use = {}) {
   if ((model && !CLAUDE_MODEL.test(model)) || (effort && !KIRO_EFFORTS.includes(effort))) throw new Error('Bad request for Kiro');
   const dir = realpathSync(cwd ?? (await mkdtemp(join(tmpdir(), 'lgtm-kiro-'))));
   const tools = cwd ? ['read', 'grep', 'glob'] : [];
@@ -1018,7 +1019,7 @@ async function kiroText(input, model, effort, onDelta, cwd, read = [], keep = nu
   try {
     return await new Promise((resolve, reject) => {
       const child = spawn('kiro-cli', args, { cwd: dir });
-      let text = '', end = null, err = '', buf = '', late = false;
+      let text = '', end = null, err = '', buf = '', late = false, credits = 0;
       const timer = setTimeout(() => ((late = true), child.kill()), cwd ? 600000 : 300000);
       child.stdout.setEncoding('utf8').on('data', (d) => {
         buf += d;
@@ -1029,6 +1030,7 @@ async function kiroText(input, model, effort, onDelta, cwd, read = [], keep = nu
           } catch {
             continue;
           }
+          if (e.type === 'metadata') for (const m of e.data?.meteringUsage ?? []) if (m.unit === 'credit') credits += m.value ?? 0; // each turn's own
           const u = e.type === 'sessionUpdate' ? e.data?.update ?? {} : {};
           if (u.sessionUpdate === 'agent_message_chunk' && u.content?.text) (text += u.content.text), onDelta?.(u.content.text);
           else if (u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update') text = ''; // what it said before a tool isn't the answer
@@ -1046,6 +1048,7 @@ async function kiroText(input, model, effort, onDelta, cwd, read = [], keep = nu
       child.on('close', (code) => {
         clearTimeout(timer);
         if (late) return reject(new Error('Kiro took too long and was stopped'));
+        use.tokens = Math.round(credits * 1000);
         if (code || !end || end.status !== 'success') {
           const last = end?.error?.message || end?.error || err.trim().split('\n').pop() || `Kiro stopped (${code})`;
           if (/not logged in|log ?in|unauthori[sz]ed/i.test(String(last))) return reject(new Error("Kiro isn't signed in: run `kiro-cli login` in Terminal, then try again"));
