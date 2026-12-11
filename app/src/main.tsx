@@ -12,7 +12,7 @@ import { type AgentRun, agentBusy, agentReviewOn, agentReviewOwnOn, agentRunOf, 
 import { labMe, labStuckTimes, syncSavedReplies } from './gitlab.ts';
 import { labelRank, priorityRank, freshMedia, isOffline, offlineWhere, pingGitHub, closedPRs, forgetAllThreadStatus, getMentionStatus, getStaleBranches, deleteBranch, type StaleBranch, readyToMerge, stuck, neverRan, requiredChecks, getNeverRan, getOptionalFailing, failsOptional, getThreads, getConversation, jobLog, setPractice, disableAutoMerge, getChecks, slackRecipients, getMergeState, markReady, mergePR, requestReview, getEstimates, rerunFailedJobs, runOf, updateBranch, renderGfm, getReviewQueue, getOwnedDrafts, getTeamPRs, getAskedPRs, getTeams, getThreadStatus, getViewer, getGitHubViewer, site, isLab, loadPR, queueNews, withAnswered, type Answered, type ReviewEvent, loadToken, type LoadedPR, type QueueItem, prWebUrl, parsePrUrl, gistId, numRef, revertsOfMine, slackAskedPRs, searchRepos, getMyTeams, myActiveRepos, browseOrgs, orgMembers, takeReview, getPushedBranches, pushedNow, prTemplate, createPR, cardFor, type Pushed } from './github.ts';
 import { Editor } from './editor.tsx';
-import { anchorTarget } from './markdown.ts';
+import { anchorTarget, badgeSessionLinks } from './markdown.ts';
 import { NoticeText, Review, linkLater, swapReviewer } from './review.tsx';
 import { jumpTo, showReviewers } from './shortcuts.tsx';
 import { awayWhere, isAway, statusText } from './slackmsg.ts';
@@ -20,7 +20,7 @@ import { AgentMark, Branch, CheckMark, DECISION, Octicon, Tg, Who, Time, exactTi
 import { setRainbow } from './highlight.ts';
 import { findStacks } from './stacks.ts';
 import { estimateLabel } from './files.ts';
-import { menuKeys, slackChannelsRead, setResign, claudeFolder, duration, moving, setPageName, setTitleCount, ask, closeOnBackdrop, reportError, selfUpdate, composing, readSaved, readTime, addNotice, dropNotices, useRecentPRs, type RecentPR, qaSeen, qaThreads, notices, type Notice, copyText, lastLogin, usePresence, ago, since, askNotifications, slackStatus, availableUpdate, getGhAccounts, own, setAccount, type GhAccount, claudeSessionState, agentSkill, fetchIntegrations, linkSession, linkedSession, newer, type Integrations, type SkillStatus, clipboardPR, copyDiagnostics, initDesktop, isDesktop, notify as notifyNative, notifySlack, openExternal, prCache, readBots, setBadge, setTray, slackEscape, useStoredFlag, useStoredValue, useDismiss, repoLabel, knowRepos, offerUndo, putBackNotices, useMedia, faceOf, glabAccounts, viewAs, personKey, type GlabAccount, term, teamLabel, shownName, shownAt, ticketsToReview, againInThread, slackAsks, knownRepos, peopleSeen, jiraPriority, loadJiraPriorities } from './platform.ts';
+import { openAppLink, menuKeys, slackChannelsRead, setResign, claudeFolder, duration, moving, setPageName, setTitleCount, ask, closeOnBackdrop, reportError, selfUpdate, composing, readSaved, readTime, addNotice, dropNotices, useRecentPRs, type RecentPR, qaSeen, qaThreads, notices, type Notice, copyText, lastLogin, usePresence, ago, since, askNotifications, slackStatus, availableUpdate, getGhAccounts, own, setAccount, type GhAccount, claudeSessionState, agentSkill, fetchIntegrations, linkSession, linkedSession, newer, type Integrations, type SkillStatus, clipboardPR, copyDiagnostics, initDesktop, isDesktop, notify as notifyNative, notifySlack, openExternal, prCache, readBots, setBadge, setTray, slackEscape, useStoredFlag, useStoredValue, useDismiss, repoLabel, knowRepos, offerUndo, putBackNotices, useMedia, faceOf, glabAccounts, viewAs, personKey, type GlabAccount, term, teamLabel, shownName, shownAt, ticketsToReview, againInThread, slackAsks, knownRepos, peopleSeen, jiraPriority, loadJiraPriorities } from './platform.ts';
 import { backToSession, keepSkillCurrent, linkT3Thread, startSession } from './sessions.ts';
 import { openAgentSession, AGENTS, AGENT_IDS, agentIdOf, detectAgents, askAgent, place, useAgents, type AgentId } from './agents.ts';
 import { unblockPrompt } from './prompts.ts';
@@ -56,6 +56,7 @@ addEventListener(
     // A link within what it's in (a footnote, a custom anchor, a heading): scrolled to there, never a route change.
     const local = a.getAttribute('href')!;
     if (/^#(?!\/)./.test(local)) return (e.preventDefault(), void anchorTarget(a.closest('.rich') ?? a.closest('.md')!, local)?.scrollIntoView({ block: 'start' }));
+    if (a.classList.contains('claude-session')) return (e.preventDefault(), void openAppLink(a.href)); // markdown.ts
     if (!dispatchEvent(new CustomEvent('lgtm:link', { detail: a.href, cancelable: true }))) return e.preventDefault();
     const gist = /^https:\/\/gist\.github\.com\//.test(a.href) && gistId(a.href);
     if (gist) return (e.preventDefault(), void (location.hash = `/gist/${gist}`));
@@ -98,17 +99,19 @@ void syncSavedReplies();
 try {
   knowJiraKeys(Object.keys(JSON.parse(localStorage.getItem('jiraSeen') ?? '{}'))); // tickets shown before
 } catch {}
-fetchIntegrations().then(({ jira }) => {
-  if (!jira.site) return;
-  const link = (el: Element | null) => el && linkJiraKeys(el, jira.site!);
+// Each rendered piece of Markdown, now and when drawn later.
+const eachMd = (link: (el: Element) => void) => {
   document.querySelectorAll('.md').forEach(link);
   new MutationObserver((ms) => {
     for (const m of ms) {
-      link((m.target as Element).closest?.('.md') ?? null);
+      const at = (m.target as Element).closest?.('.md');
+      if (at) link(at);
       for (const n of m.addedNodes) if (n instanceof Element) (n.matches('.md') ? [n] : [...n.querySelectorAll('.md')]).forEach(link);
     }
   }).observe(document.body, { childList: true, subtree: true });
-}, () => {});
+};
+fetchIntegrations().then(({ jira }) => jira.site && eachMd((el) => linkJiraKeys(el, jira.site!)), () => {});
+eachMd(badgeSessionLinks); // Claude desktop sessions' links (markdown.ts)
 
 // Text cut off with "…" (titles, paths, branches, excerpts) shows in full on hover: an element cut short and without a
 // tooltip of its own gets its text as one, when the pointer reaches it.

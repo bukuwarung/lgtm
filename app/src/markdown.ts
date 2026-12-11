@@ -3,6 +3,7 @@ import MarkdownIt from 'markdown-it';
 import footnote from 'markdown-it-footnote';
 import { emojiMap } from './emoji.ts';
 import { highlightCode, languageFor, splitLines } from './highlight.ts';
+import { AGENTS } from './agents.ts';
 import { copyText } from './platform.ts';
 import { OCTICONS } from './octicons.ts';
 
@@ -364,4 +365,17 @@ export function toggleTask(text: string, nth: number, done: boolean): string | n
     }
   }
   return null;
+}
+
+// A Claude desktop session's link in backticks (GitHub drops claude:// links, so PR descriptions keep it as code):
+// a badge beside the shields.io ones, opening it in the Claude app (main.tsx). That shape only: other claude:// text
+// could come from anyone's comment.
+export const SESSION_LINK = /^claude:\/\/code\/continue\?session=local_[A-Za-z0-9-]+$/;
+export function badgeSessionLinks(root: Element) {
+  for (const c of root.querySelectorAll('code')) {
+    if (c.closest('pre') || !SESSION_LINK.test(c.textContent ?? '')) continue;
+    const a = Object.assign(document.createElement('a'), { className: 'claude-session', href: c.textContent!, title: 'Continue this Claude session in the Claude app' });
+    a.innerHTML = `<span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${AGENTS.claude.mark}"/></svg>Claude</span><span>Desktop session</span>`;
+    c.replaceWith(a);
+  }
 }

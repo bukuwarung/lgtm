@@ -2353,3 +2353,10 @@ p.note .agents-checked:hover { color: var(--fg); }
 .auto-agent-name > small { color: var(--muted); }
 .auto-agent-name > small.warn-text { color: var(--warnfg); }
 .auto-agents .set-steps li .auto-agent-name > small { margin-left: 0; }
+
+/* A Claude desktop session's link in a description (markdown.ts), drawn as the shields.io badges beside it are. */
+.md a.claude-session { display: inline-block; vertical-align: baseline; /* overflow hidden: its bottom on the baseline, as an image is */ height: 20px; border-radius: 3px; overflow: hidden; font: 11px/20px Verdana, Geneva, sans-serif; color: #fff; text-decoration: none; }
+.md a.claude-session > span { display: inline-flex; vertical-align: top; height: 20px; align-items: center; gap: 4px; padding: 0 6px; background: #555; }
+.md a.claude-session > span + span { background: #d97757; }
+.md a.claude-session svg { width: 14px; height: 14px; fill: #fff; }
+.md a.claude-session:hover { filter: brightness(1.1); }

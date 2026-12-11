@@ -9,7 +9,7 @@ import { addsLogic, codeWithoutTests, deletedTests, isArchivedSpec, uniqueNames,
 import { isGenerated, parseGeneratedRules } from '../src/gitattributes.ts';
 import { highlightCode, highlightHunks, rainbow, languageFor, majorityLanguage, splitLines } from '../src/highlight.ts';
 import { setEmojiMap } from '../src/emoji.ts';
-import { attrChanges, isMarkdown, md, renderChunks, richKind, toggleTask } from '../src/markdown.ts';
+import { attrChanges, isMarkdown, md, SESSION_LINK, renderChunks, richKind, toggleTask } from '../src/markdown.ts';
 import { csvProblem, csvRecords, richDoc } from '../src/richfiles.ts';
 import { findStacks } from '../src/stacks.ts';
 
@@ -128,6 +128,9 @@ test('highlight: language lookup and line splitting', () => {
   assert.match(plain, /<span class="hljs-keyword">val<\/span>/); // unmarked fence → the PR's main language
   assert.doesNotMatch(renderChunks('```\nval x = 1\n```\n', new Set())[0].html, /hljs/); // no guess given: plain
   assert.match(md.render('```kotlin\nfun f() = 1\n```\n'), /<span class="hljs-keyword">fun<\/span>/);
+  // A Claude desktop session's link: that shape only.
+  assert.ok(SESSION_LINK.test('claude://code/continue?session=local_ccda1b3f-3241-4781'));
+  assert.ok(!SESSION_LINK.test('claude://code/new?q=x') && !SESSION_LINK.test('claude://code/continue?session=local_x"><b>'));
   assert.doesNotMatch(md.render('```\nfun f() = 1\n```\n'), /hljs/); // comments: highlightBlocks picks the language later
   assert.match(md.render('```suggestion\nval a = 2\n```\n'), /^<div class="suggestion"><div class="badge">Suggested change<\/div><pre>/);
   const mmd = renderChunks('```mermaid\ngraph TD\n  A-->B\n```\n', new Set([3]))[0].html;
