@@ -2162,7 +2162,8 @@ function CodingAgents() {
         </span>
       </p>
       <div class="agent-cards">
-        {AGENT_IDS.map((id) => <AgentRow key={id} id={id} open={openAgent === id} toggle={() => setOpenAgent((o) => (o === id ? null : id))} />)}
+        {/* Those off (or not installed) below those on. */}
+        {[...AGENT_IDS].sort((a, b) => +!agentOn(a) - +!agentOn(b)).map((id) => <AgentRow key={id} id={id} open={openAgent === id} toggle={() => setOpenAgent((o) => (o === id ? null : id))} />)}
       </div>
       <AgentPrompts />
     </>
