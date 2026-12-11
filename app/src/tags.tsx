@@ -82,18 +82,21 @@ export const TagIcon = ({ i }: { i: string }) =>
   i === '✳' ? <AgentMark id="claude" /> : i in AGENTS ? <AgentMark id={i as AgentId} /> : ICONS[i] ? <Octicon name={ICONS[i].replace('/', '')} slash={ICONS[i].endsWith('/')} /> : <>{i}</>;
 
 // A coding agent's official mark (agents.ts), at the text's size.
-export const AgentMark = ({ id }: { id: AgentId }) => (
-  <svg class="agent-mark" viewBox="0 0 24 24" aria-label={AGENTS[id].name} role="img" style={AGENTS[id].color ? { fill: AGENTS[id].color } : undefined}>
-    {AGENTS[id].markText ? (
-      <>
-        <rect width="24" height="24" rx="6" style={{ fill: 'var(--fg)' }} />
-        <text x="12" y="16.5" text-anchor="middle" style={{ fill: 'var(--bg)', font: '700 11px system-ui, sans-serif' }}>{AGENTS[id].markText}</text>
-      </>
-    ) : (
-      <path d={AGENTS[id].mark} fill-rule="evenodd" />
-    )}
-  </svg>
-);
+export const AgentMark = ({ id }: { id: AgentId }) =>
+  AGENTS[id].markImg ? (
+    <img class="agent-mark" src={AGENTS[id].markImg} alt={AGENTS[id].name} />
+  ) : (
+    <svg class="agent-mark" viewBox="0 0 24 24" aria-label={AGENTS[id].name} role="img" style={AGENTS[id].color ? { fill: AGENTS[id].color } : undefined}>
+      {AGENTS[id].markTile ? (
+        <>
+          <rect width="24" height="24" rx="5" fill="#000" />
+          <path d={AGENTS[id].mark} fill="#fff" transform="translate(5 7.8) scale(0.1483) translate(-15.53 -37)" />
+        </>
+      ) : (
+        <path d={AGENTS[id].mark} fill-rule="evenodd" />
+      )}
+    </svg>
+  );
 
 // A tag's or pill's contents: its icon, any number (always shown) and its words, shown as text, icons or both (Settings →
 // Appearance; style.css hides one or the other). The icon carries the words on hover for when they're hidden.
