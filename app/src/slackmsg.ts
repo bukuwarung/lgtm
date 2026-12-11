@@ -30,7 +30,7 @@ export const SLACK_MESSAGES: Record<SlackKind, { label: string; note: string; in
   },
   askFor: {
     label: "Ask for a review on someone else's PR",
-    note: words('When you add a reviewer to a PR that isn't yours. You can still change it each time you ask.'),
+    note: words("When you add a reviewer to a PR that isn't yours. You can still change it each time you ask."),
     initial: 'Hi! Could you review this PR by {@author} when you have a moment? Thank you 🙏\n{pr}',
     fields: {},
   },
