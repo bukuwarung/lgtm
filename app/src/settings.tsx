@@ -187,47 +187,84 @@ function AgentLimit() {
 }
 
 // Which coding agents do the automatic review (agentreview.ts), in order, among those on (Settings → Coding agents):
-// the first reviews, the next when one fails or is out of quota. Ticked ones are used; ↑/↓ or ⌥↑/⌥↓ reorder them.
+// the first reviews, the next when one fails or is out of quota. Ticked ones are used, dragged into order (or ⌥↑/⌥↓);
+// unticked ones wait below. The drag moves the rows themselves, as iOS lists do: the one held follows the pointer, the
+// others slide out of its way, and it settles into its slot when let go; only then is the order saved. Pointer events,
+// not HTML drag and drop: the Mac app's web view takes drags as file drops.
 function AutoAgent() {
   const { on } = useAgents();
-  const [, setOrder] = useStoredValue('agentReviewOrder', '');
+  const [order, setOrder] = useStoredValue('agentReviewOrder', '');
+  const list = useRef<HTMLOListElement>(null);
+  // After a drop is saved and the rows are in their new order: their slides undone at once, before it's painted.
+  useLayoutEffect(() => {
+    for (const r of list.current?.children ?? []) {
+      const el = r as HTMLElement;
+      el.style.transition = 'none';
+      el.style.transform = '';
+      el.classList.remove('dragging', 'settling');
+      void el.offsetHeight;
+      el.style.transition = '';
+    }
+  }, [order]);
   if (!on.length) return <p class="note">No coding agent is on: install Claude Code or Codex, or switch one on under Coding agents.</p>;
   const used = autoAgents();
   const rest = on.filter((a) => !used.includes(a));
   const save = (ids: AgentId[]) => setOrder(ids.join(','));
-  const move = (k: number, by: number) => {
-    const ids = [...used];
-    if (k + by < 0 || k + by >= ids.length) return;
-    [ids[k], ids[k + by]] = [ids[k + by], ids[k]];
-    save(ids);
+  const move = (a: AgentId, to: number) => {
+    const next = used.filter((x) => x !== a);
+    next.splice(Math.max(0, to), 0, a);
+    if (next.join() !== used.join()) save(next);
   };
+  const grab = (e: PointerEvent) => {
+    const el = e.currentTarget as HTMLElement;
+    if (e.button !== 0 || used.length < 2 || (e.target as Element).closest('input') || list.current?.closest('fieldset')?.disabled) return;
+    e.preventDefault();
+    const rows = [...list.current!.children] as HTMLElement[];
+    const from = rows.indexOf(el), y0 = e.clientY;
+    const slot = rows[1].offsetTop - rows[0].offsetTop; // a row and the gap after it
+    let to = from;
+    el.classList.add('dragging');
+    const follow = (m: PointerEvent) => {
+      const dy = Math.min(Math.max(m.clientY - y0, -from * slot - 8), (rows.length - 1 - from) * slot + 8);
+      el.style.transform = `translateY(${dy}px) scale(1.02)`;
+      to = Math.min(Math.max(Math.round(from + dy / slot), 0), rows.length - 1);
+      rows.forEach((r, k) => r !== el && (r.style.transform = from < k && k <= to ? `translateY(${-slot}px)` : to <= k && k < from ? `translateY(${slot}px)` : ''));
+    };
+    const drop = () => {
+      removeEventListener('pointermove', follow), removeEventListener('pointerup', drop), removeEventListener('pointercancel', drop);
+      el.classList.replace('dragging', 'settling'); // from following the pointer to its slot, with the others' ease
+      el.style.transform = `translateY(${(to - from) * slot}px)`;
+      setTimeout(() => (to === from ? ((el.style.transform = ''), el.classList.remove('settling')) : move(used[from], to)), 220);
+    };
+    addEventListener('pointermove', follow);
+    addEventListener('pointerup', drop);
+    addEventListener('pointercancel', drop);
+  };
+  const row = (a: AgentId, k: number, ticked: boolean) => (
+    <li
+      key={a}
+      class={[!ticked && 'unused', ticked && used.length < 2 && 'still'].filter(Boolean).join(' ')}
+      onPointerDown={ticked ? grab : undefined}
+      onKeyDown={(e) => ticked && e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && (e.preventDefault(), move(a, k + (e.key === 'ArrowUp' ? -1 : 1)))}
+    >
+      {ticked && <span class="set-grip" aria-hidden="true">⠿</span>}
+      <input type="checkbox" checked={ticked} aria-label={`${AGENTS[a].name} reviews`} disabled={ticked && used.length === 1} title={ticked && used.length === 1 ? 'At least one reviews' : ticked ? 'Drag to reorder (or ⌥↑/⌥↓)' : 'Use it too, last'} onChange={() => save(ticked ? used.filter((x) => x !== a) : [...used, a])} />
+      <AgentMark id={a} />
+      <span>
+        <b>{AGENTS[a].name}</b> <small>{!ticked ? 'not used' : used.length < 2 ? '' : k ? `if ${AGENTS[used[k - 1]].name} can't` : 'first'}</small>
+      </span>
+    </li>
+  );
   return (
-    <div class="set-row auto-agents">
+    <div class="auto-agents">
       <span>
         Reviewed by, in this order
-        <small>When one fails or runs out of quota, the next one reviews the {T.PR}. One out of quota is skipped for half an hour.</small>
+        <small>Drag them into order. When one fails or runs out of quota, the next one reviews the {T.PR}; one out of quota is skipped for half an hour.</small>
       </span>
-      <ol>
-        {[...used, ...rest].map((a, k) => {
-          const on = k < used.length;
-          return (
-            <li class={on ? '' : 'unused'} onKeyDown={(e) => on && e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && (e.preventDefault(), move(k, e.key === 'ArrowUp' ? -1 : 1))}>
-              <label>
-                <input type="checkbox" checked={on} disabled={on && used.length === 1} title={on && used.length === 1 ? 'At least one reviews' : undefined} onChange={() => save(on ? used.filter((x) => x !== a) : [...used, a])} />
-                <AgentMark id={a} />
-                {AGENTS[a].name}
-                {on && used.length > 1 && <small>{k ? `if ${AGENTS[used[k - 1]].name} can't` : 'first'}</small>}
-              </label>
-              {on && used.length > 1 && (
-                <span class="auto-agent-moves">
-                  <button type="button" class="icon-btn" disabled={!k} aria-label={`Move ${AGENTS[a].name} up`} title="Move up (⌥↑)" onClick={() => move(k, -1)}><Octicon name="arrow-up" /></button>
-                  <button type="button" class="icon-btn" disabled={k === used.length - 1} aria-label={`Move ${AGENTS[a].name} down`} title="Move down (⌥↓)" onClick={() => move(k, 1)}><Octicon name="arrow-down" /></button>
-                </span>
-              )}
-            </li>
-          );
-        })}
+      <ol class="set-steps" ref={list}>
+        {used.map((a, k) => row(a, k, true))}
       </ol>
+      {rest.length > 0 && <ul class="set-steps">{rest.map((a, k) => row(a, k, false))}</ul>}
     </div>
   );
 }
