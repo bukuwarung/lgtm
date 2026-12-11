@@ -2349,3 +2349,7 @@ p.note .agents-checked:hover { color: var(--fg); }
 .account-menu.agents-sub { top: -6px; left: calc(100% + 6px); right: auto; min-width: 220px; }
 .agents-sub > button small { margin-left: auto; padding-left: 12px; }
 .account-menu.agents-sub.flip { left: auto; right: calc(100% + 6px); }
+.auto-agent-name { display: grid; gap: 1px; min-width: 0; }
+.auto-agent-name > small { color: var(--muted); }
+.auto-agent-name > small.warn-text { color: var(--warnfg); }
+.auto-agents .set-steps li .auto-agent-name > small { margin-left: 0; }

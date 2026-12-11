@@ -1495,6 +1495,8 @@ fn claude_text(input: &str, model: Option<String>, effort: Option<String>, cwd: 
             let _ = on_text.send(d.to_string());
         } else if e["type"] == "result" {
             result = e;
+        } else if e["type"] == "rate_limit_event" {
+            *CLAUDE_LIMITS.lock().unwrap() = Some(e["rate_limit_info"]["unifiedWindows"].clone());
         } else if let (Some(dir), "assistant") = (cwd.as_deref(), e["type"].as_str().unwrap_or("")) {
             for c in e["message"]["content"].as_array().into_iter().flatten() {
                 let f = match (c["type"].as_str(), c["name"].as_str()) {
@@ -2384,6 +2386,68 @@ fn codex_home() -> std::path::PathBuf {
     std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| home().join(".codex"))
 }
 
+/// How much of its plan's limits each agent has used, and when each resets, as the server's agentUsage():
+/// [{ mins, used (%), resetsAt (ms) }], mins 0 for a plan's own period; null, unknown. Claude Code's from its last run
+/// (it says only as it runs: none until one has); Codex's from its app server, Grok's from `grok usage`: neither calls a
+/// model.
+static CLAUDE_LIMITS: Mutex<Option<Value>> = Mutex::new(None);
+#[tauri::command]
+pub async fn agent_usage(agent: String) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || match agent.as_str() {
+        "claude" => CLAUDE_LIMITS.lock().unwrap().as_ref().and_then(|w| w.as_object()).map_or(Value::Null, |w| {
+            Value::Array(w.iter().map(|(k, w)| json!({ "mins": match k.as_str() { "five_hour" => 300, "seven_day" => 10080, _ => 0 }, "used": (w["utilization"].as_f64().unwrap_or(0.0) * 100.0).round(), "resetsAt": w["resetsAt"].as_i64().unwrap_or(0) * 1000 })).collect())
+        }),
+        "grok" => {
+            let get = || serde_json::from_str::<Value>(&run("grok", &["usage", "--json"], None, std::time::Duration::from_secs(15)).stdout).unwrap_or(Value::Null);
+            let u = Some(get()).filter(|u| u["status"] == "ok").unwrap_or_else(get); // again after one of its 503s
+            match (u["status"] == "ok", u["resetsAt"].as_str().and_then(|t| chrono_ms(t))) {
+                (true, Some(at)) => json!([{ "mins": 0, "used": u["usedPercent"].as_f64().unwrap_or(0.0).round(), "resetsAt": at }]),
+                _ => Value::Null,
+            }
+        }
+        "codex" => codex_limits().unwrap_or(Value::Null),
+        _ => Value::Null,
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+// A UTC RFC 3339 time ("2027-01-11T07:48:43Z") in ms: days from the civil date (Howard Hinnant's), then the time.
+fn chrono_ms(t: &str) -> Option<i64> {
+    let c = re(r"^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)").captures(t)?;
+    let n: Vec<i64> = (1..=6).map(|k| c[k].parse().unwrap_or(0)).collect();
+    let (y, m) = if n[1] <= 2 { (n[0] - 1, n[1] + 9) } else { (n[0], n[1] - 3) };
+    let era = y.div_euclid(400);
+    let doe = y - era * 400;
+    let days = era * 146097 + doe * 365 + doe / 4 - doe / 100 + (153 * m + 2) / 5 + n[2] - 1 - 719468;
+    Some(((days * 24 + n[3]) * 60 + n[4]) * 60_000 + n[5] * 1000)
+}
+// Codex's app server, asked for its rate limits; its stdin kept open until it answers (closed, it quits first).
+fn codex_limits() -> Option<Value> {
+    use std::io::{BufRead, Write};
+    let mut child = std::process::Command::new("codex").arg("app-server").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().ok()?;
+    let mut stdin = child.stdin.take()?;
+    let _ = stdin.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"clientInfo\":{\"name\":\"lgtm\",\"version\":\"1\"}}}\n{\"jsonrpc\":\"2.0\",\"method\":\"initialized\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"account/rateLimits/read\"}\n");
+    let stdout = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::BufReader::new(stdout).lines().map_while(Result::ok) {
+            if let Ok(m) = serde_json::from_str::<Value>(&line) {
+                if m["id"] == 2 {
+                    let _ = tx.send(m["result"]["rateLimits"].clone());
+                    return;
+                }
+            }
+        }
+    });
+    let r = rx.recv_timeout(std::time::Duration::from_secs(15)).ok();
+    drop(stdin);
+    let _ = child.kill();
+    let _ = child.wait();
+    let r = r?;
+    Some(Value::Array(
+        [&r["primary"], &r["secondary"]].into_iter().filter(|w| w.is_object()).map(|w| json!({ "mins": w["windowDurationMins"].as_i64().unwrap_or(0), "used": w["usedPercent"].as_f64().unwrap_or(0.0).round(), "resetsAt": w["resetsAt"].as_i64().unwrap_or(0) * 1000 })).collect(),
+    ))
+}
 /// The coding agents' CLIs installed (Settings → Coding agents): each one's --version, or null. The server's detectAgents().
 #[tauri::command]
 pub async fn agents() -> Result<Value, String> {
@@ -3102,4 +3166,12 @@ pub fn display_prefs() -> DisplayPrefs {
     }
     #[cfg(not(target_os = "macos"))]
     DisplayPrefs { contrast: false, transparency: false, color: false }
+}
+#[cfg(test)]
+mod usage {
+    #[test]
+    fn rfc3339() {
+        assert_eq!(super::chrono_ms("2027-01-11T07:48:43Z"), Some(1799653723000));
+        assert_eq!(super::chrono_ms("1970-01-01T00:00:00Z"), Some(0));
+    }
 }

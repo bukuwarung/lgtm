@@ -766,6 +766,7 @@ function claudeText(input, model, effort, onDelta, cwd, read = [], keep = null, 
         }
         if (e.type === 'stream_event' && e.event?.delta?.type === 'text_delta') (text += e.event.delta.text), onDelta?.(e.event.delta.text);
         else if (e.type === 'result') result = e;
+        else if (e.type === 'rate_limit_event') claudeLimits = e.rate_limit_info?.unifiedWindows ?? claudeLimits;
         else if (cwd && e.type === 'assistant')
           for (const c of e.message?.content ?? []) {
             const f = c?.type === 'tool_use' && (c.name === 'Read' ? relTo(cwd, c.input?.file_path) : c.name === 'Skill' && c.input?.skill ? `skill: ${c.input.skill}` : null);
@@ -1138,6 +1139,37 @@ const detectAgents = () => Promise.all([...Object.entries(AGENT_CLIS).map(async 
   const [models, auth, latest] = version ? await Promise.all([c.models?.(), c.auth().catch(() => null), c.latest?.() ?? null]) : [];
   return { id, version, ...(c.models ? { models: models ?? null } : {}), auth: auth ?? null, latest: latest ?? null };
 })]);
+
+// How much of its plan's limits each agent has used, and when each resets (Settings → Reviewing; agentreview.ts rests an
+// agent out of quota until then): [{ mins, used (%), resetsAt (ms) }], mins 0 for a plan's own period; null, unknown.
+// Claude Code's from its last run here (it says only as it runs: ponytail, none until one has); Codex's from its
+// app server, Grok's from `grok usage`: neither calls a model.
+let claudeLimits = null;
+async function agentUsage(agent) {
+  if (agent === 'claude')
+    return claudeLimits && Object.entries(claudeLimits).map(([k, w]) => ({ mins: { five_hour: 300, seven_day: 10080 }[k] ?? 0, used: Math.round((w.utilization ?? 0) * 100), resetsAt: (w.resetsAt ?? 0) * 1000 }));
+  if (agent === 'grok') {
+    const u = JSON.parse(await cliOut(['grok', 'usage', '--json']).catch(() => cliOut(['grok', 'usage', '--json']))); // again after one of its 503s
+    return u.status === 'ok' && u.resetsAt ? [{ mins: 0, used: Math.round(u.usedPercent ?? 0), resetsAt: Date.parse(u.resetsAt) }] : null;
+  }
+  if (agent !== 'codex') return null;
+  return new Promise((resolve) => {
+    const child = spawn('codex', ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const done = (v) => (clearTimeout(t), child.kill(), resolve(v));
+    const t = setTimeout(() => done(null), 15000);
+    let buf = '';
+    child.on('error', () => done(null));
+    child.stdout.on('data', (d) => {
+      for (buf += d; buf.includes('\n'); buf = buf.slice(buf.indexOf('\n') + 1)) {
+        try {
+          const m = JSON.parse(buf.slice(0, buf.indexOf('\n')));
+          if (m.id === 2) done(m.result ? [m.result.rateLimits?.primary, m.result.rateLimits?.secondary].filter(Boolean).map((w) => ({ mins: w.windowDurationMins ?? 0, used: Math.round(w.usedPercent ?? 0), resetsAt: (w.resetsAt ?? 0) * 1000 })) : null);
+        } catch {}
+      }
+    });
+    child.stdin.write(['{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"lgtm","version":"1"}}}', '{"jsonrpc":"2.0","method":"initialized"}', '{"jsonrpc":"2.0","id":2,"method":"account/rateLimits/read"}', ''].join('\n'));
+  });
+}
 
 // The same through Codex's CLI (`codex login`), signed in like the others: its last message back. With every tool it has
 // switched off (shell, browser, computer use, apps, images, MCP servers, web search) and read-only, in an empty
@@ -1802,6 +1834,7 @@ const server = createServer(async (req, res) => {
   if (path === '/gh-accounts') return ghAccounts().then((r) => json(res, 200, r));
   if (path === '/glab-accounts') return glabAccounts().then((r) => json(res, 200, r));
   if (path === '/agents') return detectAgents().then((r) => json(res, 200, r));
+  if (path === '/agent-usage') return agentUsage(new URL(req.url ?? '/', ORIGIN).searchParams.get('agent') ?? '').then((r) => json(res, 200, r), () => json(res, 200, null));
   if (path === '/glab-token') {
     const q = new URL(req.url ?? '/', ORIGIN).searchParams, host = q.get('host') ?? '';
     try {

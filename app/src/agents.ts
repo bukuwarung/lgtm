@@ -278,3 +278,19 @@ export async function openAgentSession(s: AgentSession, folder?: string): Promis
   const res = await fetch('/agent-session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...s, folder }) });
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? "Couldn't open it");
 }
+
+// How much of its plan's limits an agent has used, each window with when it resets (lgtm.mjs agentUsage): mins 0 for
+// the plan's own period. Claude Code's known once it has run here; Codex's and Grok's asked of them. Null: unknown.
+export type Usage = { mins: number; used: number; resetsAt: number }[] | null;
+export const agentUsage = (a: AgentId): Promise<Usage> =>
+  (isDesktop ? command<Usage>('agent_usage', { agent: a }) : fetch(`/agent-usage?agent=${a}`).then((r) => (r.ok ? r.json() : null))).catch(() => null);
+// Until when an agent out of quota is out: its latest reset among the windows it has used up; null, none used up.
+export const usedUpUntil = (u: Usage, now: number) => Math.max(0, ...(u ?? []).filter((w) => w.used >= 100 && w.resetsAt > now).map((w) => w.resetsAt)) || null;
+// Its fullest window, in words: "28% of its 5-hour limit used, resets 3:30 PM".
+export const usageText = (u: Usage, now = Date.now()) => {
+  const w = (u ?? []).filter((x) => x.resetsAt > now).sort((a, b) => b.used - a.used)[0];
+  if (!w) return '';
+  const span = !w.mins ? 'plan' : w.mins === 10080 ? 'weekly' : w.mins % 1440 ? `${w.mins / 60}-hour` : `${w.mins / 1440}-day`;
+  const at = new Date(w.resetsAt), soon = w.resetsAt - now < 20 * 3600_000;
+  return `${w.used}% of its ${span === 'plan' ? 'plan' : `${span} limit`} used, resets ${soon ? at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : at.toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
+};

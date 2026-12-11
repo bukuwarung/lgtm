@@ -1918,6 +1918,13 @@ test('review guide is kept per account, and a guide kept before moves to the acc
 
 test('automatic reviews fall back down the agents list', async () => {
   const { pickAgent } = await import('../src/agentreview.ts');
+  const { usedUpUntil, usageText } = await import('../src/agents.ts');
+  const u = [{ mins: 300, used: 100, resetsAt: 5000 }, { mins: 10080, used: 40, resetsAt: 9000 }];
+  assert.equal(usedUpUntil(u, 1000), 5000); // out until its used-up window resets
+  assert.equal(usedUpUntil([{ mins: 300, used: 99, resetsAt: 5000 }], 1000), null); // none used up: the guess stands
+  assert.equal(usedUpUntil(u, 6000), null); // reset already
+  assert.match(usageText(u, 1000), /^100% of its 5-hour limit used, resets /);
+  assert.match(usageText([{ mins: 0, used: 12, resetsAt: 9e12 }], 1000), /^12% of its plan used, resets /);
   const order = ['claude', 'codex', 'antigravity'] as const;
   const none = new Map();
   assert.equal(pickAgent([...order], [], none, 0), 'claude');

@@ -11,7 +11,7 @@
 import { prWebUrl, postAgentFindings, changesSince, getRaw, getReviewGuides, guideDir, repoPath, loadPR, type Draft, type PRFile, type QueueItem } from './github.ts';
 import { claudeFolder, linkedSession, notifyAgentDone, own, term } from './platform.ts';
 import { backToSession, startSession } from './sessions.ts';
-import { type AgentSession, AGENTS, agentIdOf, autoAgent, autoAgents, detectAgents, place, runAgent, type AgentId } from './agents.ts';
+import { type AgentSession, AGENTS, agentIdOf, agentUsage, autoAgent, autoAgents, detectAgents, place, runAgent, usedUpUntil, type AgentId } from './agents.ts';
 import { parsePatch } from './diff.ts';
 import { reviewGuide } from './reviewguide.ts';
 import { fillPrompt, prFields, promptTemplate, reindent, unblockPrompt } from './prompts.ts';
@@ -105,8 +105,7 @@ export const tokensToday = (a: AgentId) => {
 const overBudget = (a: AgentId) => agentBudget(a) > 0 && tokensToday(a) >= agentBudget(a);
 let active = 0;
 const queue: (Target & { manual?: boolean; agent: AgentId; since?: string; tried?: string[] })[] = [];
-// Agents out of quota, until when: skipped for automatic reviews meanwhile. ponytail: a guessed 30 minutes, as the CLIs
-// don't say when their limit resets.
+// Agents out of quota, until when: skipped for automatic reviews meanwhile.
 const resting = new Map<AgentId, number>();
 const QUOTA = /usage limit|hit your limit|rate.?limit|quota|resource.?exhausted|too many requests|\b429\b|credit balance|out of credits/i;
 // Who reviews next: the first in `order` not tried yet (`tried`: their names), not over its daily limit (`full`) and not
@@ -200,7 +199,12 @@ function pump() {
       .catch((e: Error & { agentFault?: boolean }) => {
         // An automatic one the agent itself couldn't do (it failed, or is out of quota): the next in the list does it.
         if (!manual && e.agentFault) {
-          if (QUOTA.test(e.message)) resting.set(i.agent, Date.now() + 30 * 60_000);
+          // Out of quota: skipped until its limit resets, as it says (agentUsage), else for a guessed half hour.
+          if (QUOTA.test(e.message)) {
+            const a = i.agent;
+            resting.set(a, Date.now() + 30 * 60_000);
+            void agentUsage(a).then((u) => ((at) => at && resting.set(a, at))(usedUpUntil(u, Date.now())));
+          }
           const tried = [...(i.tried ?? []), `${by}: ${e.message}`];
           const next = nextAgent(tried.map((t) => t.slice(0, t.indexOf(':'))));
           if (next) {

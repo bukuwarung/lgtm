@@ -275,6 +275,7 @@ pub fn run() {
             commands::glab_accounts,
             commands::glab_token,
             commands::agents,
+            commands::agent_usage,
             commands::slack_emoji,
             commands::jira_move,
             commands::jira_statuses,

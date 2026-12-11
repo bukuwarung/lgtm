@@ -41,7 +41,7 @@ import { adfToMarkdown, jiraKeys, knowJiraKeys, withKey } from './jira.ts';
 import { changedRange, changedStrings, isLocaleDir, isStringsXml, parseString, stringHtml, stringsOf, translationNotes } from './strings.ts';
 import { agentRunOf, offerConflictFix, reviewNow } from './agentreview.ts';
 import { RequiredTag } from './shortcuts.tsx';
-import { openAgentSession, AGENTS, AGENT_IDS, autoAgent, detectAgents, place, runAgent, useAgents, type AgentId } from './agents.ts';
+import { openAgentSession, agentIdOf, AGENTS, AGENT_IDS, autoAgent, detectAgents, place, runAgent, useAgents, type AgentId } from './agents.ts';
 import { checkThreads, savedCheck, type ThreadCheck, type Verdict } from './threadcheck.ts';
 import { toPerson } from './person.tsx';
 import { SymbolNav } from './symbolnav.tsx';
@@ -3004,6 +3004,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
               {(request.replies ?? []).filter((ts) => ts > requestSeenAt).length > 0 && <span class="qa-new">{request.replies!.filter((ts) => ts > requestSeenAt).length}</span>}
             </a>
           )}
+          <AgentRunPill id={pr.node_id} repo={repo} />
           <AgentsMenu prompt={prPrompt(pr, repo)} repo={repo} prUrl={pr.html_url} label="Agents" full={pr} />
         </div>
         <div class="bar-group bar-actions">
@@ -7194,6 +7195,36 @@ export const agentSession = (text: string, agent: AgentId) => dispatchEvent(new 
 // The selection for a session's prompt: cut to fit a new session's link (claudeNewLink).
 const selectionPrompt = (path: string, line: number | undefined, text: string) =>
   `About this code in \`${path}${line ? `:${line}` : ''}\`:\n\n\`\`\`\n${text.length > 1500 ? text.slice(0, 1500) + '\n…' : text}\n\`\`\`\n\nMy question: `;
+
+// Which agent reviews this PR, or did, and how it went (agentreview.ts): the list's pill, with the agent named. Its
+// kept session opens on a click.
+function AgentRunPill({ id, repo }: { id: string; repo: string }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = () => tick((x) => x + 1);
+    addEventListener('lgtm:agents', t);
+    return () => removeEventListener('lgtm:agents', t);
+  }, []);
+  const r = agentRunOf({ id }), a = agentIdOf(r?.by);
+  if (!r || !a) return null;
+  const n = r.findings ?? 0;
+  const [cls, what] =
+    r.state === 'queued' ? ['p-agent', 'queued'] :
+    r.state === 'running' ? ['p-agent', r.found ? `reviewing… ${r.found} found` : 'reviewing…'] :
+    r.state === 'failed' ? ['p-warn', "couldn't review"] :
+    r.state === 'limited' ? ['p-warn', 'waits for tomorrow'] :
+    r.rebased ? ['p-ok', 'only rebased'] :
+    n ? ['p-agent', `${n} finding${n > 1 ? 's' : ''}`] : ['p-ok', 'nothing found'];
+  const title =
+    (r.state === 'failed' ? `${r.by} couldn't review it: ${r.error}` : r.state === 'queued' || r.state === 'running' ? `${r.by} is reviewing this ${pageTerm().PR}` : `${r.by}'s adversarial review`) +
+    (r.instead ? `\n\nBefore it, in your list: ${r.instead}` : '') + (r.tokens ? `\n\nIt used ${Math.round(r.tokens / 1000).toLocaleString()}k tokens` : '') + (r.session ? '\n\nClick: open its session' : '');
+  const open = r.session && (() => void openAgentSession(r.session!, claudeFolder(repo)).catch((e: Error) => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Couldn't open the session: ${e.message}` } }))));
+  return (
+    <span class={`pill ${cls} agent-run-pill`} title={title} role={open ? 'button' : undefined} onClick={open || undefined}>
+      <AgentMark id={a} /> {AGENTS[a].name} · {what}
+    </span>
+  );
+}
 
 // Select code in a file, then "Ask in a session": the PR's coding-agent session (AgentsMenu, lgtm:agent-session) with the
 // selection quoted, its file and line, for your question. Beside the selection's Comment / Quote reply button

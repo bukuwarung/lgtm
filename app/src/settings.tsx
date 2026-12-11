@@ -7,7 +7,7 @@ import { labMe, syncSavedReplies } from './gitlab.ts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { budgets, commitEmails, tokenScopes, getBudgets, getEmojis, getPeople, getRaw, getReviewQueue, getTeamMembers, getTeams, getGitHubViewer, githubReplies, listDir, spentThisHour } from './github.ts';
 import { AgentMark, CheckMark, Octicon, Tg, Who, Lines, Retry } from './tags.tsx';
-import { autoAgents, updateAgent, updateFor, detectedAt, t3Installed, AGENTS, AGENT_IDS, EFFORT_NAME, place, effortsOf, modelsOf, agentEffort, agentModel, agentOn, detectAgents, setAgentEffort, setAgentModel, setAgentOn, useAgents, type AgentId } from './agents.ts';
+import { agentUsage, usageText, usedUpUntil, type Usage, autoAgents, updateAgent, updateFor, detectedAt, t3Installed, AGENTS, AGENT_IDS, EFFORT_NAME, place, effortsOf, modelsOf, agentEffort, agentModel, agentOn, detectAgents, setAgentEffort, setAgentModel, setAgentOn, useAgents, type AgentId } from './agents.ts';
 import { own, ago, personKey, viewAs, ask, useJiraStatuses, notify as sendNotification, ghAccount, getGhAccounts, getSlackEmoji, type GhAccount, askNotifications, agentSkill, type SkillStatus, useSavedReplies, type SavedReply, availableUpdate, copyDiagnostics, forgetKept, diagnostics, selfUpdate, UPGRADE, fetchIntegrations, restoreBackup, saveBackup, findSlackPeople, isDesktop, peopleSeen, launchAtLogin, setLaunchAtLogin, getSlackPeople, saveSlackPeople, useBots, useStoredFlag, useStoredValue, agentMod, copyText, SLACK_CHANNEL, checkSlackChannel, type ChannelCheck, type Integrations, type SlackMatch, type SlackPeople, glabAccounts, type GlabAccount, term, teamLabel, loginEnding } from './platform.ts';
 
 import { StatusSelect } from './merge.tsx';
@@ -167,6 +167,13 @@ function ReadingSteps() {
   );
 }
 
+// How much of its plan's limits it has used, where it says (agents.ts agentUsage): Claude Code's once it has run.
+function AgentUsage({ agent }: { agent: AgentId }) {
+  const [u, setU] = useState<Usage>(null);
+  useEffect(() => void agentUsage(agent).then(setU), []);
+  const text = usageText(u);
+  return text ? <small class={usedUpUntil(u, Date.now()) ? 'warn-text' : undefined}>{text}</small> : null;
+}
 // How many tokens an agent's automatic reviews take a day, at most (agentreview.ts): its row's own limit, by its use today.
 const kTokens = (n: number) => (n >= 1000 ? `${+(n / 1000).toFixed(1)}M` : `${n}k`);
 function AgentLimit({ agent }: { agent: AgentId }) {
@@ -247,8 +254,11 @@ function AutoAgent() {
       {ticked && <span class="set-grip" aria-hidden="true">⠿</span>}
       <input type="checkbox" checked={ticked} aria-label={`${AGENTS[a].name} reviews`} disabled={ticked && used.length === 1} title={ticked && used.length === 1 ? 'At least one reviews' : ticked ? 'Drag to reorder (or ⌥↑/⌥↓)' : 'Use it too, last'} onChange={() => save(ticked ? used.filter((x) => x !== a) : [...used, a])} />
       <AgentMark id={a} />
-      <span>
-        <b>{AGENTS[a].name}</b> <small>{!ticked ? 'not used' : used.length < 2 ? '' : k ? `if ${AGENTS[used[k - 1]].name} can't` : 'first'}</small>
+      <span class="auto-agent-name">
+        <span>
+          <b>{AGENTS[a].name}</b> <small>{!ticked ? 'not used' : used.length < 2 ? '' : k ? `if ${AGENTS[used[k - 1]].name} can't` : 'first'}</small>
+        </span>
+        {ticked && <AgentUsage agent={a} />}
       </span>
       {ticked && <AgentLimit agent={a} />}
     </li>
@@ -258,7 +268,7 @@ function AutoAgent() {
       <span>
         Reviewed by, in this order
         <small>
-          Drag them into order. When one fails, runs out of quota or reaches its daily limit, the next one reviews the {T.PR}; one out of quota is skipped for half an hour. Tokens as each agent counts them (cache reads left out): a review takes about 20k–300k. Reviews you ask for don't count.
+          Drag them into order. When one fails, runs out of quota or reaches its daily limit, the next one reviews the {T.PR}; one out of quota is skipped until its limit resets (half an hour where it doesn't say when). Tokens as each agent counts them (cache reads left out): a review takes about 20k–300k. Reviews you ask for don't count.
         </small>
       </span>
       <ol class="set-steps" ref={list}>
