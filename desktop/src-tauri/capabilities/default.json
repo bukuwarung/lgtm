@@ -75,6 +75,9 @@
           "url": "codex://*"
         },
         {
+          "url": "antigravity://*"
+        },
+        {
           "url": "slack://*"
         }
       ]

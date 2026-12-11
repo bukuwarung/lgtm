@@ -792,6 +792,82 @@ function claudeText(input, model, effort, onDelta, cwd, read = [], keep = null, 
   });
 }
 
+// The same through Antigravity's CLI (agy, signed in from its app or `agy`): its answer. It can't write, run commands,
+// reach the web or use MCP servers (deny rules, in settings for this run only); outside `auto` mode it reads only its
+// folder, a review's copy of the repo (a read elsewhere is refused, which ends its run). With no copy, an empty folder,
+// and no reads at all. Its conversation is saved like any (`agy conversations`): removed after unless kept.
+const AGY_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
+const AGY_DENY = ['write_file(*)', 'command(*)', 'unsandboxed(*)', 'read_url(*)', 'execute_url(*)', 'download_url(*)', 'mcp(*)'];
+async function antigravityText(input, model, effort, onDelta, cwd, read = [], keep = null, use = {}) {
+  if ((model && !CLAUDE_MODEL.test(model)) || (effort && !AGY_EFFORTS.includes(effort))) throw new Error('Bad request for Antigravity');
+  const dir = cwd ?? (await mkdtemp(join(tmpdir(), 'lgtm-agy-')));
+  const settings = { agentMode: '', permissions: { deny: cwd ? AGY_DENY : [...AGY_DENY, 'read_file(*)'] } };
+  const args = ['--output-format', 'stream-json', '--disable-slash-commands', '--settings', JSON.stringify(settings), ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : [])];
+  let id = null;
+  try {
+    return await new Promise((resolve, reject) => {
+      const child = spawn('agy', args, { cwd: dir });
+      let text = '', result = null, err = '', buf = '', late = false;
+      const timer = setTimeout(() => ((late = true), child.kill()), cwd ? 600000 : 300000);
+      child.stdout.setEncoding('utf8').on('data', (d) => {
+        buf += d;
+        for (let n; (n = buf.indexOf('\n')) >= 0; buf = buf.slice(n + 1)) {
+          let e;
+          try {
+            e = JSON.parse(buf.slice(0, n));
+          } catch {
+            continue;
+          }
+          const u = e.step_update;
+          id ||= e.conversation_id || u?.conversation_id || e.result?.conversation_id || null;
+          if (u?.step_type === 'agent_response' && u.text_delta) (text += u.text_delta), onDelta?.(u.text_delta);
+          else if (cwd && u?.step_type === 'tool' && u.state === 'DONE' && u.tool_name === 'read_file') {
+            const f = relTo(cwd, u.tool_info?.parameters?.Path);
+            if (f && !read.includes(f)) read.push(f);
+          } else if (e.event === 'result') result = e.result;
+        }
+      });
+      child.stderr.setEncoding('utf8').on('data', (d) => (err = (err + d).slice(-8000)));
+      child.stdin.on('error', () => {});
+      child.on('error', (e) => (clearTimeout(timer), reject(e.code === 'ENOENT' ? new Error("Antigravity's CLI isn't installed (brew install --cask antigravity-cli), or not on the PATH") : e)));
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        if (late) return reject(new Error('Antigravity took too long and was stopped'));
+        use.tokens = result?.usage?.total_tokens ?? 0; // input (less cache reads) and output
+        if (code || result?.status !== 'SUCCESS') {
+          const last = result?.error || err.trim().split('\n').filter((l) => !l.startsWith('AGY_ERROR')).pop() || `Antigravity stopped (${code})`;
+          if (/authenticat|log ?in|sign ?in|unauthori[sz]ed/i.test(last)) return reject(new Error("Antigravity isn't signed in: run `agy` in Terminal and sign in, then try again"));
+          return reject(new Error(last.replace(/^error:\s*/i, '')));
+        }
+        const answer = String(result.response ?? text).trim();
+        if (!answer && result.denied_actions?.length) return reject(new Error(`Antigravity stopped: it wasn't let ${result.denied_actions.map((a) => a.action).join(', ')} outside the PR`));
+        resolve(answer);
+      });
+      child.stdin.end(input);
+    });
+  } finally {
+    if (keep && id) keep.id = id;
+    else if (id) execFile('agy', ['conversations', 'clean', '--yes', id], { timeout: 30000 }, () => {});
+    if (!cwd) await rm(dir, { recursive: true, force: true });
+  }
+}
+// Antigravity's models (`agy models`, from its server: "<id>\t<label>"), one per model, its efforts from the ids that end
+// in one (gemini-4-neon-high: Gemini 4 Neon, high). None (not signed in): the model is typed.
+const antigravityModels = () =>
+  new Promise((resolve) =>
+    execFile('agy', ['models'], { timeout: 15000 }, (e, out) => {
+      if (e) return resolve(null);
+      const by = new Map();
+      for (const [id, label] of out.split('\n').map((l) => l.split('\t')).filter((l) => l.length === 2)) {
+        const [, base, effort] = id.match(/^(.+)-(none|low|medium|high|xhigh|max)$/) ?? [, id];
+        const m = by.get(base) ?? { id: base, name: effort ? label.replace(/\s*\([^)]*\)$/, '') : label, efforts: [] };
+        if (effort) m.efforts.push(effort);
+        by.set(base, m);
+      }
+      resolve(by.size ? [...by.values()] : null);
+    }),
+  );
+
 // The coding agents' CLIs installed (Settings → Coding agents): each one's --version, or null.
 const agentVersion = (bin) =>
   new Promise((resolve) => execFile(bin, ['--version'], { timeout: 15000 }, (err, stdout) => resolve(err ? null : stdout.trim().split('\n')[0].replace(/^codex-cli\s+/, '').replace(/\s*\(Claude Code\)$/, '') || null)));
@@ -1126,6 +1202,14 @@ const AGENT_CLIS = {
     },
     resume: 'codex resume',
     archive: (id, undo) => new Promise((ok, no) => execFile('codex', [undo ? 'unarchive' : 'archive', id], { timeout: 30000 }, (e, _o, err) => (e ? no(new Error(e.code === 'ENOENT' ? "Codex isn't installed" : err.trim().split('\n').at(-1)?.replace(/^Error:\s*/, '') || "Codex couldn't")) : ok({})))),
+  },
+  antigravity: {
+    bin: 'agy',
+    text: antigravityText,
+    models: antigravityModels,
+    skill: () => join(homedir(), '.gemini', 'config', 'skills'), // read by its app and its CLI
+    resume: 'agy --conversation',
+
   },
 };
 // Messages lgtm leaves for a Claude Code session (a comment to address, a review), read by its lgtm-review skill when

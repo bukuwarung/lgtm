@@ -20,7 +20,7 @@ const get = (k: string) => {
 };
 export const guideOn = () => get('learnReviewGuide') === '1';
 export const reviewGuide = () => (guideOn() ? get('reviewGuide').trim() : '');
-// The guide as a file too (~/.config/lgtm/review-guide.md), so Claude Code and Codex follow it in any review: their
+// The guide as a file too (~/.config/lgtm/review-guide.md), so the agents follow it in any review: their
 // lgtm-review skill says so. Written when the guide, its switch or the account changes (main.tsx); gone while it's off.
 export const syncGuideFile = () => void saveGuideFile(reviewGuide()).catch((e: Error) => recordError(`Review guide file: ${e.message}`));
 

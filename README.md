@@ -37,8 +37,8 @@ brew install glab && glab auth login   # GitLab (--hostname gitlab.example.com f
 - **Review mode.** Your PRs to review, one after another, with nothing else on screen.
 - **An inbox.** Every thread and mention waiting on your reply, answered or put away without opening the PR.
 - **The right reviewers.** Suggested by who wrote the code you changed and who's least busy, asked on GitHub and Slack in one click (asked first when they're away; Undo, or × in the index later, takes the request and its Slack message back).
-- **Coding agents.** Claude Code or Codex reviews each PR before you do, explains a failed check, checks whether your comments were addressed, and writes fixes as suggested changes.
-- **Your whole loop.** Merge box, Jira tickets moved on merge, Slack nudges, QA requests, and your Claude Code sessions and Codex conversations linked to your PRs.
+- **Coding agents.** Claude Code, Codex or Antigravity reviews each PR before you do, explains a failed check, checks whether your comments were addressed, and writes fixes as suggested changes.
+- **Your whole loop.** Merge box, Jira tickets moved on merge, Slack nudges, QA requests, and your Claude Code sessions and Codex and Antigravity conversations linked to your PRs.
 
 ## Your queue
 
@@ -235,7 +235,7 @@ Each with a switch and a preview in Settings, on unless it says otherwise:
   <img alt="The Agents menu on a PR: a review by Claude Code or Codex, a question about the PR, and its linked Claude Code session (the green dot)" src="docs/features/scene-claude-light.png" width="760">
 </picture>
 
-- Claude Code and Codex, each found through its CLI and switched on or off in Settings → Coding agents, with its own model and effort. They run with no tools: they read what LGTM gives them and answer.
+- Claude Code, Codex and Antigravity (its `agy` CLI), each found through its CLI and switched on or off in Settings → Coding agents, with its own model and effort. They run with no tools: they read what LGTM gives them and answer.
 - A PR's **Agents** menu (<kbd>a</kbd>) runs any of them on it: you pick the agent each time.
 
 **Reviews**
@@ -245,13 +245,13 @@ Each with a switch and a preview in Settings, on unless it says otherwise:
   <img alt="An agent reviews first, off and on: PRs wait under Agents reviewing, then come to Needs your review with the agent's findings" src="docs/features/agentReview-light.png" width="760">
 </picture>
 
-- An adversarial review from the Agents menu, or of every PR before it reaches “Needs your review” (Settings → Coding agents picks the agent, and a daily limit). The findings go on the PR under your name, each starting with 🤖: in your pending review, or posted at once. With a checkout of the repo on your machine (found from where your Claude Code and Codex sessions worked), the agent reviews in a read-only copy of the base commit: it reads the repo's CLAUDE.md or AGENTS.md, skills and linked docs itself, and nothing outside that copy (Claude Code restricted to it; Codex under a permission profile that can't read your home folder). Otherwise the repo's guides and the docs they link are put in its prompt. Its pill lists what it read; with Settings → Coding agents → Keep agent review sessions, its menu (or `W` on the PR) opens the review's session (Claude Code's in the Claude app, Codex's in Terminal), in a copy of the repo as it reviewed it.
+- An adversarial review from the Agents menu, or of every PR before it reaches “Needs your review” (Settings → Coding agents picks the agent, and a daily limit). The findings go on the PR under your name, each starting with 🤖: in your pending review, or posted at once. With a checkout of the repo on your machine (found from where your Claude Code and Codex sessions worked), the agent reviews in a read-only copy of the base commit: it reads the repo's CLAUDE.md or AGENTS.md, skills and linked docs itself, and nothing outside that copy (Claude Code restricted to it; Codex under a permission profile that can't read your home folder; Antigravity outside its auto mode, with writes, commands, the web and MCP servers denied). Otherwise the repo's guides and the docs they link are put in its prompt. Its pill lists what it read; with Settings → Coding agents → Keep agent review sessions, its menu (or `W` on the PR) opens the review's session (Claude Code's in the Claude app, the others' in Terminal), in a copy of the repo as it reviewed it.
 - A finding with a small, certain fix carries it as a suggested change, so the author applies it in one click.
 - Asked to review again, the agent reads only what changed since its last review; new pushes alone don't run it again.
 
 **While you review**
 
-- **Ask in a session** on code you select: the PR's Claude Code session or Codex conversation (a new one, or the one linked to the PR), with the code quoted for your question.
+- **Ask in a session** on code you select: the PR's Claude Code session or Codex or Antigravity conversation (a new one, or the one linked to the PR), with the code quoted for your question.
 - An answer becomes yours to send: a comment on the code you asked about, or a paragraph of your review's summary, marked 🤖 and editable first.
 - **Fix** in a line comment's box: the agent rewrites the lines as your comment asks, as a suggested change to edit before it goes.
 - **Why did it fail?** on a failed check: asked in the PR's session, which reads the job's log and the code itself.
@@ -268,8 +268,8 @@ Each with a switch and a preview in Settings, on unless it says otherwise:
 
 **Sessions**
 
-- The Agents menu also opens the PR's Claude Code session or Codex conversation, or starts one with the PR in the prompt; for Claude Code you see whether it's working or waiting for you.
-- With the lgtm-review skill (Settings → Coding agents, for each agent), Claude Code and Codex send PRs here for review, and get your review back to act on.
+- The Agents menu also opens the PR's Claude Code session or Codex or Antigravity conversation, or starts one with the PR in the prompt (Antigravity's as a draft in its app, for you to send); for Claude Code you see whether it's working or waiting for you.
+- With the lgtm-review skill (Settings → Coding agents, for each agent), Claude Code, Codex and Antigravity send PRs here for review, and get your review back to act on.
 - The `lgtm-links` mod for Claude Code puts an **Open in LGTM** button under replies that link a PR and under `gh pr create`, and adds `/lgtm` (the PR given, else the last one linked, else this branch's). PRs it opens are linked to the session, so the Agents menu comes back to it, and a review or comment you send the session from LGTM reaches it by itself, no "check lgtm" needed. At the prompt of a terminal session:
 
   ```

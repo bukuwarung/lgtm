@@ -1528,6 +1528,111 @@ fn claude_text(input: &str, model: Option<String>, effort: Option<String>, cwd: 
     Ok(result["result"].as_str().map(String::from).unwrap_or(text).trim().to_string())
 }
 
+/// The same through Antigravity's CLI (agy), as the server's antigravityText(): no writes, commands, web or MCP servers
+/// (deny rules, for this run only); outside `auto` mode it reads only its folder, the review's copy of the repo (a read
+/// elsewhere is refused, which ends its run). With none, an empty folder and no reads. Its conversation is removed after
+/// unless kept. `tokens`: its usage's total (input less cache reads, and output).
+fn antigravity_text(input: &str, model: Option<String>, effort: Option<String>, cwd: Option<String>, on_text: &tauri::ipc::Channel<String>, read: &mut Vec<String>, keep: bool, session_id: &mut Option<String>, tokens: &mut u64) -> Result<String, String> {
+    let model = model.filter(|m| !m.is_empty());
+    let effort = effort.filter(|e| !e.is_empty());
+    if model.as_deref().is_some_and(|m| !re(r"^[\w.\[\]-]{1,80}$").is_match(m)) || effort.as_deref().is_some_and(|e| !["none", "low", "medium", "high", "xhigh", "max"].contains(&e)) {
+        return Err("Bad request for Antigravity".into());
+    }
+    let mut deny = vec!["write_file(*)", "command(*)", "unsandboxed(*)", "read_url(*)", "execute_url(*)", "download_url(*)", "mcp(*)"];
+    let empty = std::env::temp_dir().join(format!("lgtm-agy-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
+    let dir = match cwd.as_deref() {
+        Some(d) => d.to_string(),
+        None => {
+            deny.push("read_file(*)");
+            std::fs::create_dir_all(&empty).map_err(|e| e.to_string())?;
+            empty.to_string_lossy().to_string()
+        }
+    };
+    let settings = json!({ "agentMode": "", "permissions": { "deny": deny } }).to_string();
+    let mut args = vec!["--output-format", "stream-json", "--disable-slash-commands", "--settings", &settings];
+    if let Some(m) = model.as_deref() {
+        args.extend(["--model", m]);
+    }
+    if let Some(e) = effort.as_deref() {
+        args.extend(["--effort", e]);
+    }
+    let (mut text, mut result, mut id) = (String::new(), Value::Null, None::<String>);
+    let secs = if cwd.is_some() { 600 } else { 300 };
+    let out = crate::cli::run_lines_in("agy", &args, input, std::time::Duration::from_secs(secs), Some(&dir), |line| {
+        let Ok(e) = serde_json::from_str::<Value>(line) else { return };
+        let u = &e["step_update"];
+        if id.is_none() {
+            id = [&e["conversation_id"], &u["conversation_id"], &e["result"]["conversation_id"]].iter().find_map(|v| v.as_str().filter(|s| !s.is_empty()).map(String::from));
+        }
+        if u["step_type"] == "agent_response" {
+            if let Some(d) = u["text_delta"].as_str().filter(|d| !d.is_empty()) {
+                text.push_str(d);
+                let _ = on_text.send(d.to_string());
+            }
+        } else if u["step_type"] == "tool" && u["state"] == "DONE" && u["tool_name"] == "read_file" {
+            if let Some(f) = cwd.as_deref().and_then(|c| u["tool_info"]["parameters"]["Path"].as_str().and_then(|p| rel_to(c, p))) {
+                if !read.contains(&f) {
+                    read.push(f);
+                }
+            }
+        } else if e["event"] == "result" {
+            result = e["result"].clone();
+        }
+    });
+    if cwd.is_none() {
+        let _ = std::fs::remove_dir_all(&empty);
+    }
+    match (&id, keep) {
+        (Some(_), true) => *session_id = id.clone(),
+        (Some(i), false) => {
+            let i = i.clone();
+            std::thread::spawn(move || crate::cli::run("agy", &["conversations", "clean", "--yes", &i], None, std::time::Duration::from_secs(30)));
+        }
+        _ => {}
+    }
+    *tokens = result["usage"]["total_tokens"].as_u64().unwrap_or(0);
+    if out.missing {
+        return Err("Antigravity's CLI isn't installed (brew install --cask antigravity-cli), or not on the PATH".into());
+    }
+    if !out.ok || result["status"] != "SUCCESS" {
+        let stderr = plain(&out.stderr);
+        let last = result["error"].as_str().filter(|e| !e.is_empty()).map(String::from).unwrap_or_else(|| stderr.lines().filter(|l| !l.starts_with("AGY_ERROR") && !l.trim().is_empty()).last().unwrap_or("Antigravity stopped").to_string());
+        if re(r"(?i)authenticat|log ?in|sign ?in|unauthori[sz]ed").is_match(&last) {
+            return Err("Antigravity isn't signed in: run `agy` in Terminal and sign in, then try again".into());
+        }
+        return Err(last.trim_start_matches("error: ").to_string());
+    }
+    let answer = result["response"].as_str().map(String::from).unwrap_or(text).trim().to_string();
+    let denied: Vec<&str> = result["denied_actions"].as_array().into_iter().flatten().filter_map(|a| a["action"].as_str()).collect();
+    if answer.is_empty() && !denied.is_empty() {
+        return Err(format!("Antigravity stopped: it wasn't let {} outside the PR", denied.join(", ")));
+    }
+    Ok(answer)
+}
+
+/// Antigravity's models (`agy models`: "<id>\t<label>"), one per model with its efforts from the ids that end in one; null
+/// when it can't say (not signed in). The server's antigravityModels().
+fn antigravity_models() -> Value {
+    let o = crate::cli::run("agy", &["models"], None, std::time::Duration::from_secs(15));
+    if !o.ok {
+        return Value::Null;
+    }
+    let suffix = re(r"^(.+)-(none|low|medium|high|xhigh|max)$");
+    let mut models: Vec<Value> = vec![];
+    for (id, label) in o.stdout.lines().filter_map(|l| l.split_once('\t')) {
+        let (base, effort) = suffix.captures(id).map(|c| (c[1].to_string(), Some(c[2].to_string()))).unwrap_or((id.to_string(), None));
+        let name = if effort.is_some() { re(r"\s*\([^)]*\)$").replace(label, "").to_string() } else { label.to_string() };
+        let at = models.iter().position(|m| m["id"] == base.as_str()).unwrap_or_else(|| {
+            models.push(json!({ "id": base, "name": name, "efforts": [] }));
+            models.len() - 1
+        });
+        if let Some(e) = effort {
+            models[at]["efforts"].as_array_mut().unwrap().push(json!(e));
+        }
+    }
+    if models.is_empty() { Value::Null } else { Value::Array(models) }
+}
+
 /// A repo to read for a review: "owner/name" (GitHub) or "host/group/name" (GitLab), the PR's base commit, the folder
 /// Settings names for it, and the prompt for reading it there.
 #[derive(Deserialize)]
@@ -1739,7 +1844,7 @@ pub struct Provider {
 }
 /// (input, model, effort, cwd, on_text, read, keep, session_id, tokens): agent_text's.
 type TextFn = fn(&str, Option<String>, Option<String>, Option<String>, &tauri::ipc::Channel<String>, &mut Vec<String>, bool, &mut Option<String>, &mut u64) -> Result<String, String>;
-static PROVIDERS: [Provider; 2] = [
+static PROVIDERS: [Provider; 3] = [
     Provider {
         id: "claude",
         bin: "claude",
@@ -1764,6 +1869,18 @@ static PROVIDERS: [Provider; 2] = [
         app_resume: None,
         resume: "codex resume",
         archive: Some(codex_archive),
+    },
+    Provider {
+        id: "antigravity",
+        bin: "agy",
+        text: antigravity_text,
+        models: Some(antigravity_models),
+        skill: include_str!(concat!(env!("OUT_DIR"), "/antigravity-skill.md")),
+        skills: || home().join(".gemini").join("config").join("skills"), // read by its app and its CLI
+        mod_on: None,
+        app_resume: None,
+        resume: "agy --conversation",
+        archive: None,
     },
 ];
 fn provider(id: &str) -> Option<&'static Provider> {

@@ -180,7 +180,7 @@ function AgentLimit() {
           {choices.map((n) => <option value={String(n)}>{n ? `${k(n)} tokens` : 'any number of tokens'}</option>)}
         </Select>{' '}
         a day
-        <small>{tokensToday() >= 500 ? k(Math.round(tokensToday() / 1000)) : 'None'} used today, as Claude Code and Codex count them (cache reads left out). A review takes about 20k–300k. Reviews you ask for don't count.</small>
+        <small>{tokensToday() >= 500 ? k(Math.round(tokensToday() / 1000)) : 'None'} used today, as the agents count them (cache reads left out). A review takes about 20k–300k. Reviews you ask for don't count.</small>
       </span>
     </label>
   );
@@ -231,7 +231,7 @@ function ReviewGuide() {
   return (
     <div class="set-guide">
       <textarea rows={10} value={text} placeholder="Empty until your first review with comments in it." onChange={(e) => setText(e.currentTarget.value)} aria-label="Your review guide" />
-      <small>{from ? `Last learnt from ${from.pr}, ${ago(from.at)}, by ${from.by}. ` : ''}Yours to edit: the agent starts from what's here. The prompt it learns with: Prompts, above. Kept on this Mac for this account, in ~/.config/lgtm/review-guide.md for Claude Code's and Codex's lgtm-review skill.</small>
+      <small>{from ? `Last learnt from ${from.pr}, ${ago(from.at)}, by ${from.by}. ` : ''}Yours to edit: the agent starts from what's here. The prompt it learns with: Prompts, above. Kept on this Mac for this account, in ~/.config/lgtm/review-guide.md for the agents' lgtm-review skills.</small>
       {diff && (
         <details class="guide-change" ref={change}>
           <summary>
@@ -697,12 +697,12 @@ export function Settings() {
           k="learnReviewGuide"
           initial={false}
           label="Learn your review guide from your reviews"
-          hint="After each review you send, your coding agent learns from your comments what you look for and what you let pass. Agent reviews follow the guide, and so do Claude Code and Codex when they review for you."
+          hint="After each review you send, your coding agent learns from your comments what you look for and what you let pass. Agent reviews follow the guide, and so do your agents when they review for you."
           demo
         >
           <ReviewGuide />
         </Flag>
-        <Flag k="keepAgentSessions" initial={false} label="Keep agent review sessions" hint="To open one later from its pill (W on the PR), in a copy of the repo as it reviewed it (Claude Code's in the Claude app, Codex's in Terminal): to see what it read and thought, or ask it why. Sessions take space where Claude Code and Codex keep theirs." demo />
+        <Flag k="keepAgentSessions" initial={false} label="Keep agent review sessions" hint="To open one later from its pill (W on the PR), in a copy of the repo as it reviewed it (Claude Code's in the Claude app, the others' in Terminal): to see what it read and thought, or ask it why. They take space where each agent keeps its own." demo />
         <Flag
           k="agentThreads"
           initial={true}
@@ -1925,7 +1925,7 @@ function BackupSection() {
   );
 }
 
-// An agent's lgtm-review skill (Claude Code's or Codex's): it opens PRs ready for review here, linked to its session or
+// An agent's lgtm-review skill (app/<agent>-skill.md): it opens PRs ready for review here, linked to its session or
 // conversation, and reads your review back.
 function AgentSkill({ agent }: { agent: AgentId }) {
   const [s, setS] = useState<SkillStatus | null>(null);

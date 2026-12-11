@@ -29,6 +29,12 @@ const SESSIONS: Record<AgentId, Sessions> = {
     start: (prompt) => openAppLink(`codex://threads/new?prompt=${encodeURIComponent(prompt)}`),
     open: (id) => openAppLink(`codex://threads/${encodeURIComponent(id)}`),
   },
+  // In the Antigravity app: a new one drafted there for you to send, in the project named as the repo's folder. It has
+  // no link to one conversation: the app opens on its list.
+  antigravity: {
+    start: (prompt, folder) => openAppLink(`antigravity://open?prompt=${encodeURIComponent(prompt)}${folder ? `&project=${encodeURIComponent(folder.split('/').pop()!)}` : ''}`),
+    open: () => openAppLink('antigravity://open'),
+  },
 };
 
 // A linked session's title and state, every 10 seconds on the PR (null: its app doesn't say).

@@ -1401,8 +1401,8 @@ export async function claudeSessionState(id: string): Promise<SessionState> {
   return res.json();
 }
 
-// The lgtm-review skill, Claude Code's (app/claude-skill.md, in ~/.claude/skills) or Codex's (app/codex-skill.md, in
-// ~/.codex/skills): whether it's there and current; install writes it.
+// An agent's lgtm-review skill (app/<agent>-skill.md, in its skills folder: lgtm.mjs AGENT_CLIS): whether it's there and
+// current; install writes it.
 export type SkillStatus = { installed: boolean; current: boolean; path: string };
 export async function agentSkill(install = false, agent: AgentId = 'claude'): Promise<SkillStatus> {
   if (isDesktop) return command<SkillStatus>('agent_skill', { install, agent });
