@@ -1522,6 +1522,21 @@ Object.assign(DEMOS, {
       </div>
     ),
   },
+  sessionsInT3: {
+    title: 'Start sessions in T3 Code',
+    off: (
+      <div class="demo-list">
+        <p class="demo-menu-item"><AgentMark id="claude" /> New Claude Code session</p>
+        <p class="note">Opens the Claude app, the PR in its prompt.</p>
+      </div>
+    ),
+    on: (
+      <div class="demo-list">
+        <p class="demo-menu-item"><AgentMark id="claude" /> New Claude Code session</p>
+        <p class="note">Opens T3 Code: a draft for Claude Code in the PR's thread, or on its branch. You send it.</p>
+      </div>
+    ),
+  },
   hideEmptyGroups: {
     title: 'Hide empty groups',
     off: (

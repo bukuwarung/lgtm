@@ -1281,7 +1281,8 @@ export async function initDesktop(go: (route: string) => void) {
     // lgtm://owner/repo/pull/n, or a GitLab MR's lgtm://host/group/…/project/pull/n (or …/-/merge_requests/n).
     const m = urls?.[0]?.replace(/^lgtm:\/\//, '').split(/[?#]/)[0].replace('/-/merge_requests/', '/pull/').match(/^([\w.:-]+(?:\/[\w.-]+)+)\/pull\/(\d+)\/?$/);
     const from = urls?.[0]?.match(/[?&]([a-z]+)=([\w-]{1,80})/); // the agent's session that sent it (its skill: ?claude=<id>, ?codex=<id>…)
-    if (m) go(`/${m[1]}/pull/${m[2]}${from ? `?${from[1]}=${from[2]}` : ''}`);
+    const t3 = urls?.[0]?.match(/[?&]t3=([\w-]{8,64}\/[\w:.-]{4,160})/); // and the T3 Code thread it runs in, if it does
+    if (m) go(`/${m[1]}/pull/${m[2]}${from ? `?${from[1]}=${from[2]}${t3 ? `&t3=${t3[1]}` : ''}` : ''}`);
     const gist = urls?.[0]?.match(/^lgtm:\/\/gist\/([0-9a-f]{5,40})\b/i); // lgtm://gist/<id>
     if (gist) go(`/gist/${gist[1]}`);
   };

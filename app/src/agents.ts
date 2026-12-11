@@ -6,7 +6,7 @@
 // AGENT_CLIS and commands.rs PROVIDERS (how its CLI runs a prompt, where its skill and mod live), and its skill's text
 // (app/<id>-skill.md).
 import { useEffect, useState } from 'preact/hooks';
-import { command, isDesktop } from './platform.ts';
+import { command, isDesktop, own } from './platform.ts';
 
 export type AgentId = 'claude' | 'codex' | 'antigravity';
 export const AGENTS: Record<AgentId, {
@@ -66,7 +66,7 @@ export const EFFORT_NAME: Record<string, string> = { none: 'None', minimal: 'Min
 
 // Which CLIs are installed (their --version), asked once a launch, and the models their CLIs list.
 type Model = { id: string; name: string; efforts: string[] };
-export type Detected = { id: AgentId; version: string | null; models?: Model[] | null };
+export type Detected = { id: AgentId | 't3'; version: string | null; models?: Model[] | null };
 let detected: Promise<Detected[]> | undefined;
 let known: Detected[] | null = null;
 export const detectAgents = (fresh = false): Promise<Detected[]> => {
@@ -105,6 +105,10 @@ export const effortsOf = (id: AgentId, model: string): string[] => {
   const set = new Set(of.flatMap((m) => m.efforts));
   return of.length ? AGENTS[id].efforts.filter((e) => set.has(e)) : AGENTS[id].efforts;
 };
+// T3 Code (its t3 CLI), where Claude Code and Codex sessions can start instead of in their own apps (Settings → Coding
+// agents → Start sessions in T3 Code).
+export const t3Installed = () => !!known?.find((d) => d.id === 't3' && d.version);
+export const inT3 = (a: AgentId) => (a === 'claude' || a === 'codex') && t3Installed() && read(own('sessionsInT3')) === '1';
 // Its model and effort (Settings → Coding agents); '' is the agent's own default.
 export const agentModel = (id: AgentId) => read(`agentModel.${id}`) ?? '';
 export const agentEffort = (id: AgentId) => read(`agentEffort.${id}`) ?? '';

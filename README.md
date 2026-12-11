@@ -270,6 +270,7 @@ Each with a switch and a preview in Settings, on unless it says otherwise:
 
 - The Agents menu also opens the PR's Claude Code session or Codex or Antigravity conversation, or starts one with the PR in the prompt (Antigravity's as a draft in its app, for you to send); for Claude Code you see whether it's working or waiting for you.
 - With the lgtm-review skill (Settings → Coding agents, for each agent), Claude Code, Codex and Antigravity send PRs here for review, and get your review back to act on.
+- With [T3 Code](https://t3.codes) installed, Settings → Coding agents → Start sessions in T3 Code opens Claude Code and Codex sessions there instead: a draft for you to send, in the PR's thread or on its branch. A session in T3 Code that sends you a PR opens back in its thread, with your review drafted.
 - The `lgtm-links` mod for Claude Code puts an **Open in LGTM** button under replies that link a PR and under `gh pr create`, and adds `/lgtm` (the PR given, else the last one linked, else this branch's). PRs it opens are linked to the session, so the Agents menu comes back to it, and a review or comment you send the session from LGTM reaches it by itself, no "check lgtm" needed. At the prompt of a terminal session:
 
   ```

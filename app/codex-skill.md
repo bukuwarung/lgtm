@@ -22,6 +22,9 @@ When a pull request is ready for the user to review:
 
 1. Get this conversation's ID: run `echo "$CODEX_THREAD_ID"`. Use the value it prints, written out, in the steps below
    (CONVERSATION_ID).
+   In T3 Code (`T3CODE_THREAD_ID` is set), also get this thread's place:
+   `echo "$(cat "${T3CODE_HOME:-$HOME/.t3}/userdata/environment-id")/$T3CODE_THREAD_ID"`, and add `&t3=` and what it
+   prints to the link in step 2, so lgtm comes back to this thread in T3 Code.
 2. Open the PR in the app:
 
    ```bash

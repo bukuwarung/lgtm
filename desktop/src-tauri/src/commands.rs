@@ -1895,16 +1895,18 @@ fn codex_home() -> std::path::PathBuf {
 pub async fn agents() -> Result<Value, String> {
     let version = |bin: &str| {
         let o = run(bin, &["--version"], None, std::time::Duration::from_secs(15));
-        let v = o.stdout.lines().next().unwrap_or("").trim().trim_start_matches("codex-cli ").trim_end_matches(" (Claude Code)").to_string();
+        let v = o.stdout.lines().next().unwrap_or("").trim().trim_start_matches("codex-cli ").trim_start_matches("t3 v").trim_end_matches(" (Claude Code)").to_string();
         if o.ok && !v.is_empty() { Value::String(v) } else { Value::Null }
     };
-    Ok(Value::Array(PROVIDERS.iter().map(|p| {
+    let mut all: Vec<Value> = PROVIDERS.iter().map(|p| {
         let mut v = json!({ "id": p.id, "version": version(p.bin) });
         if let Some(m) = p.models {
             v["models"] = m();
         }
         v
-    }).collect()))
+    }).collect();
+    all.push(json!({ "id": "t3", "version": version("t3") })); // T3 Code, where sessions can start instead
+    Ok(Value::Array(all))
 }
 
 const CODEX_EFFORTS: [&str; 7] = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"];

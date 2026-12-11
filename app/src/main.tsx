@@ -21,7 +21,7 @@ import { setRainbow } from './highlight.ts';
 import { findStacks } from './stacks.ts';
 import { estimateLabel } from './files.ts';
 import { menuKeys, slackChannelsRead, setResign, claudeFolder, duration, moving, setPageName, setTitleCount, ask, closeOnBackdrop, reportError, selfUpdate, composing, readSaved, readTime, addNotice, dropNotices, useRecentPRs, type RecentPR, qaSeen, qaThreads, notices, type Notice, copyText, lastLogin, usePresence, ago, since, askNotifications, slackStatus, availableUpdate, getGhAccounts, own, setAccount, type GhAccount, claudeSessionState, agentSkill, fetchIntegrations, linkSession, linkedSession, newer, type Integrations, type SkillStatus, clipboardPR, copyDiagnostics, initDesktop, isDesktop, notify as notifyNative, notifySlack, openExternal, prCache, readBots, setBadge, setTray, slackEscape, useStoredFlag, useStoredValue, useDismiss, repoLabel, knowRepos, offerUndo, putBackNotices, useMedia, faceOf, glabAccounts, viewAs, personKey, type GlabAccount, term, teamLabel, shownName, shownAt, ticketsToReview, againInThread, slackAsks, knownRepos, peopleSeen, jiraPriority, loadJiraPriorities } from './platform.ts';
-import { backToSession, keepSkillCurrent, startSession } from './sessions.ts';
+import { backToSession, keepSkillCurrent, linkT3Thread, startSession } from './sessions.ts';
 import { openAgentSession, AGENTS, AGENT_IDS, agentIdOf, detectAgents, askAgent, place, useAgents, type AgentId } from './agents.ts';
 import { unblockPrompt } from './prompts.ts';
 import { CommandBar } from './palette.tsx';
@@ -1157,7 +1157,7 @@ function SetupCheck() {
     getGitHubViewer().then(() => setHub(true), () => setHub(false));
     glabAccounts(true).then(setLabs);
     fetchIntegrations().then(setInts, () => setInts({ slack: { ok: false, error: "couldn't check" }, jira: { ok: false, error: "couldn't check" } }));
-    detectAgents(true).then((d) => setFound(d.filter((a) => a.version).map((a) => a.id)));
+    detectAgents(true).then((d) => setFound(d.filter((a) => a.version && a.id !== 't3').map((a) => a.id as AgentId)));
     for (const a of AGENT_IDS) agentSkill(false, a).then((x) => setSkills((s) => ({ ...s, [a]: x })), () => {});
   };
   useEffect(() => void (open && check()), []);
@@ -2606,6 +2606,8 @@ function takeClaudeLink() {
   const r = from && from[1] in AGENTS && parseRoute(location.hash);
   if (!r) return;
   linkSession(r.repo, r.n, from![2], from![1] as AgentId);
+  const t3 = location.hash.match(/[?&]t3=([^&]+)/);
+  if (t3) linkT3Thread(from![2], t3[1]);
   history.replaceState(null, '', `#/${r.repo}/pull/${r.n}`);
 }
 takeClaudeLink();

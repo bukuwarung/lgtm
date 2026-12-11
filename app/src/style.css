@@ -2292,3 +2292,5 @@ html.strike-removed .removed-rich :is(td, pre) { text-decoration: line-through; 
 .guide-change pre { max-height: 300px; overflow: auto; margin: 6px 0; padding: 6px 8px; font-size: 12px; white-space: pre-wrap; border: 1px solid var(--border); border-radius: 6px; }
 .guide-change pre .add { background: var(--add); }
 .guide-change pre .del { background: var(--del); }
+.demo-menu-item { display: flex; align-items: center; gap: 6px; margin: 4px 0 6px; padding: 5px 8px; border-radius: 6px; background: var(--soft); font-weight: 500; }
+.demo-list .demo-menu-item + .note { margin-top: 0; }

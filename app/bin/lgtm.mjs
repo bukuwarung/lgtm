@@ -870,7 +870,7 @@ const antigravityModels = () =>
 
 // The coding agents' CLIs installed (Settings → Coding agents): each one's --version, or null.
 const agentVersion = (bin) =>
-  new Promise((resolve) => execFile(bin, ['--version'], { timeout: 15000 }, (err, stdout) => resolve(err ? null : stdout.trim().split('\n')[0].replace(/^codex-cli\s+/, '').replace(/\s*\(Claude Code\)$/, '') || null)));
+  new Promise((resolve) => execFile(bin, ['--version'], { timeout: 15000 }, (err, stdout) => resolve(err ? null : stdout.trim().split('\n')[0].replace(/^(codex-cli\s+|t3 v)/, '').replace(/\s*\(Claude Code\)$/, '') || null)));
 // Codex's models as its CLI last fetched them (~/.codex/models_cache.json): the ones it lists, each with the efforts it
 // takes. None (no cache yet): the model is typed.
 const codexModels = () =>
@@ -878,7 +878,8 @@ const codexModels = () =>
     (t) => (JSON.parse(t).models ?? []).filter((m) => m.visibility === 'list' && typeof m.slug === 'string').map((m) => ({ id: m.slug, name: m.display_name || m.slug, efforts: (m.supported_reasoning_levels ?? []).map((e) => e.effort).filter((e) => CODEX_EFFORTS.includes(e)) })),
     () => null,
   );
-const detectAgents = () => Promise.all(Object.entries(AGENT_CLIS).map(async ([id, c]) => ({ id, version: await agentVersion(c.bin), ...(c.models ? { models: await c.models() } : {}) })));
+// And T3 Code's CLI (t3), where sessions can start instead (Settings → Coding agents).
+const detectAgents = () => Promise.all([...Object.entries(AGENT_CLIS).map(async ([id, c]) => ({ id, version: await agentVersion(c.bin), ...(c.models ? { models: await c.models() } : {}) })), agentVersion('t3').then((version) => ({ id: 't3', version }))]);
 
 // The same through Codex's CLI (`codex login`), signed in like the others: its last message back. With every tool it has
 // switched off (shell, browser, computer use, apps, images, MCP servers, web search) and read-only, in an empty
@@ -1302,7 +1303,8 @@ try {
 // lgtm-web https://github.com/o/r/pull/1[?claude=<session>]: the PR, and the agent's session that sent it (its skill).
 const pr = process.argv[2]?.match(/github\.com\/[^/]+\/[^/]+\/pull\/\d+|[\w-]+(?:\.[\w-]+)+(?::\d+)?(?:\/[\w.-]+){2,}?\/-\/merge_requests\/\d+/)?.[0]; // or a GitLab MR's
 const from = process.argv[2]?.match(/[?&]([a-z]+)=([\w-]{1,80})/);
-const url = ORIGIN + '/' + (pr ? '#https://' + pr + (from && AGENT_CLIS[from[1]] ? `?${from[1]}=${from[2]}` : '') : '');
+const t3 = process.argv[2]?.match(/[?&]t3=([\w-]{8,64}\/[\w:.-]{4,160})/); // the T3 Code thread it runs in
+const url = ORIGIN + '/' + (pr ? '#https://' + pr + (from && AGENT_CLIS[from[1]] ? `?${from[1]}=${from[2]}${t3 ? `&t3=${t3[1]}` : ''}` : '') : '');
 
 // As the desktop app's (tauri.conf.json), with no framing; index.html's inline script (the theme before first paint)
 // by its hash, as Tauri adds it.
