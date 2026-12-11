@@ -35,12 +35,13 @@ import { fillSlack, firstParagraph, isAway, lateFor, prValues, QA_CHANNEL, slack
 import { EmojiTextarea, SlackPreview, StatusMark, useSlackEmoji } from './emojibox.tsx';
 import { docBlocks, docParts, docSyntax, editedDocBlocks, lineCommentBlocks, lineCommentSyntax, testPhase, type DocBlock } from './docs.ts';
 import { isArchivedSpec, deletedTests, inTests, moduleLabel, moduleName, modulesOf, moduleView, PLAN_AT, reviewOrder, reviewPlan, stepIcon, stepOrder, untested, type BuildRoot, type PlanStep, fileLabel, knowFiles } from './files.ts';
-import { openPdfs, setPageName, closeOnBackdrop, checkSlackChannel, composing, dropNotices, markDoneOnSlack, slackSeen, notifyAgentDone, noteReadSaved, getSlackPeople, slackFindsByEmail, rememberPR, agentMod, MOD_INSTALL, qaSeen, qaThreads, seeQa, type QaThread, fetchIntegrations, postSlack, SLACK_CHANNEL, slackPresence, type SlackPresence, reportError, ask, askText, slackRequest, type SlackRequest, ticketsToReview, againInThread, askFor, slackReply, slackSentTo, closeTold, closedOnSlack, ticketsToQa, copyText, own, useStoredValue, mapOnSlack, rememberPeople, ago, backToSession, archiveLinked, claudeSessionState, linkNewClaude, seenClaudePR, unlinkSession, type SessionState, linkedSession, prCache, claudeFolder, agentSkill, openExternal, isDesktop, fetchJira, useFoldBots, slackEscape, getClaudeSessions, type ClaudeSession, notifySlack, openAppLink, slackStatus, storage, useBots, useStoredFlag, type JiraIssue, type SlackThread, type SlackSent, slackDelete, useDismiss, repoLabel, shortLogin, offerUndo, useMedia, faceOf, personKey, pictureOf, pageTerm, shownName, shownAt, WHY_CLOSE, lookedDrafts, markLooked, createJira } from './platform.ts';
+import { openPdfs, setPageName, closeOnBackdrop, checkSlackChannel, composing, dropNotices, markDoneOnSlack, slackSeen, notifyAgentDone, noteReadSaved, getSlackPeople, slackFindsByEmail, rememberPR, agentMod, qaSeen, qaThreads, seeQa, type QaThread, fetchIntegrations, postSlack, SLACK_CHANNEL, slackPresence, type SlackPresence, reportError, ask, askText, slackRequest, type SlackRequest, ticketsToReview, againInThread, askFor, slackReply, slackSentTo, closeTold, closedOnSlack, ticketsToQa, copyText, own, useStoredValue, mapOnSlack, rememberPeople, ago, seenClaudePR, unlinkSession, type SessionState, linkedSession, prCache, claudeFolder, agentSkill, openExternal, isDesktop, fetchJira, useFoldBots, slackEscape, getClaudeSessions, type ClaudeSession, notifySlack, slackStatus, storage, useBots, useStoredFlag, type JiraIssue, type SlackThread, type SlackSent, slackDelete, useDismiss, repoLabel, shortLogin, offerUndo, useMedia, faceOf, personKey, pictureOf, pageTerm, shownName, shownAt, WHY_CLOSE, lookedDrafts, markLooked, createJira } from './platform.ts';
+import { archiveLinked, backToSession, sessionState, startSession } from './sessions.ts';
 import { adfToMarkdown, jiraKeys, knowJiraKeys, withKey } from './jira.ts';
 import { changedRange, changedStrings, isLocaleDir, isStringsXml, parseString, stringHtml, stringsOf, translationNotes } from './strings.ts';
 import { agentRunOf, offerConflictFix, reviewNow } from './agentreview.ts';
 import { RequiredTag } from './shortcuts.tsx';
-import { openAgentSession, AGENTS, autoAgent, detectAgents, runAgent, useAgents, type AgentId } from './agents.ts';
+import { openAgentSession, AGENTS, AGENT_IDS, autoAgent, detectAgents, place, runAgent, useAgents, type AgentId } from './agents.ts';
 import { checkThreads, savedCheck, type ThreadCheck, type Verdict } from './threadcheck.ts';
 import { toPerson } from './person.tsx';
 import { SymbolNav } from './symbolnav.tsx';
@@ -691,10 +692,7 @@ function ConflictPill({ repo, pr, canFix }: { repo: string; pr: PR; canFix: bool
   const own = (a: AgentId) => !!from && (from.agent ?? 'claude') === a;
   const go = async (a: AgentId) => {
     if (own(a)) return setSaid(await backToSession(from!.id, prompt, from!.agent));
-    if (a === 'codex') return void (await openAppLink(`codex://threads/new?prompt=${encodeURIComponent(prompt)}`), setSaid('Asked in a new Codex conversation'));
-    await openAppLink(claudeNewLink(prompt, claudeFolder(repo)));
-    linkNewClaude(repo, pr.number, pr.html_url);
-    setSaid('Asked in a new Claude Code session');
+    setSaid(await startSession(a, prompt, repo, { n: pr.number, url: pr.html_url }));
   };
   // z: the same, with its session's agent (else the first on).
   const pick = useRef(go);
@@ -709,7 +707,7 @@ function ConflictPill({ repo, pr, canFix }: { repo: string; pr: PR; canFix: bool
   return (
     <PillMenu cls="p-bad" label={label} head={((b) => `It conflicts with ${b}. Have a coding agent bring ${b} in and resolve them:`)(pr.base.ref.length > 30 ? 'its base branch' : pr.base.ref)}>
       {agents.map((a) => (
-        <button onClick={() => void go(a)} title={own(a) ? `In this ${pageTerm().PR}'s ${a === 'codex' ? 'Codex conversation' : 'Claude Code session'}` : `In a new ${a === 'codex' ? 'Codex conversation' : 'Claude Code session'}, in the repo's folder`}>
+        <button onClick={() => void go(a)} title={own(a) ? `In this ${pageTerm().PR}'s ${place(a)}` : `In a new ${place(a)}, in the repo's folder`}>
           <AgentMark id={a} /> <b>{own(a) ? `Ask its ${AGENTS[a].short} session` : `Ask ${AGENTS[a].name}`}</b> <small>to update the branch and resolve them</small>
         </button>
       ))}
@@ -2054,19 +2052,19 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       }
       void doneNotifications(repo, n); // reviewed: GitHub's notifications about it are done
       void storage.remove(`summary:${k}`);
-      // A Claude Code session or Codex conversation sent this PR here: offer to send it the outcome.
+      // An agent's session sent this PR here: offer to send it the outcome.
       const from = linkedSession(repo, n);
-      // Approved: its Codex conversation is done with, archived (Settings → Reviewing); else offered the review.
+      // Approved: its session is done with, archived where its agent can be asked to (Settings → Reviewing); else offered the review.
       if (event === 'APPROVE' && archiveLinked(repo, n)) {
       } else if (from && toSession) {
-        step(`Sending it to its ${from.agent === 'codex' ? 'Codex conversation' : 'Claude Code session'}…`);
+        step(`Sending it to its ${place(from.agent ?? 'claude')}…`);
         const note = await backToSession(from.id, reviewDonePrompt(pr, event, body, drafts.map((d) => ({ path: d.path, line: d.line, body: d.body }))), from.agent).catch((e: Error) => `Couldn't send it to its session: ${e.message}`);
         dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: note, ms: 4000 } }));
       } else if (from && toSession === undefined) {
         const text = reviewDonePrompt(pr, event, body, drafts.map((d) => ({ path: d.path, line: d.line, body: d.body })));
         dispatchEvent(
           new CustomEvent('lgtm:toast', {
-            detail: { text: `${k} has a ${from.agent === 'codex' ? 'Codex conversation' : 'Claude Code session'}.`, action: ['Send it your review', () => void backToSession(from.id, text, from.agent).then((note) => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: note } })))] },
+            detail: { text: `${k} has a ${place(from.agent ?? 'claude')}.`, action: ['Send it your review', () => void backToSession(from.id, text, from.agent).then((note) => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: note } })))] },
           }),
         );
       }
@@ -2901,7 +2899,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
           : `${plural(c.commits, 'commit')} (${plural(c.files.length, 'file')}) landed since you opened it.`;
       }}
       seeLanded={() => (showSince(pr.head.sha), dispatchEvent(new Event('lgtm:refresh')))}
-      session={((l) => l && (l.agent === 'codex' ? 'Codex conversation' : 'Claude Code session'))(linkedSession(repo, n)) || undefined} canMerge={mayMerge} mergeBlock={mergeBlock} inFlight={inFlight} saveAs={`summary:${repo}#${n}`} repo={repo} mentions={ctx.mentions} authored={(!!me && pr.user.login === me) || pr.state === 'closed'} stillOpen={stillOpen} unlooked={unlooked}
+      session={((l) => l && place(l.agent ?? 'claude'))(linkedSession(repo, n)) || undefined} canMerge={mayMerge} mergeBlock={mergeBlock} inFlight={inFlight} saveAs={`summary:${repo}#${n}`} repo={repo} mentions={ctx.mentions} authored={(!!me && pr.user.login === me) || pr.state === 'closed'} stillOpen={stillOpen} unlooked={unlooked}
       unviewed={noMarks ? 0 : data.files.filter((f) => !viewed.has(f.filename)).length} viewAll={() => markViewed(data.files.map((f) => f.filename), true)} />
   );
   return (
@@ -7031,7 +7029,6 @@ function AgentsMenu(props: { prompt: string; repo: string; prUrl: string; label?
   const [note, setNote] = useState('');
   const [menu, setMenu] = useState(false);
   const { on: agents } = useAgents();
-  const claudeOn = agents.includes('claude'), codexOn = agents.includes('codex');
   useEffect(() => {
     if (!menu) return;
     const away = (e: Event) => !(e.target as Element).closest?.('.agents-menu') && setMenu(false);
@@ -7042,16 +7039,16 @@ function AgentsMenu(props: { prompt: string; repo: string; prUrl: string; label?
   }, [menu]);
   const [offer, setOffer] = useState<AgentId | null>(null); // that agent's lgtm-review skill isn't installed: offer it
   const [offerSkill, noOffer] = useStoredFlag('offerSkill', true);
-  const [offerMod, setOfferMod] = useState(false); // the lgtm-links mod isn't installed: suggest it
+  const [offerMod, setOfferMod] = useState<AgentId | null>(null); // that agent's lgtm-links mod isn't installed: suggest it
   const [suggestMod, noModOffer] = useStoredFlag('offerMod', true);
   const [session, setSession] = useState<SessionState>(null);
   const title = session?.title ?? '';
   const [, setTick] = useState(0);
   const pr = parsePrUrl(prUrl) ?? { repo: '', n: 0 };
   const from = linkedSession(pr.repo, pr.n);
-  const linkAgent: AgentId = from?.agent === 'codex' ? 'codex' : 'claude'; // whose session (conversation) it is
-  // A comment's button: the linked session's agent, else Claude Code's new session, else Codex's.
-  const sessAgent: AgentId | null = from && agents.includes(linkAgent) ? linkAgent : claudeOn ? 'claude' : codexOn ? 'codex' : null;
+  const linkAgent: AgentId = from?.agent ?? 'claude'; // whose session it is
+  // A comment's button: the linked session's agent, else the first one on's new session.
+  const sessAgent: AgentId | null = from && agents.includes(linkAgent) ? linkAgent : agents[0] ?? null;
   useEffect(() => {
     const t = () => setTick((x) => x + 1);
     addEventListener('lgtm:session-link', t);
@@ -7065,10 +7062,10 @@ function AgentsMenu(props: { prompt: string; repo: string; prUrl: string; label?
   // The linked session's title and state (working, waiting for you), every 10 seconds; an app session that's gone
   // (archived, deleted) is let go.
   useEffect(() => {
-    if (!from || from.agent === 'codex') return setSession(null); // Codex keeps no state lgtm can read
+    if (!from) return setSession(null);
     let stop = false;
     const look = () =>
-      claudeSessionState(from.id).then((s) => {
+      sessionState(linkAgent, from.id).then((s) => {
         if (stop) return;
         setSession(s);
         if (!s && from.id.startsWith('local_')) unlinkSession(pr.repo, pr.n);
@@ -7081,29 +7078,22 @@ function AgentsMenu(props: { prompt: string; repo: string; prUrl: string; label?
     setNote(text);
     setTimeout(() => setNote(''), 4000);
   };
-  // To its linked session (conversation), with the comment left for it; or a new one with the PR or comment in the
-  // prompt: Claude Code's in the repo's folder, then linked once the Claude app records it; Codex's linked once its
-  // skill sends the PR back here.
+  // To its linked session, with the comment left for it; or a new one with the PR or comment in the prompt, in the
+  // repo's folder where the agent takes one, linked once its app records it or its skill sends the PR back here
+  // (sessions.ts startSession).
   // `more`: what's asked besides (a selection, a failed check: agentSession), after the PR in a new one's prompt.
   const go = async (e: { altKey: boolean }, a: AgentId, more = '') => {
     setMenu(false);
     if (from && !e.altKey && linkAgent === a) return flash(await backToSession(from.id, more || (label ? '' : props.prompt), from.agent));
     const prompt = more ? `${props.prompt}\n\n${more}` : props.prompt;
-    if (a === 'codex') {
-      await openAppLink(`codex://threads/new?prompt=${encodeURIComponent(prompt)}`);
-      if (offerSkill && !(await agentSkill(false, 'codex').catch(() => null))?.installed) setOffer('codex');
-      return;
-    }
-    await openAppLink(claudeNewLink(prompt, claudeFolder(repo)));
-    linkNewClaude(pr.repo, pr.n, prUrl);
-    if (offerSkill && !(await agentSkill().catch(() => null))?.installed) return setOffer('claude');
-    if (suggestMod && (await agentMod().catch(() => null))?.installed === false) setOfferMod(true);
+    await startSession(a, prompt, repo, pr.n ? { n: pr.n, url: prUrl } : undefined);
+    if (offerSkill && !(await agentSkill(false, a).catch(() => null))?.installed) return setOffer(a);
+    if (suggestMod && AGENTS[a].mod && (await agentMod(a).catch(() => null))?.installed === false) setOfferMod(a);
   };
   const goRef = useRef(go);
   goRef.current = go;
   const install = (a: AgentId) => agentSkill(true, a).then(() => (setOffer(null), flash(`Skill installed: ${AGENTS[a].short} can now send ${pageTerm().PRs} here`)), (e) => flash(`Couldn't install it: ${e.message}`));
   const what = label ? `this ${pageTerm().PR}` : 'this comment';
-  const place = (a: AgentId) => (a === 'codex' ? 'Codex conversation' : 'Claude Code session');
   if (!label && !sessAgent) return null;
   return (
     <span class="agents-menu">
@@ -7131,7 +7121,7 @@ function AgentsMenu(props: { prompt: string; repo: string; prUrl: string; label?
               <AgentMark id={a} /> Review with {AGENTS[a].name} <small>adversarial</small>
             </button>
           ))}
-          {(['claude', 'codex'] as const).filter((a) => agents.includes(a)).map((a) => {
+          {agents.map((a) => {
             const mine = !!from && linkAgent === a;
             return (
               [
@@ -7153,20 +7143,20 @@ function AgentsMenu(props: { prompt: string; repo: string; prUrl: string; label?
               ]
             );
           })}
-          {!agents.length && <p class="note">No coding agent is on. Install Claude Code or Codex, or switch one on in Settings → Coding agents.</p>}
+          {!agents.length && <p class="note">No coding agent is on. Install {AGENT_IDS.map((x) => AGENTS[x].name).join(' or ')}, or switch one on in Settings → Coding agents.</p>}
         </div>
       )}
       {note && <span class="agents-note">{note}</span>}
-      {offerMod && !offer && !note && (
+      {offerMod && AGENTS[offerMod].mod && !offer && !note && ((m) => (
         <span class="agents-note">
-          Add the lgtm-links mod to Claude Code: an Open in LGTM button under PR links, and your reviews reach the session by themselves.{' '}
-          <button class="link" onClick={() => (setOfferMod(false), copyText(MOD_INSTALL).then(() => flash(`Copied: paste it in a terminal (${MOD_INSTALL})`), () => flash(MOD_INSTALL)))}>Copy the install command</button> ·{' '}
-          <button class="link" onClick={() => (setOfferMod(false), noModOffer())}>Don't ask again</button>
+          Add the lgtm-links {m.what} to {AGENTS[offerMod].name}: {m.does.replace(/\bPR\b/g, pageTerm().PR)}{' '}
+          <button class="link" onClick={() => (setOfferMod(null), copyText(m.install).then(() => flash(`Copied: paste it in a terminal (${m.install})`), () => flash(m.install)))}>Copy the install command</button> ·{' '}
+          <button class="link" onClick={() => (setOfferMod(null), noModOffer())}>Don't ask again</button>
         </span>
-      )}
+      ))(AGENTS[offerMod].mod!)}
       {offer && !note && (
         <span class="agents-note">
-          Add the LGTM skill so {AGENTS[offer].short} sends {pageTerm().PRs} ready for review here, linked to its {offer === 'codex' ? 'conversation' : 'session'}.{' '}
+          Add the LGTM skill so {AGENTS[offer].short} sends {pageTerm().PRs} ready for review here, linked to its {AGENTS[offer].noun}.{' '}
           <button class="link" onClick={() => install(offer)}>Add it</button> · <button class="link" onClick={() => (setOffer(null), noOffer())}>Don't ask again</button>
         </span>
       )}
@@ -7186,7 +7176,7 @@ const selectionPrompt = (path: string, line: number | undefined, text: string) =
 function SelectionAsk() {
   const [sel, setSel] = useState<{ path: string; text: string; line?: number; x: number; y: number } | null>(null);
   const { on: agents } = useAgents();
-  const who = agents.find((a) => a === 'claude' || a === 'codex');
+  const who = agents[0];
   const askBtn = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const b = askBtn.current, q = document.querySelector('.quote-btn');
@@ -7222,7 +7212,7 @@ function SelectionAsk() {
       ref={askBtn}
       class="ask-btn primary"
       style={{ left: `${sel.x}px`, top: `${sel.y}px` }}
-      title={`Its ${who === 'codex' ? 'Codex conversation' : 'Claude Code session'}, with this code quoted for your question`}
+      title={`Its ${place(who)}, with this code quoted for your question`}
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => (agentSession(selectionPrompt(sel.path, sel.line, sel.text), who), setSel(null))}
     >

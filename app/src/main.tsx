@@ -20,9 +20,10 @@ import { AgentMark, Branch, CheckMark, DECISION, Octicon, Tg, Who, Time, exactTi
 import { setRainbow } from './highlight.ts';
 import { findStacks } from './stacks.ts';
 import { estimateLabel } from './files.ts';
-import { menuKeys, slackChannelsRead, setResign, claudeFolder, duration, moving, setPageName, setTitleCount, ask, closeOnBackdrop, reportError, selfUpdate, composing, readSaved, readTime, addNotice, dropNotices, useRecentPRs, type RecentPR, qaSeen, qaThreads, notices, type Notice, copyText, lastLogin, usePresence, ago, since, askNotifications, slackStatus, availableUpdate, getGhAccounts, own, setAccount, type GhAccount, claudeSessionState, backToSession, agentSkill, fetchIntegrations, keepSkillCurrent, linkSession, linkedSession, newer, type Integrations, type SkillStatus, clipboardPR, copyDiagnostics, initDesktop, isDesktop, notify as notifyNative, notifySlack, openExternal, prCache, readBots, setBadge, setTray, slackEscape, useStoredFlag, useStoredValue, useDismiss, repoLabel, knowRepos, offerUndo, putBackNotices, useMedia, faceOf, glabAccounts, viewAs, personKey, type GlabAccount, term, teamLabel, shownName, shownAt, ticketsToReview, againInThread, slackAsks, knownRepos, peopleSeen, jiraPriority, loadJiraPriorities, openAppLink, linkNewClaude } from './platform.ts';
-import { openAgentSession, AGENTS, AGENT_IDS, agentIdOf, detectAgents, askAgent, useAgents, type AgentId } from './agents.ts';
-import { claudeNewLink, unblockPrompt } from './prompts.ts';
+import { menuKeys, slackChannelsRead, setResign, claudeFolder, duration, moving, setPageName, setTitleCount, ask, closeOnBackdrop, reportError, selfUpdate, composing, readSaved, readTime, addNotice, dropNotices, useRecentPRs, type RecentPR, qaSeen, qaThreads, notices, type Notice, copyText, lastLogin, usePresence, ago, since, askNotifications, slackStatus, availableUpdate, getGhAccounts, own, setAccount, type GhAccount, claudeSessionState, agentSkill, fetchIntegrations, linkSession, linkedSession, newer, type Integrations, type SkillStatus, clipboardPR, copyDiagnostics, initDesktop, isDesktop, notify as notifyNative, notifySlack, openExternal, prCache, readBots, setBadge, setTray, slackEscape, useStoredFlag, useStoredValue, useDismiss, repoLabel, knowRepos, offerUndo, putBackNotices, useMedia, faceOf, glabAccounts, viewAs, personKey, type GlabAccount, term, teamLabel, shownName, shownAt, ticketsToReview, againInThread, slackAsks, knownRepos, peopleSeen, jiraPriority, loadJiraPriorities } from './platform.ts';
+import { backToSession, keepSkillCurrent, startSession } from './sessions.ts';
+import { openAgentSession, AGENTS, AGENT_IDS, agentIdOf, detectAgents, askAgent, place, useAgents, type AgentId } from './agents.ts';
+import { unblockPrompt } from './prompts.ts';
 import { CommandBar } from './palette.tsx';
 import { jiraKeys, knowJiraKeys, linkJiraKeys } from './jira.ts';
 import { FindBar } from './find.tsx';
@@ -1198,12 +1199,12 @@ function SetupCheck() {
           'Coding agents',
           found?.length
             ? `(optional) ${found.map((a) => AGENTS[a].name).join(' and ')}: agent reviews, questions and fixes, through ${found.length > 1 ? 'their CLIs' : 'its CLI'}.`
-            : '(optional) Claude Code or Codex: agent reviews, questions and fixes, through their CLIs.',
+            : `(optional) ${AGENT_IDS.map((a) => AGENTS[a].name).join(' or ')}: agent reviews, questions and fixes, through their CLIs.`,
           <pre>{AGENT_IDS.map((a) => `${AGENTS[a].install}   # ${AGENTS[a].name}`).join('\n')}</pre>,
         )}
         {found?.filter((a) => skills[a] && !skills[a]!.current).map((a) => (
           <div class="setup-fix setup-skill">
-            <AgentMark id={a} /> {AGENTS[a].short} can send {T.PRs} ready for review here, linked to its {a === 'codex' ? 'conversation' : 'session'}.{' '}
+            <AgentMark id={a} /> {AGENTS[a].short} can send {T.PRs} ready for review here, linked to its {AGENTS[a].noun}.{' '}
             <button onClick={() => agentSkill(true, a).then((x) => setSkills((s) => ({ ...s, [a]: x })), () => {})}>{skills[a]!.installed ? 'Update its skill' : 'Install its skill'}</button>
           </div>
         ))}
@@ -1751,10 +1752,7 @@ async function askToFix(i: QueueItem): Promise<string> {
   if (l) return backToSession(l.id, prompt, l.agent);
   const a = askAgent();
   if (!a) throw new Error('No coding agent is on (Settings → Coding agents)');
-  if (a === 'codex') return void (await openAppLink(`codex://threads/new?prompt=${encodeURIComponent(prompt)}`)), 'Asked in a new Codex conversation';
-  await openAppLink(claudeNewLink(prompt, claudeFolder(i.repo)));
-  linkNewClaude(i.repo, i.number, prWebUrl(i.repo, i.number));
-  return 'Asked in a new Claude Code session';
+  return startSession(a, prompt, i.repo, { n: i.number, url: prWebUrl(i.repo, i.number) });
 }
 // Whoever requested changes, asked to review again on GitHub, then sent the "again" message on Slack (as the PR
 // view's re-request does; none if that message is emptied or Slack isn't set up).
@@ -2138,7 +2136,7 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
   const before = useRef<Map<string, QueueItem>>(new Map()); // the list at the last refresh, to notice what changed
   // The Claude Code sessions linked to listed PRs, and what each is doing, every 15 seconds.
   const [claude, setClaude] = useState<Map<string, 'working' | 'waiting' | 'idle'>>(new Map());
-  const linkedIds = [...new Set((items ?? []).map((i) => linkedSession(i.repo, i.number)).filter((l) => l && l.agent !== 'codex').map((l) => l!.id))].sort().join(' ');
+  const linkedIds = [...new Set((items ?? []).map((i) => linkedSession(i.repo, i.number)).filter((l) => l && !l.agent).map((l) => l!.id))].sort().join(' ');
   useEffect(() => {
     if (!linkedIds) return setClaude(new Map());
     let stop = false;
@@ -2431,20 +2429,18 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
         {(kind === REVIEWING || kind === MINE) && <AgentPill i={i} />}
         {kind === MINE && toFix(i).length > 0 && ((l, a) => (l || a) && (
           <QuickPill
-            icon={(l?.agent ?? a) === 'codex' ? 'codex' : '✳'}
+            icon={l ? l.agent ?? 'claude' : a!}
             tone=""
             idle={l ? 'its session' : 'ask an agent'}
             action={l ? 'Ask its session to fix it' : `Ask ${AGENTS[a!].name} to fix it`}
             busy="asking…"
             done="asked"
-            title={`What's in the way (${toFix(i).join(', ')}), left for ${l ? `the ${l.agent === 'codex' ? 'Codex conversation' : 'Claude Code session'} that wrote it` : `a new ${a === 'codex' ? 'Codex conversation' : 'Claude Code session'}, linked to it`}`}
+            title={`What's in the way (${toFix(i).join(', ')}), left for ${l ? `the ${place(l.agent ?? 'claude')} that wrote it` : `a new ${place(a!)}, linked to it`}`}
             run={() => askToFix(i)}
           />
         ))(linkedSession(i.repo, i.number), agentsOn.length ? (agentsOn.includes(askAgent()!) ? askAgent() : agentsOn[0]) : null)}
         {claudeWaiting(i) && <span class="pill p-session-wait" title="Its Claude Code session is waiting for your answer"><Tg i="✳" t="waiting for you" /></span>}
-        {clauded(i) && (linkedSession(i.repo, i.number)?.agent === 'codex'
-          ? <span class="pill p-agent" title="Its Codex conversation pushed commits since you last opened it here"><Tg i="codex" t="updated" /></span>
-          : <span class="pill p-agent" title="Its Claude Code session pushed commits since you last opened it here"><Tg i="✳" t="updated" /></span>)}
+        {clauded(i) && ((a) => <span class="pill p-agent" title={`Its ${place(a)} pushed commits since you last opened it here`}><Tg i={a} t="updated" /></span>)(linkedSession(i.repo, i.number)?.agent ?? 'claude')}
         {((kind.colorOf ?? kind.groupOf)(i) === 'm-waiting' && !(kind === MINE && ownsReview(i))) || (kind === REVIEWING && groupOf(i) === 'needs') ? <Waiting i={i} nudge={kind === MINE} presence={presence} /> : null}
         {i.estimate && <span
           class="pill p-time"
@@ -2606,10 +2602,10 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
 // A PR opened with ?claude=<session> or ?codex=<conversation> (the lgtm-review skill): remember it for that PR, and drop
 // it from the route.
 function takeClaudeLink() {
-  const from = location.hash.match(/[?&](claude|codex)=([\w-]{1,80})/);
-  const r = from && parseRoute(location.hash);
+  const from = location.hash.match(/[?&]([a-z]+)=([\w-]{1,80})/);
+  const r = from && from[1] in AGENTS && parseRoute(location.hash);
   if (!r) return;
-  linkSession(r.repo, r.n, from![2], from![1] === 'codex' ? 'codex' : undefined);
+  linkSession(r.repo, r.n, from![2], from![1] as AgentId);
   history.replaceState(null, '', `#/${r.repo}/pull/${r.n}`);
 }
 takeClaudeLink();

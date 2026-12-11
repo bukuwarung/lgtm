@@ -7,8 +7,9 @@ import { labMe, syncSavedReplies } from './gitlab.ts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { budgets, commitEmails, tokenScopes, getBudgets, getEmojis, getPeople, getRaw, getReviewQueue, getTeamMembers, getTeams, getGitHubViewer, githubReplies, listDir, spentThisHour } from './github.ts';
 import { AgentMark, CheckMark, Octicon, Tg, Who, Lines, Retry } from './tags.tsx';
-import { AGENTS, AGENT_IDS, EFFORT_NAME, effortsOf, modelsOf, agentEffort, agentModel, agentOn, detectAgents, setAgentEffort, setAgentModel, setAgentOn, useAgents, type AgentId } from './agents.ts';
-import { own, ago, personKey, viewAs, ask, useJiraStatuses, notify as sendNotification, ghAccount, getGhAccounts, getSlackEmoji, type GhAccount, askNotifications, agentSkill, type SkillStatus, useSavedReplies, type SavedReply, availableUpdate, copyDiagnostics, forgetKept, diagnostics, selfUpdate, UPGRADE, fetchIntegrations, restoreBackup, saveBackup, findSlackPeople, isDesktop, peopleSeen, launchAtLogin, setLaunchAtLogin, getSlackPeople, saveSlackPeople, useBots, useStoredFlag, useStoredValue, agentMod, MOD_INSTALL, CODEX_MOD_INSTALL, copyText, SLACK_CHANNEL, checkSlackChannel, type ChannelCheck, type Integrations, type SlackMatch, type SlackPeople, glabAccounts, type GlabAccount, term, teamLabel, loginEnding } from './platform.ts';
+import { AGENTS, AGENT_IDS, EFFORT_NAME, place, effortsOf, modelsOf, agentEffort, agentModel, agentOn, detectAgents, setAgentEffort, setAgentModel, setAgentOn, useAgents, type AgentId } from './agents.ts';
+import { own, ago, personKey, viewAs, ask, useJiraStatuses, notify as sendNotification, ghAccount, getGhAccounts, getSlackEmoji, type GhAccount, askNotifications, agentSkill, type SkillStatus, useSavedReplies, type SavedReply, availableUpdate, copyDiagnostics, forgetKept, diagnostics, selfUpdate, UPGRADE, fetchIntegrations, restoreBackup, saveBackup, findSlackPeople, isDesktop, peopleSeen, launchAtLogin, setLaunchAtLogin, getSlackPeople, saveSlackPeople, useBots, useStoredFlag, useStoredValue, agentMod, copyText, SLACK_CHANNEL, checkSlackChannel, type ChannelCheck, type Integrations, type SlackMatch, type SlackPeople, glabAccounts, type GlabAccount, term, teamLabel, loginEnding } from './platform.ts';
+
 import { StatusSelect } from './merge.tsx';
 import { estimateLabel, STEPS, stepOrder, stepIcon, type StepKey } from './files.ts';
 import { ACTIONS, FIXED, INBOX_ACTIONS, keyLabel, keyOf, readBindings, RESERVED, useBindings, useInboxKeys, type Action } from './keys.ts';
@@ -587,7 +588,7 @@ export function Settings() {
         <Flag k="commentNow" initial={false} label="Post comments at once" hint="Off: they wait as drafts until Finish review."  demo />
         <Flag k="nextAfterReview" initial={true} label={`After a review, open the next ${T.PR} that needs it`} demo />
         <Flag k="viewAllOnSubmit" initial={false} label="After a review, mark the files you haven't viewed as viewed" demo />
-        <Flag k="archiveOnApprove" initial={true} label={`After approving or merging, archive the ${T.PR}'s Codex conversation`} hint="Claude app sessions can't be archived from outside the app." demo />
+        <Flag k="archiveOnApprove" initial={true} label={`After approving or merging, archive the ${T.PR}'s ${AGENT_IDS.filter((a) => AGENTS[a].archives).map(place).join(' or ')}`} hint="Claude app sessions can't be archived from outside the app." demo />
         <Flag k="resumePosition" initial={false} label={`Reopen a ${T.PR} where you left off`} />
         <SavedReplies />
       </section>
@@ -1931,7 +1932,6 @@ function AgentSkill({ agent }: { agent: AgentId }) {
   const [err, setErr] = useState('');
   useEffect(() => void agentSkill(false, agent).then(setS, (e) => setErr(e.message)), []);
   const install = () => agentSkill(true, agent).then((x) => (setS(x), setErr('')), (e) => setErr(e.message));
-  const where = agent === 'codex' ? 'conversation' : 'session';
   return (
     <div class="set-row">
       <span>
@@ -1946,26 +1946,23 @@ function AgentSkill({ agent }: { agent: AgentId }) {
   );
 }
 
-// The lgtm-links mod for Claude Code, or plugin for Codex: installed or not; lgtm only gives the line that installs it.
+// An agent's lgtm-links mod or plugin (AGENTS[a].mod): installed or not; lgtm only gives the line that installs it.
 function AgentMod({ agent }: { agent: AgentId }) {
   const [installed, setInstalled] = useState<boolean | null>(null);
   const [copied, setCopied] = useState(false);
-  useEffect(() => void agentMod(agent).then((m) => setInstalled(m.installed), () => setInstalled(null)), []);
-  const line = agent === 'codex' ? CODEX_MOD_INSTALL : MOD_INSTALL;
+  const mod = AGENTS[agent].mod;
+  useEffect(() => void (mod && agentMod(agent).then((m) => setInstalled(m.installed), () => setInstalled(null))), []);
+  if (!mod) return null;
   return (
     <div class="set-row">
       <span>
-        lgtm-links {agent === 'codex' ? 'plugin' : 'mod'}
+        lgtm-links {mod.what}
         <small>
-          {agent === 'codex' ? (
-            <>Your reviews and comments from LGTM reach the conversation on your next message, without “check lgtm”, and <code>/lgtm</code> opens its {T.PR} here.</>
-          ) : (
-            <>An Open in LGTM button under replies that link a {T.PR}, <code>/lgtm</code>, and your reviews reaching the session by themselves.</>
-          )}
-          {installed === false && <> From a terminal: <code>{line}</code></>}
+          {mod.does.replace(/\bPR\b/g, T.PR).split('/lgtm').flatMap((t, k) => (k ? [<code>/lgtm</code>, t] : [t]))}
+          {installed === false && <> From a terminal: <code>{mod.install}</code></>}
         </small>
       </span>
-      {installed ? <CheckMark state="success" title="Installed" /> : installed === false && <button onClick={() => copyText(line).then(() => setCopied(true))}>{copied ? 'Copied' : 'Copy the install command'}</button>}
+      {installed ? <CheckMark state="success" title="Installed" /> : installed === false && <button onClick={() => copyText(mod.install).then(() => setCopied(true))}>{copied ? 'Copied' : 'Copy the install command'}</button>}
     </div>
   );
 }

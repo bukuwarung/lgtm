@@ -1426,15 +1426,15 @@ pub async fn agent_text(input: String, model: Option<String>, effort: Option<Str
     let cwd = wt.as_ref().map(|w| w.dir.clone());
     let mut read: Vec<String> = vec![];
     let mut tokens: u64 = 0;
-    let codex = agent.as_deref() == Some("codex");
-    let res = if codex { codex_text(&input, model, effort, cwd.clone(), &mut read, keep, &mut session_id, &mut tokens) } else { claude_text(&input, model, effort, cwd.clone(), &on_text, &mut read, keep, &mut session_id, &mut tokens) };
+    let p = provider(agent.as_deref().unwrap_or("claude")).ok_or("Bad request: no such agent")?;
+    let res = (p.text)(&input, model, effort, cwd.clone(), &on_text, &mut read, keep, &mut session_id, &mut tokens);
     if let Some(w) = wt {
         w.done();
     }
     // The session kept: its agent, id, and where it ran (the review's copy: made again there to open it).
     let session = session_id.map(|id| match (&cwd, &local) {
-        (Some(d), Some(l)) => json!({ "agent": if codex { "codex" } else { "claude" }, "id": id, "dir": d, "repo": l.repo, "sha": l.sha }),
-        _ => json!({ "agent": if codex { "codex" } else { "claude" }, "id": id }),
+        (Some(d), Some(l)) => json!({ "agent": p.id, "id": id, "dir": d, "repo": l.repo, "sha": l.sha }),
+        _ => json!({ "agent": p.id, "id": id }),
     });
     res.map(|text| json!({ "text": text, "read": if cwd.is_some() { json!(read) } else { Value::Null }, "session": session, "tokens": tokens }))
 }
@@ -1686,7 +1686,8 @@ pub struct Session {
 #[tauri::command]
 pub async fn agent_session(session: Session, folder: Option<String>) -> Result<(), String> {
     let s = session;
-    if !["claude", "codex"].contains(&s.agent.as_str()) || !re(r"^[\w-]{8,64}$").is_match(&s.id) {
+    let p = provider(&s.agent).ok_or("Bad session")?;
+    if !re(r"^[\w-]{8,64}$").is_match(&s.id) {
         return Err("Bad session".into());
     }
     let mut at = home().to_string_lossy().to_string();
@@ -1703,12 +1704,14 @@ pub async fn agent_session(session: Session, folder: Option<String>) -> Result<(
     }
     // Claude's: in the Claude desktop app, which imports a CLI session from its claude://resume link (where it ran: the
     // copy made again above). Codex's, or with no desktop app: Terminal.
-    if s.agent == "claude" && re(r"(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$").is_match(&s.id) && run("open", &[&format!("claude://resume?session={}", s.id)], None, std::time::Duration::from_secs(15)).ok {
-        return Ok(());
+    if let Some(link) = p.app_resume.and_then(|f| f(&s.id)) {
+        if run("open", &[&link], None, std::time::Duration::from_secs(15)).ok {
+            return Ok(());
+        }
     }
     // A .command file Terminal opens and runs: no permission to script Terminal needed.
     let file = std::env::temp_dir().join(format!("lgtm-session-{}.command", s.id));
-    std::fs::write(&file, format!("#!/bin/zsh -l\ncd '{at}' && {} {}\n", if s.agent == "codex" { "codex resume" } else { "claude --resume" }, s.id)).map_err(|e| e.to_string())?;
+    std::fs::write(&file, format!("#!/bin/zsh -l\ncd '{at}' && {} {}\n", p.resume, s.id)).map_err(|e| e.to_string())?;
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
@@ -1716,6 +1719,58 @@ pub async fn agent_session(session: Session, folder: Option<String>) -> Result<(
     let path = file.to_string_lossy().to_string();
     let out = run("open", &["-a", "Terminal", &path], None, std::time::Duration::from_secs(15));
     if out.ok { Ok(()) } else { Err(last_line(&out.stderr)) }
+}
+
+/// Each coding agent's CLI (app/src/agents.ts AGENTS), as the server's AGENT_CLIS: its binary, how it runs a prompt,
+/// its models (when its CLI lists them), its lgtm-review skill (app/<id>-skill.md) and where it goes, whether its
+/// lgtm-links mod is on, how a kept session resumes (in its app, else Terminal), and archiving one. A new agent: an
+/// entry here and there.
+pub struct Provider {
+    pub id: &'static str,
+    bin: &'static str,
+    text: TextFn,
+    models: Option<fn() -> Value>,
+    skill: &'static str,
+    skills: fn() -> std::path::PathBuf,
+    mod_on: Option<fn() -> bool>,
+    app_resume: Option<fn(&str) -> Option<String>>,
+    resume: &'static str,
+    archive: Option<fn(&str, bool) -> Result<(), String>>,
+}
+/// (input, model, effort, cwd, on_text, read, keep, session_id, tokens): agent_text's.
+type TextFn = fn(&str, Option<String>, Option<String>, Option<String>, &tauri::ipc::Channel<String>, &mut Vec<String>, bool, &mut Option<String>, &mut u64) -> Result<String, String>;
+static PROVIDERS: [Provider; 2] = [
+    Provider {
+        id: "claude",
+        bin: "claude",
+        text: claude_text,
+        models: None,
+        skill: include_str!(concat!(env!("OUT_DIR"), "/claude-skill.md")),
+        skills: || home().join(".claude").join("skills"),
+        mod_on: Some(claude_mod_on),
+        // The Claude desktop app imports a CLI session from its claude://resume link.
+        app_resume: Some(|id| re(r"(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$").is_match(id).then(|| format!("claude://resume?session={id}"))),
+        resume: "claude --resume",
+        archive: None,
+    },
+    Provider {
+        id: "codex",
+        bin: "codex",
+        text: |input, model, effort, cwd, _on_text, read, keep, session_id, tokens| codex_text(input, model, effort, cwd, read, keep, session_id, tokens),
+        models: Some(codex_models),
+        skill: include_str!(concat!(env!("OUT_DIR"), "/codex-skill.md")),
+        skills: || codex_home().join("skills"),
+        mod_on: Some(codex_mod_on),
+        app_resume: None,
+        resume: "codex resume",
+        archive: Some(codex_archive),
+    },
+];
+fn provider(id: &str) -> Option<&'static Provider> {
+    PROVIDERS.iter().find(|p| p.id == id)
+}
+fn codex_home() -> std::path::PathBuf {
+    std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| home().join(".codex"))
 }
 
 /// The coding agents' CLIs installed (Settings → Coding agents): each one's --version, or null. The server's detectAgents().
@@ -1726,15 +1781,20 @@ pub async fn agents() -> Result<Value, String> {
         let v = o.stdout.lines().next().unwrap_or("").trim().trim_start_matches("codex-cli ").trim_end_matches(" (Claude Code)").to_string();
         if o.ok && !v.is_empty() { Value::String(v) } else { Value::Null }
     };
-    Ok(json!([{ "id": "claude", "version": version("claude") }, { "id": "codex", "version": version("codex"), "models": codex_models() }]))
+    Ok(Value::Array(PROVIDERS.iter().map(|p| {
+        let mut v = json!({ "id": p.id, "version": version(p.bin) });
+        if let Some(m) = p.models {
+            v["models"] = m();
+        }
+        v
+    }).collect()))
 }
 
 const CODEX_EFFORTS: [&str; 7] = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
 /// Codex's models as its CLI last fetched them (~/.codex/models_cache.json): the ones it lists, each with the efforts it
 /// takes; null without the cache. The server's codexModels().
 fn codex_models() -> Value {
-    let dir = std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| home().join(".codex"));
-    let Some(cache) = std::fs::read_to_string(dir.join("models_cache.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return Value::Null };
+    let Some(cache) = std::fs::read_to_string(codex_home().join("models_cache.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return Value::Null };
     let models = cache["models"].as_array().cloned().unwrap_or_default();
     Value::Array(
         models
@@ -1868,7 +1928,7 @@ pub async fn self_update(app: tauri::AppHandle) -> Result<(), String> {
 
 /// Messages for a Claude Code session, read by its skill ("check lgtm"); as the server's leaveForSession().
 fn session_id_ok(id: &str) -> bool {
-    re(r"^(local_[A-Za-z0-9-]{1,64}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$").is_match(id)
+    re(r"^[A-Za-z0-9_-]{8,80}$").is_match(id) // as platform.ts linkSession's: a file name
 }
 #[tauri::command]
 pub async fn agent_outbox(id: String, text: String) -> Result<Value, String> {
@@ -1885,15 +1945,19 @@ pub async fn agent_outbox(id: String, text: String) -> Result<Value, String> {
     Ok(json!({ "path": file.to_string_lossy() }))
 }
 
-/// A Codex conversation archived (`codex archive`) once its PR is approved, or back (`unarchive`): as the server's
-/// archiveSession(). Claude app sessions can't be: the app keeps them in memory and ignores its record changing.
+/// A session archived once its PR is approved, or back (undo): an agent's whose CLI can (Provider.archive); as the
+/// server's /agent-archive. Claude app sessions can't be: the app keeps them in memory and ignores its record changing.
 #[tauri::command]
-pub async fn archive_session(id: String, undo: bool) -> Result<Value, String> {
+pub async fn archive_session(id: String, undo: bool, agent: Option<String>) -> Result<Value, String> {
     if !session_id_ok(&id) {
-        return Err("Bad conversation id".into());
+        return Err("Bad session id".into());
     }
-    let r = crate::cli::run("codex", &[if undo { "unarchive" } else { "archive" }, &id], None, std::time::Duration::from_secs(30));
-    if r.ok { Ok(json!({})) } else if r.missing { Err("Codex isn't installed".into()) } else { Err(r.stderr.trim().lines().last().unwrap_or("Codex couldn't").trim_start_matches("Error: ").to_string()) }
+    let archive = provider(agent.as_deref().unwrap_or("codex")).and_then(|p| p.archive).ok_or("Its agent can't archive it")?;
+    archive(&id, undo).map(|_| json!({}))
+}
+fn codex_archive(id: &str, undo: bool) -> Result<(), String> {
+    let r = crate::cli::run("codex", &[if undo { "unarchive" } else { "archive" }, id], None, std::time::Duration::from_secs(30));
+    if r.ok { Ok(()) } else if r.missing { Err("Codex isn't installed".into()) } else { Err(r.stderr.trim().lines().last().unwrap_or("Codex couldn't").trim_start_matches("Error: ").to_string()) }
 }
 
 /// A session's title and state from the Claude app's record; as the server's claudeSession().
@@ -1956,15 +2020,15 @@ static SESSION_FILES: std::sync::Mutex<Vec<(String, std::path::PathBuf)>> = std:
 /// Codex's (agent "codex"): its config.toml names lgtm-links@<marketplace> among its plugins, switched on.
 #[tauri::command]
 pub async fn agent_mod(agent: Option<String>) -> Value {
-    if agent.as_deref() == Some("codex") {
-        let dir = std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| home().join(".codex"));
-        let config = std::fs::read_to_string(dir.join("config.toml")).unwrap_or_default();
-        return json!({ "installed": codex_plugin_on(&config) });
-    }
+    json!({ "installed": provider(agent.as_deref().unwrap_or("claude")).and_then(|p| p.mod_on).is_some_and(|f| f()) })
+}
+fn claude_mod_on() -> bool {
     let dir = std::env::var("CLAUDE_CONFIG_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| home().join(".claude"));
     let d: Value = std::fs::read_to_string(dir.join("plugins").join("installed_plugins.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
-    let installed = d["plugins"].as_object().is_some_and(|p| p.keys().any(|k| k.starts_with("lgtm-links@")));
-    json!({ "installed": installed })
+    d["plugins"].as_object().is_some_and(|p| p.keys().any(|k| k.starts_with("lgtm-links@")))
+}
+fn codex_mod_on() -> bool {
+    codex_plugin_on(&std::fs::read_to_string(codex_home().join("config.toml")).unwrap_or_default())
 }
 
 /// Whether a Codex config.toml has a [plugins."lgtm-links@…"] table that isn't switched off.
@@ -1985,20 +2049,13 @@ fn codex_plugin_on(config: &str) -> bool {
     found
 }
 
-/// The Claude Code skill that sends PRs ready for review to lgtm (app/claude-skill.md, built in by build.rs),
-/// installed for the user in ~/.claude/skills; as the server's agentSkill().
-const SKILL: &str = include_str!(concat!(env!("OUT_DIR"), "/claude-skill.md"));
-const CODEX_SKILL: &str = include_str!(concat!(env!("OUT_DIR"), "/codex-skill.md"));
-/// Codex's (agent "codex") goes in $CODEX_HOME/skills.
+/// An agent's skill that sends PRs ready for review to lgtm (app/<id>-skill.md, built in by build.rs), installed for
+/// the user in its skills folder (Provider.skills); as the server's agentSkill().
 #[tauri::command]
 pub async fn agent_skill(install: bool, agent: Option<String>) -> Result<Value, String> {
-    let codex = agent.as_deref() == Some("codex");
-    let (root, text) = if codex {
-        (std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| home().join(".codex")), CODEX_SKILL)
-    } else {
-        (home().join(".claude"), SKILL)
-    };
-    let path = root.join("skills").join("lgtm-review").join("SKILL.md");
+    let p = provider(agent.as_deref().unwrap_or("claude")).ok_or("No such agent")?;
+    let text = p.skill;
+    let path = (p.skills)().join("lgtm-review").join("SKILL.md");
     if install {
         std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
         std::fs::write(&path, text).map_err(|e| e.to_string())?;

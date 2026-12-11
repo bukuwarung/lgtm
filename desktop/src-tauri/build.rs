@@ -5,12 +5,16 @@ const COMMANDS: &[&str] = &[
 ];
 
 fn main() {
-    // The lgtm-review skills live with the UI (app/claude-skill.md, app/codex-skill.md); the app builds them in from OUT_DIR.
+    // The agents' lgtm-review skills live with the UI (app/<agent>-skill.md); the app builds them in from OUT_DIR.
     let manifest = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-    for name in ["claude-skill.md", "codex-skill.md"] {
-        let skill = manifest.parent().unwrap().parent().unwrap().join("app").join(name);
-        println!("cargo:rerun-if-changed={}", skill.display());
-        std::fs::copy(&skill, std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join(name)).expect(name);
+    let app = manifest.parent().unwrap().parent().unwrap().join("app");
+    println!("cargo:rerun-if-changed={}", app.display());
+    for e in std::fs::read_dir(&app).expect("app/").flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if name.ends_with("-skill.md") {
+            println!("cargo:rerun-if-changed={}", e.path().display());
+            std::fs::copy(e.path(), std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join(&name)).expect("skill");
+        }
     }
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)))
         .expect("failed to build the Tauri app manifest");

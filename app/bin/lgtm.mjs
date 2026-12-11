@@ -731,7 +731,7 @@ function jobLog(repo, job, user) {
 // `model` (an alias such as opus, or a full name) and `effort` (low … max): Settings → Claude Code → Prompts; none,
 // Claude Code's own.
 const CLAUDE_MODEL = /^[\w.[\]-]{1,80}$/, EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'], CODEX_EFFORTS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
-// `agent`: Claude Code (claude), or Codex (codex). `onDelta`: each piece of Claude's answer as it's written (Codex's
+// `agent`: an AGENT_CLIS id (claude, codex). `onDelta`: each piece of the answer as it's written (Claude Code's; Codex's
 // comes whole, at the end).
 // `cwd`: a read-only checkout of the repo (reviewWorktree) to read it from, as in a terminal: its CLAUDE.md or AGENTS.md,
 // its skills, what they point to. Restricted (no shell, none of the repo's settings or hooks), reading only.
@@ -742,7 +742,11 @@ const CLAUDE_MODEL = /^[\w.[\]-]{1,80}$/, EFFORTS = ['low', 'medium', 'high', 'x
 // same context at a tenth of the price, left out; Codex's input read from its cache likewise).
 function agentText(input, model, effort, agent, onDelta, cwd, read = [], keep = null, use = {}) {
   if (typeof input !== 'string' || !input || input.length > 800_000) return Promise.reject(new Error('Bad request for Claude'));
-  if (agent === 'codex') return codexText(input, model, effort, cwd, read, keep, use);
+  const cli = AGENT_CLIS[agent ?? 'claude'];
+  if (!cli) return Promise.reject(new Error('Bad request: no such agent'));
+  return cli.text(input, model, effort, onDelta, cwd, read, keep, use);
+}
+function claudeText(input, model, effort, onDelta, cwd, read = [], keep = null, use = {}) {
   if ((model && !CLAUDE_MODEL.test(model)) || (effort && !EFFORTS.includes(effort))) return Promise.reject(new Error('Bad request for Claude'));
   return new Promise((resolve, reject) => {
     const tools = cwd ? ['--restricted', '--tools', 'Read,Grep,Glob,Skill', '--allowedTools', 'Read,Grep,Glob,Skill', '--strict-mcp-config'] : ['--tools', ''];
@@ -798,7 +802,7 @@ const codexModels = () =>
     (t) => (JSON.parse(t).models ?? []).filter((m) => m.visibility === 'list' && typeof m.slug === 'string').map((m) => ({ id: m.slug, name: m.display_name || m.slug, efforts: (m.supported_reasoning_levels ?? []).map((e) => e.effort).filter((e) => CODEX_EFFORTS.includes(e)) })),
     () => null,
   );
-const detectAgents = async () => [{ id: 'claude', version: await agentVersion('claude') }, { id: 'codex', version: await agentVersion('codex'), models: await codexModels() }];
+const detectAgents = () => Promise.all(Object.entries(AGENT_CLIS).map(async ([id, c]) => ({ id, version: await agentVersion(c.bin), ...(c.models ? { models: await c.models() } : {}) })));
 
 // The same through Codex's CLI (`codex login`), signed in like the others: its last message back. With every tool it has
 // switched off (shell, browser, computer use, apps, images, MCP servers, web search) and read-only, in an empty
@@ -947,7 +951,8 @@ async function reviewWorktree({ repo, sha, folder }, at = null) {
 // A kept agent-review session, resumed where it ran (Claude's in the Claude desktop app, else Terminal): its copy of the repo made again there first (same
 // path and commit; it isn't removed after, it's yours to explore), else your home folder.
 async function openAgentSession({ agent, id, dir, repo, sha, folder }) {
-  if (!['claude', 'codex'].includes(agent) || !/^[\w-]{8,64}$/.test(id ?? '')) throw new Error('Bad session');
+  const cli = AGENT_CLIS[agent];
+  if (!cli || !/^[\w-]{8,64}$/.test(id ?? '')) throw new Error('Bad session');
   let at = homedir();
   if (dir) {
     if (typeof dir !== 'string' || !/^\/[\w./-]+\/lgtm-review-[0-9a-f]+$/.test(dir)) throw new Error('Bad session');
@@ -957,10 +962,10 @@ async function openAgentSession({ agent, id, dir, repo, sha, folder }) {
   // Claude's: in the Claude desktop app, which imports a CLI session from its claude://resume link (where it ran: the
   // copy made again above). Codex's, or with no desktop app: Terminal.
   const run = (args) => new Promise((resolve, reject) => execFile('open', args, { timeout: 15000 }, (err, _o, stderr) => (err ? reject(new Error(stderr.trim() || err.message)) : resolve())));
-  if (agent === 'claude' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) && (await run([`claude://resume?session=${id}`]).then(() => true, () => false))) return;
+  if (cli.appResume?.(id) && (await run([cli.appResume(id)]).then(() => true, () => false))) return;
   // A .command file Terminal opens and runs: no permission to script Terminal needed.
   const file = join(tmpdir(), `lgtm-session-${id}.command`);
-  await writeFile(file, `#!/bin/zsh -l\ncd '${at}' && ${agent === 'codex' ? 'codex resume' : 'claude --resume'} ${id}\n`, { mode: 0o700 });
+  await writeFile(file, `#!/bin/zsh -l\ncd '${at}' && ${cli.resume} ${id}\n`, { mode: 0o700 });
   await run(['-a', 'Terminal', file]);
 }
 
@@ -1094,13 +1099,38 @@ async function claudeSessions() {
 
 // The lgtm-review skill that sends PRs ready for review to lgtm, installed for the user: Claude Code's
 // (app/claude-skill.md, in ~/.claude/skills) or Codex's (app/codex-skill.md, in $CODEX_HOME/skills).
-const SKILLS = {
-  claude: { file: join(homedir(), '.claude', 'skills', 'lgtm-review', 'SKILL.md'), text: '../claude-skill.md' },
-  codex: { file: join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'skills', 'lgtm-review', 'SKILL.md'), text: '../codex-skill.md' },
+const CODEX_HOME = () => process.env.CODEX_HOME || join(homedir(), '.codex');
+// Each coding agent's CLI (app/src/agents.ts AGENTS): its binary, how it runs a prompt (text), its models (when its CLI
+// lists them), where its lgtm-review skill goes (app/<id>-skill.md), whether its lgtm-links mod is on, how a kept
+// session resumes (in its app, else Terminal), and archiving a session. A new agent: an entry here and in commands.rs.
+const AGENT_CLIS = {
+  claude: {
+    bin: 'claude',
+    text: claudeText,
+    skill: () => join(homedir(), '.claude', 'skills'),
+    // Its record of installed plugins (~/.claude, or CLAUDE_CONFIG_DIR) names it as lgtm-links@<marketplace>.
+    mod: async () => Object.keys(JSON.parse(await readFile(join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'plugins', 'installed_plugins.json'), 'utf8').catch(() => '{}'))?.plugins ?? {}).some((k) => k.startsWith('lgtm-links@')),
+    // The Claude desktop app imports a CLI session from its claude://resume link.
+    appResume: (id) => (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? `claude://resume?session=${id}` : null),
+    resume: 'claude --resume',
+  },
+  codex: {
+    bin: 'codex',
+    text: (input, model, effort, _onDelta, cwd, read, keep, use) => codexText(input, model, effort, cwd, read, keep, use),
+    models: codexModels,
+    skill: () => join(CODEX_HOME(), 'skills'),
+    // Its config.toml has a [plugins."lgtm-links@…"] table that isn't switched off.
+    mod: async () => {
+      const table = (await readFile(join(CODEX_HOME(), 'config.toml'), 'utf8').catch(() => '')).match(/^\[plugins\."lgtm-links@[^\]]*\]([^[]*)/m);
+      return !!table && !/^\s*enabled\s*=\s*false/m.test(table[1]);
+    },
+    resume: 'codex resume',
+    archive: (id, undo) => new Promise((ok, no) => execFile('codex', [undo ? 'unarchive' : 'archive', id], { timeout: 30000 }, (e, _o, err) => (e ? no(new Error(e.code === 'ENOENT' ? "Codex isn't installed" : err.trim().split('\n').at(-1)?.replace(/^Error:\s*/, '') || "Codex couldn't")) : ok({})))),
+  },
 };
 // Messages lgtm leaves for a Claude Code session (a comment to address, a review), read by its lgtm-review skill when
 // the user says "check lgtm" there: ~/.config/lgtm/outbox/<session>.md, appended to, deleted by the skill once read.
-const SESSION_ID = /^(local_[A-Za-z0-9-]{1,64}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const SESSION_ID = /^[A-Za-z0-9_-]{8,80}$/; // as platform.ts linkSession's: a file name
 const OUTBOX = join(dirname(CONFIG), 'outbox');
 // Your review guide (Settings → Coding agents) as review-guide.md, which the lgtm-review skills tell the agent to
 // follow when it reviews; empty text (the guide off or empty) removes it. As the app's review_guide_file.
@@ -1153,26 +1183,20 @@ async function claudeSession(id) {
   return { id: found.sessionId, title: found.title ?? '', state };
 }
 
-// Is the lgtm-links mod (mods/lgtm-links in this repo) installed in Claude Code? Its record of installed plugins
-// (~/.claude, or CLAUDE_CONFIG_DIR) names it as lgtm-links@<marketplace>.
-// Codex's (agent "codex"): its config.toml has a [plugins."lgtm-links@…"] table that isn't switched off.
+// Is the agent's lgtm-links mod (mods/ in this repo) installed? (AGENT_CLIS[agent].mod)
 async function agentMod(agent) {
-  if (agent === 'codex') {
-    const config = await readFile(join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'config.toml'), 'utf8').catch(() => '');
-    const table = config.match(/^\[plugins\."lgtm-links@[^\]]*\]([^[]*)/m);
-    return { installed: !!table && !/^\s*enabled\s*=\s*false/m.test(table[1]) };
-  }
-  const dir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
-  const d = JSON.parse(await readFile(join(dir, 'plugins', 'installed_plugins.json'), 'utf8').catch(() => '{}'));
-  return { installed: Object.keys(d?.plugins ?? {}).some((k) => k.startsWith('lgtm-links@')) };
+  const cli = AGENT_CLIS[agent ?? 'claude'];
+  return { installed: cli?.mod ? await cli.mod() : false };
 }
 
 async function agentSkill(install, agent = 'claude') {
-  const s = SKILLS[agent] ?? SKILLS.claude;
-  const want = await readFile(new URL(s.text, import.meta.url), 'utf8');
-  if (install) await mkdir(dirname(s.file), { recursive: true }).then(() => writeFile(s.file, want));
-  const have = await readFile(s.file, 'utf8').catch(() => null);
-  return { installed: have != null, current: have === want, path: s.file };
+  const cli = AGENT_CLIS[agent];
+  if (!cli) throw new Error('No such agent');
+  const file = join(cli.skill(), 'lgtm-review', 'SKILL.md');
+  const want = await readFile(new URL(`../${agent}-skill.md`, import.meta.url), 'utf8');
+  if (install) await mkdir(dirname(file), { recursive: true }).then(() => writeFile(file, want));
+  const have = await readFile(file, 'utf8').catch(() => null);
+  return { installed: have != null, current: have === want, path: file };
 }
 
 const json = (res, status, value) => res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(value));
@@ -1191,10 +1215,10 @@ try {
   process.exit(1);
 }
 
-// lgtm-web https://github.com/o/r/pull/1[?claude=<session>]: the PR, and the Claude Code session that sent it (skill).
+// lgtm-web https://github.com/o/r/pull/1[?claude=<session>]: the PR, and the agent's session that sent it (its skill).
 const pr = process.argv[2]?.match(/github\.com\/[^/]+\/[^/]+\/pull\/\d+|[\w-]+(?:\.[\w-]+)+(?::\d+)?(?:\/[\w.-]+){2,}?\/-\/merge_requests\/\d+/)?.[0]; // or a GitLab MR's
-const from = process.argv[2]?.match(/[?&]claude=([\w-]{1,80})/)?.[1];
-const url = ORIGIN + '/' + (pr ? '#https://' + pr + (from ? '?claude=' + from : '') : '');
+const from = process.argv[2]?.match(/[?&]([a-z]+)=([\w-]{1,80})/);
+const url = ORIGIN + '/' + (pr ? '#https://' + pr + (from && AGENT_CLIS[from[1]] ? `?${from[1]}=${from[2]}` : '') : '');
 
 // As the desktop app's (tauri.conf.json), with no framing; index.html's inline script (the theme before first paint)
 // by its hash, as Tauri adds it.
@@ -1233,7 +1257,7 @@ const server = createServer(async (req, res) => {
         const read = [], keep = b?.keep ? {} : null, use = {};
         const text = await agentText(wt && typeof b.local.input === 'string' ? b.local.input : b?.input, b?.model, b?.effort, b?.agent, (d) => say({ d }), wt?.dir, read, keep, use);
         // The session kept: its agent, id, and where it ran (the review's copy: made again there to open it).
-        const session = keep?.id ? { agent: b.agent === 'codex' ? 'codex' : 'claude', id: keep.id, ...(wt ? { dir: wt.dir, repo: b.local.repo, sha: b.local.sha } : {}) } : undefined;
+        const session = keep?.id ? { agent: AGENT_CLIS[b.agent] ? b.agent : 'claude', id: keep.id, ...(wt ? { dir: wt.dir, repo: b.local.repo, sha: b.local.sha } : {}) } : undefined;
         return { text, read: wt ? read : undefined, session, tokens: use.tokens };
       })
       .then(({ text, read, session, tokens }) => say({ text, read, session, tokens }), (e) => say({ error: e.message }))
@@ -1258,12 +1282,14 @@ const server = createServer(async (req, res) => {
       return json(res, 500, { error: e.message });
     }
   }
-  // A Codex conversation archived (codex archive) once its PR is approved, or back (undo).
+  // A session archived once its PR is approved, or back (undo): an agent's whose CLI can (AGENT_CLIS[agent].archive).
   if (path === '/agent-archive' && req.method === 'POST')
     return readJson(req)
       .then((b) => {
-        if (!SESSION_ID.test(b?.id ?? '')) throw new Error('Bad conversation id');
-        return new Promise((ok, no) => execFile('codex', [b.undo ? 'unarchive' : 'archive', b.id], { timeout: 30000 }, (e, _o, err) => (e ? no(new Error(e.code === 'ENOENT' ? "Codex isn't installed" : err.trim().split('\n').at(-1)?.replace(/^Error:\s*/, '') || "Codex couldn't")) : ok({}))));
+        if (!SESSION_ID.test(b?.id ?? '')) throw new Error('Bad session id');
+        const archive = AGENT_CLIS[b?.agent ?? 'codex']?.archive;
+        if (!archive) throw new Error("Its agent can't archive it");
+        return archive(b.id, !!b.undo);
       })
       .then((r) => json(res, 200, r), (e) => json(res, 500, { error: e.message }));
   if (path === '/agent-outbox' && req.method === 'POST') return readJson(req).then(leaveForSession).then((r) => json(res, 200, r), (e) => json(res, 500, { error: e.message }));

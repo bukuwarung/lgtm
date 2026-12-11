@@ -9,11 +9,12 @@
 // file instead. One run per PR and head commit, two at a time; the list shows the PRs being reviewed above "Needs your
 // review" (main.tsx), and each run is remembered per account (platform.ts own).
 import { prWebUrl, postAgentFindings, changesSince, getRaw, getReviewGuides, guideDir, repoPath, loadPR, type Draft, type PRFile, type QueueItem } from './github.ts';
-import { backToSession, claudeFolder, linkedSession, linkNewClaude, notifyAgentDone, openAppLink, own, term } from './platform.ts';
-import { type AgentSession, AGENTS, agentIdOf, autoAgent, detectAgents, runAgent, type AgentId } from './agents.ts';
+import { claudeFolder, linkedSession, notifyAgentDone, own, term } from './platform.ts';
+import { backToSession, startSession } from './sessions.ts';
+import { type AgentSession, AGENTS, agentIdOf, autoAgent, detectAgents, place, runAgent, type AgentId } from './agents.ts';
 import { parsePatch } from './diff.ts';
 import { reviewGuide } from './reviewguide.ts';
-import { claudeNewLink, fillPrompt, prFields, promptTemplate, reindent, unblockPrompt } from './prompts.ts';
+import { fillPrompt, prFields, promptTemplate, reindent, unblockPrompt } from './prompts.ts';
 
 export type AgentRun = {
   version: string; // the PR's head commit when it ran: a new push runs it again
@@ -333,16 +334,13 @@ export async function fixConflictsByAgent(p: ConflictPR): Promise<string> {
   if (l) return backToSession(l.id, prompt, l.agent);
   const a = autoAgent();
   if (!a) throw new Error('No coding agent is on (Settings → Coding agents)');
-  if (a === 'codex') return void (await openAppLink(`codex://threads/new?prompt=${encodeURIComponent(prompt)}`)), 'Asked in a new Codex conversation';
-  await openAppLink(claudeNewLink(prompt, claudeFolder(p.repo)));
-  linkNewClaude(p.repo, p.number, url);
-  return 'Asked in a new Claude Code session';
+  return startSession(a, prompt, p.repo, { n: p.number, url });
 }
 // Who fixConflictsByAgent would ask, for its button: "Resolve in its Claude Code session", "Resolve with Codex"; null:
 // no agent on.
 export function conflictFixLabel(repo: string, n: number): string | null {
   const l = linkedSession(repo, n);
-  if (l) return `Resolve in its ${l.agent === 'codex' ? 'Codex conversation' : 'Claude Code session'}`;
+  if (l) return `Resolve in its ${place(l.agent ?? 'claude')}`;
   const a = autoAgent();
   return a ? `Resolve with ${AGENTS[a].name}` : null;
 }

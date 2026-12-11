@@ -4,7 +4,8 @@ import { Select } from './select.tsx';
 import { jumpTo, showReviewers } from './shortcuts.tsx';
 import { Branch, Octicon, Who, Retry, Updating } from './tags.tsx';
 import { hint, readBindings } from './keys.ts';
-import { askText, type QaThread, reportError, archiveLinked, fetchJira, moveJira, useJiraStatuses, useStoredFlag, useStoredValue, type JiraIssue, type JiraStatus, useDismiss, ask, pageTerm, markDoneOnSlack, ticketsToReview } from './platform.ts';
+import { askText, type QaThread, reportError, fetchJira, moveJira, useJiraStatuses, useStoredFlag, useStoredValue, type JiraIssue, type JiraStatus, useDismiss, ask, pageTerm, markDoneOnSlack, ticketsToReview } from './platform.ts';
+import { archiveLinked } from './sessions.ts';
 import { isStalePush, afterApproval, CANT_MERGE_YET, getChecks, deleteBranch, rerunFailedJobs, runOf, updateBranchAndWait, disableAutoMerge, getMergeState, setMergeAfter, getPushPoints, prCommits, mergePR, neverRan, requiredChecks, requestReview, site, type Check, type MergeMethod, type MergeState } from './github.ts';
 
 let scheduleRef: (() => Promise<void>) | null = null; // the open MergeBox's schedule(), for its key
@@ -420,7 +421,7 @@ export function MergedActions({ repo, n, tickets }: { repo: string; n: number; t
   const [err, setErr] = useState('');
   const load = () => getMergeState(repo, n).then(setS, (e) => setErr(e.message));
   useEffect(() => void load(), [repo, n]);
-  useEffect(() => void (s?.state === 'MERGED' && archiveLinked(repo, n)), [s?.state]); // merged (auto-merge, or elsewhere): its Codex conversation is done with
+  useEffect(() => void (s?.state === 'MERGED' && archiveLinked(repo, n)), [s?.state]); // merged (auto-merge, or elsewhere): its session is done with
   useEffect(() => {
     const key = `jiraOnMerge:${repo}#${n}`;
     const p = s?.state === 'MERGED' && pendingMove(key);

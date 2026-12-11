@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
+import type { AgentId } from './agents.ts';
 
 // Each account's own data lives under its name (a GitHub login, or a GitLab one as login@host), so switching accounts
 // (the avatar) never mixes them: unsent drafts, what you'd seen of a PR, Claude session links, the PR list's team and
@@ -1279,7 +1280,7 @@ export async function initDesktop(go: (route: string) => void) {
   const open = (urls: string[] | null) => {
     // lgtm://owner/repo/pull/n, or a GitLab MR's lgtm://host/group/…/project/pull/n (or …/-/merge_requests/n).
     const m = urls?.[0]?.replace(/^lgtm:\/\//, '').split(/[?#]/)[0].replace('/-/merge_requests/', '/pull/').match(/^([\w.:-]+(?:\/[\w.-]+)+)\/pull\/(\d+)\/?$/);
-    const from = urls?.[0]?.match(/[?&](claude|codex)=([\w-]{1,80})/); // the Claude Code session or Codex conversation that sent it (its skill)
+    const from = urls?.[0]?.match(/[?&]([a-z]+)=([\w-]{1,80})/); // the agent's session that sent it (its skill: ?claude=<id>, ?codex=<id>…)
     if (m) go(`/${m[1]}/pull/${m[2]}${from ? `?${from[1]}=${from[2]}` : ''}`);
     const gist = urls?.[0]?.match(/^lgtm:\/\/gist\/([0-9a-f]{5,40})\b/i); // lgtm://gist/<id>
     if (gist) go(`/gist/${gist[1]}`);
@@ -1323,14 +1324,13 @@ export async function availableUpdate(): Promise<string | null> {
   }
   return newer(saved.latest, __APP_VERSION__) ? saved.latest.replace(/^v/, '') : null;
 }
-// The Claude Code session that sent a PR here (its lgtm-review skill opens lgtm://owner/repo/pull/n?claude=<id>): the
-// Claude app's id (local_…) or the CLI's (a UUID), kept per PR.
-const SESSION_ID = /^(local_[A-Za-z0-9-]{1,64}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
-// agent: 'codex' for a Codex conversation (its skill's ?codex=<id>), else a Claude Code session.
-export function linkSession(repo: string, n: number, id: string, agent?: 'codex') {
+// The agent's session that sent a PR here (its lgtm-review skill opens lgtm://owner/repo/pull/n?<agent>=<id>), kept per
+// PR: the Claude app's id (local_…) or a CLI's (a UUID), another agent's id. No agent: Claude Code's.
+const SESSION_ID = /^[A-Za-z0-9_-]{8,80}$/;
+export function linkSession(repo: string, n: number, id: string, agent?: AgentId) {
   if (!SESSION_ID.test(id)) return;
   try {
-    localStorage.setItem(own(`claudeFrom:${repo}#${n}`), JSON.stringify({ id, at: Date.now(), ...(agent ? { agent } : {}) }));
+    localStorage.setItem(own(`claudeFrom:${repo}#${n}`), JSON.stringify({ id, at: Date.now(), ...(agent && agent !== 'claude' ? { agent } : {}) }));
   } catch {}
   dispatchEvent(new Event('lgtm:session-link')); // ✳ Claude buttons show it
 }
@@ -1357,7 +1357,7 @@ export function linkNewClaude(repo: string, n: number, prUrl: string) {
   };
   setTimeout(look, 3000);
 }
-export type SessionLink = { id: string; at: number; seen?: number; agent?: 'codex'; archived?: boolean }; // archived: by lgtm (archiveLinked)
+export type SessionLink = { id: string; at: number; seen?: number; agent?: AgentId; archived?: boolean }; // archived: by lgtm (archiveLinked)
 export function linkedSession(repo: string, n: number): SessionLink | null {
   try {
     const v = JSON.parse(localStorage.getItem(own(`claudeFrom:${repo}#${n}`)) ?? 'null');
@@ -1382,33 +1382,14 @@ export async function leaveForSession(id: string, text: string): Promise<void> {
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'Could not leave the message');
 }
 
-// A Codex conversation archived once its PR is approved (Settings → Reviewing), or back (undo). Claude app sessions
-// can't be: the app keeps them in memory and ignores its record changing (tried 2026-11-25).
-export async function archiveSession(id: string, undo = false): Promise<void> {
-  if (isDesktop) return void (await command('archive_session', { id, undo }));
-  const res = await fetch('/agent-archive', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, undo }) });
+// A session archived once its PR is approved (Settings → Reviewing), or back (undo): an agent's whose CLI can
+// (AGENTS[a].archives). Claude app sessions can't be: the app keeps them in memory and ignores its record changing (tried 2026-11-25).
+export async function archiveSession(id: string, undo = false, agent?: AgentId): Promise<void> {
+  if (isDesktop) return void (await command('archive_session', { id, undo, agent: agent ?? 'codex' }));
+  const res = await fetch('/agent-archive', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, undo, agent: agent ?? 'codex' }) });
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? "Couldn't archive it");
 }
 
-// A PR's Codex conversation, done with once the PR is approved or merged: archived (Settings → Reviewing), once, with an
-// Undo in the toast. True when it was a Codex one to archive.
-export function archiveLinked(repo: string, n: number): boolean {
-  const l = linkedSession(repo, n);
-  if (l?.agent !== 'codex' || l.archived || localStorage.getItem(own('archiveOnApprove')) === '0') return false;
-  const k = `${repoLabel(repo)}#${n}`;
-  const mark = (archived: boolean) => {
-    try {
-      localStorage.setItem(own(`claudeFrom:${repo}#${n}`), JSON.stringify({ ...l, archived }));
-    } catch {}
-  };
-  const say = (text: string, action?: [string, () => void]) => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text, action } }));
-  mark(true);
-  void archiveSession(l.id).then(
-    () => say(`${k}: its Codex conversation is archived.`, ['Undo', () => void archiveSession(l.id, true).then(() => say('Unarchived.'), (e) => say(`Couldn't unarchive it: ${e.message}`))]),
-    (e) => (mark(false), say(`Couldn't archive ${k}'s Codex conversation: ${e.message}`)),
-  );
-  return true;
-}
 
 // A session's title and what it's doing (from the Claude app's record): null when there's no record (a Terminal
 // session) or it's archived.
@@ -1420,43 +1401,10 @@ export async function claudeSessionState(id: string): Promise<SessionState> {
   return res.json();
 }
 
-// Back to a session, with a message if there is one: the message is left for it (the user says "check lgtm" there;
-// copied to paste if that fails), then the Claude app's session opens, or a Terminal session's `claude --resume` is
-// copied. Says what it did.
-// A Codex conversation (agent 'codex') opens in the ChatGPT app the same way.
-export async function backToSession(id: string, message = '', agent?: 'codex'): Promise<string> {
-  let note = '';
-  const what = agent === 'codex' ? 'conversation' : 'session';
-  if (message)
-    note = await leaveForSession(id, message).then(
-      () => `Left for the ${what}: say “check lgtm” there`,
-      async () => (await copyText(message).catch(() => {}), `Copied: paste it in the ${what} (⌘V)`),
-    );
-  if (agent === 'codex') {
-    await openAppLink(`codex://threads/${encodeURIComponent(id)}`);
-    return note;
-  }
-  const local = id.startsWith('local_') ? id : (await claudeSessionState(id).catch(() => null))?.id;
-  if (local) {
-    await openAppLink(`claude://code/continue?session=${encodeURIComponent(local)}`);
-    return note;
-  }
-  await copyText(`claude --resume ${id}${message ? " 'check lgtm'" : ''}`).catch(() => {});
-  return 'Copied the command to resume it: paste it in Terminal';
-}
-
-// The installed skill, kept the same as this lgtm's (after an update), without asking: only if it's installed.
-export async function keepSkillCurrent() {
-  for (const agent of ['claude', 'codex'] as const) {
-    const s = await agentSkill(false, agent).catch(() => null);
-    if (s?.installed && !s.current) await agentSkill(true, agent).catch(() => {});
-  }
-}
-
 // The lgtm-review skill, Claude Code's (app/claude-skill.md, in ~/.claude/skills) or Codex's (app/codex-skill.md, in
 // ~/.codex/skills): whether it's there and current; install writes it.
 export type SkillStatus = { installed: boolean; current: boolean; path: string };
-export async function agentSkill(install = false, agent: 'claude' | 'codex' = 'claude'): Promise<SkillStatus> {
+export async function agentSkill(install = false, agent: AgentId = 'claude'): Promise<SkillStatus> {
   if (isDesktop) return command<SkillStatus>('agent_skill', { install, agent });
   const res = await fetch(`/agent-skill?agent=${agent}`, { method: install ? 'POST' : 'GET' });
   const d = await res.json().catch(() => ({ error: res.statusText }));
@@ -1464,12 +1412,7 @@ export async function agentSkill(install = false, agent: 'claude' | 'codex' = 'c
   return d;
 }
 
-// The lgtm-links mod for Claude Code (in lgtm's repo): whether it's installed, and the line that installs it. lgtm
-// only suggests it: installing changes the person's Claude Code setup.
-export const MOD_INSTALL = 'claude plugin install lgtm-links --marketplace bukuwarung/lgtm';
-// Codex's lgtm-links plugin (mods/lgtm-links-codex, listed in the repo's .agents/plugins/marketplace.json).
-export const CODEX_MOD_INSTALL = 'codex plugin marketplace add bukuwarung/lgtm && codex plugin add lgtm-links@lgtm';
-export async function agentMod(agent: 'claude' | 'codex' = 'claude'): Promise<{ installed: boolean }> {
+export async function agentMod(agent: AgentId = 'claude'): Promise<{ installed: boolean }> {
   if (isDesktop) return command<{ installed: boolean }>('agent_mod', { agent });
   const res = await fetch(`/agent-mod?agent=${agent}`);
   const d = await res.json().catch(() => ({ error: res.statusText }));
