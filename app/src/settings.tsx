@@ -1996,6 +1996,7 @@ function AgentSkill({ agent }: { agent: AgentId }) {
   const [err, setErr] = useState('');
   useEffect(() => void agentSkill(false, agent).then(setS, (e) => setErr(e.message)), []);
   const install = () => agentSkill(true, agent).then((x) => (setS(x), setErr('')), (e) => setErr(e.message));
+  if (s && !s.path) return null; // none of lgtm's for it
   return (
     <div class="set-row">
       <span>
@@ -2088,7 +2089,7 @@ function AgentRow({ id, open, toggle }: { id: AgentId; open: boolean; toggle: ()
             </label>
           </div>
           {a.warning && <p class="warn">{a.warning[1]}</p>}
-          {id !== 't3' && <AgentSkill agent={id} />}
+          <AgentSkill agent={id} />
           <AgentMod agent={id} />
           {id === 'claude' && <ClaudeFolders />}
         </fieldset>

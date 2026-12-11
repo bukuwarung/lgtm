@@ -1009,6 +1009,52 @@ const grokModels = () =>
       })),
     () => null,
   );
+// The same through Hermes Agent (`hermes chat`, run by its gateway with the provider and model set up in it): its answer.
+// Its file tools can't be cut to reading (they come with writing, and read anywhere), so it runs with no tools at all
+// (-t ''): it's given the PR's text only, never a copy of the repo, and the repo's rules and its memory and skills aren't
+// loaded (--ignore-rules). Local models can be slow: 30 minutes. Its session is deleted after unless kept.
+const HERMES_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+async function hermesText(input, model, effort, onDelta, _cwd, _read, keep = null, use = {}) {
+  if ((model && !CLAUDE_MODEL.test(model)) || (effort && !HERMES_EFFORTS.includes(effort))) throw new Error('Bad request for Hermes');
+  const dir = await mkdtemp(join(tmpdir(), 'lgtm-hermes-'));
+  const args = ['chat', '--query-file', '-', '--format', 'stream-json', '-t', '', '--ignore-rules', '--max-turns', '3', '--in', dir, ...(model ? ['-m', model] : []), ...(effort ? ['--reasoning', effort] : [])];
+  let id = null;
+  try {
+    return await new Promise((resolve, reject) => {
+      const child = spawn('hermes', args, { cwd: dir });
+      let text = '', result = null, err = '', buf = '', late = false;
+      const timer = setTimeout(() => ((late = true), child.kill()), 1800000); // ponytail: a local model can take this long on a big PR
+      child.stdout.setEncoding('utf8').on('data', (d) => {
+        buf += d;
+        for (let n; (n = buf.indexOf('\n')) >= 0; buf = buf.slice(n + 1)) {
+          let e;
+          try {
+            e = JSON.parse(buf.slice(0, n));
+          } catch {
+            continue;
+          }
+          if (e.type === 'text' && e.text) (text += e.text), onDelta?.(e.text);
+          else if (e.type === 'result') (result = e), (id = e.session_id || null);
+        }
+      });
+      child.stderr.setEncoding('utf8').on('data', (d) => (err = (err + d).slice(-8000)));
+      child.stdin.on('error', () => {});
+      child.on('error', (e) => (clearTimeout(timer), reject(e.code === 'ENOENT' ? new Error("Hermes isn't installed, or not on the PATH") : e)));
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        if (late) return reject(new Error('Hermes took too long and was stopped'));
+        use.tokens = (result?.tokens?.input ?? 0) + (result?.tokens?.output ?? 0);
+        if (code || !result || result.exit_code || result.error) return reject(new Error(result?.error || err.trim().split('\n').pop() || `Hermes stopped (${code})`));
+        resolve(String(result.text ?? text).trim());
+      });
+      child.stdin.end(input);
+    });
+  } finally {
+    if (keep && id) keep.id = id;
+    else if (id) execFile('hermes', ['sessions', 'delete', id, '--yes'], { timeout: 30000 }, () => {});
+    await rm(dir, { recursive: true, force: true });
+  }
+}
 // The same through T3 Code (`t3 thread start`, its app's server running): its reply. T3 Code has no read-only mode, so
 // the agent in its thread can run commands and read anything (Settings warns of it); it runs in an empty folder, a T3
 // Code project of LGTM's, and is never given a copy of the repo. `model`: claudeAgent/<slug> or codex/<slug> (t3Models),
@@ -1079,7 +1125,7 @@ const antigravityModels = () =>
 
 // The coding agents' CLIs installed (Settings → Coding agents): each one's --version, or null.
 const agentVersion = (bin) =>
-  new Promise((resolve) => execFile(bin, ['--version'], { timeout: 15000 }, (err, stdout) => resolve(err ? null : stdout.trim().split('\n')[0].replace(/^(codex-cli\s+|t3 v|opencode v|grok\s+)/, '').replace(/\s+\(.*$/, '').replace(/\s*\(Claude Code\)$/, '') || null)));
+  new Promise((resolve) => execFile(bin, ['--version'], { timeout: 15000 }, (err, stdout) => resolve(err ? null : stdout.trim().split('\n')[0].replace(/^(codex-cli\s+|t3 v|opencode v|grok\s+|Hermes Agent v)/, '').replace(/\s+\(.*$/, '').replace(/\s*\(Claude Code\)$/, '') || null)));
 // Codex's models as its CLI last fetched them (~/.codex/models_cache.json): the ones it lists, each with the efforts it
 // takes. None (no cache yet): the model is typed.
 const codexModels = () =>
@@ -1470,8 +1516,24 @@ const AGENT_CLIS = {
     // Its newest release, from xAI's feed (as its Homebrew cask checks); updated by Homebrew, not by itself.
     latest: () => fetch('https://x.ai/cli/unified/latest', { signal: AbortSignal.timeout(4000) }).then((r) => (r.ok ? r.text() : null)).then((t) => (/^\d+\.\d+\.\d+$/.test(t?.trim() ?? '') ? t.trim() : null), () => null),
     update: ['brew', 'upgrade', '--cask', 'grok-build'],
-    // Signed in, and its plan: its usage answers (`grok usage`, no model call).
-    auth: () => cliOut(['grok', 'usage', '--json']).then((o) => JSON.parse(o), () => null).then((u) => (u?.status === 'ok' ? { ok: true, ...(u.plan ? { plan: `Grok ${u.plan}` } : {}) } : { ok: false })),
+    // Signed in (`grok whoami`), and its plan when its usage answers (`grok usage`, at times a 503).
+    auth: () =>
+      Promise.all(['whoami --format json', 'usage --json'].map((a) => cliOut(['grok', ...a.split(' ')]).then(JSON.parse, () => null))).then(([who, u]) =>
+        who?.isAuthenticated ? { ok: true, ...(u?.plan ? { plan: `Grok ${u.plan}` } : {}) } : { ok: false },
+      ),
+  },
+  hermes: {
+    bin: 'hermes',
+    text: (...a) => hermesText(...a),
+    skill: null,
+    resume: 'hermes chat --resume',
+    // Its newest release (GitHub's, as `hermes update` takes it).
+    latest: () => fetch('https://api.github.com/repos/NousResearch/hermes-agent/releases/latest', { signal: AbortSignal.timeout(4000) }).then((r) => (r.ok ? r.json() : null)).then((d) => (typeof d?.tag_name === 'string' ? d.tag_name.replace(/^v/, '') : null), () => null),
+    update: ['hermes', 'update'],
+    // Set up: a provider and model in its config (no model call); they're its "plan".
+    auth: () =>
+      Promise.all(['model.provider', 'model.default'].map((k) => cliOut(['hermes', 'config', 'get', k]).then((o) => o.trim().split('\n')[0], () => '')))
+        .then(([p, m]) => (p && !/not set/i.test(p) ? { ok: true, plan: [p, m].filter((x) => x && !/not set/i.test(x)).join(' · ') } : { ok: false })),
   },
   t3: {
     bin: 't3',

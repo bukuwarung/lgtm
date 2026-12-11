@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { command, isDesktop, own } from './platform.ts';
 
-export type AgentId = 'claude' | 'codex' | 'antigravity' | 'opencode' | 'grok' | 't3';
+export type AgentId = 'claude' | 'codex' | 'antigravity' | 'opencode' | 'grok' | 'hermes' | 't3';
 export const AGENTS: Record<AgentId, {
   name: string; // in lgtm's text
   short: string; // in a button
@@ -85,6 +85,20 @@ export const AGENTS: Record<AgentId, {
     noun: 'session',
     markImg: '/grok-mark.svg', // grok.com's mark
     mark: '',
+  },
+  // Nous Research's Hermes Agent, with the provider and model set up in it (a local one too). It can't be kept to reading,
+  // so it reads nothing: it reviews from the PR's text alone.
+  hermes: {
+    name: 'Hermes',
+    short: 'Hermes',
+    efforts: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+    install: 'curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash',
+    login: 'hermes model',
+    noun: 'session',
+    markImg: '/hermes-mark.png', // its app's icon
+    mark: '',
+    ready: ['Set up', 'No model set up. From a terminal: hermes model'],
+    repoCopy: false,
   },
   // T3 Code runs Claude Code and Codex in its threads, through its app's server (t3 thread start); a model is one of
   // theirs (claudeAgent/…, codex/…). It has no read-only mode.

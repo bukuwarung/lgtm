@@ -1808,6 +1808,61 @@ fn grok_models() -> Value {
     if all.is_empty() { Value::Null } else { Value::Array(all) }
 }
 
+/// The same through Hermes Agent (`hermes chat`, run by its gateway with the provider and model set up in it), as the
+/// server's hermesText(): no tools at all (its file tools can't be kept to reading), so the PR's text only, never a copy of
+/// the repo; the repo's rules and its memory and skills not loaded. 30 minutes, for local models. Its session is deleted
+/// after unless kept.
+const HERMES_EFFORTS: [&str; 8] = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+fn hermes_text(input: &str, model: Option<String>, effort: Option<String>, _cwd: Option<String>, on_text: &tauri::ipc::Channel<String>, _read: &mut Vec<String>, keep: bool, session_id: &mut Option<String>, tokens: &mut u64) -> Result<String, String> {
+    let model = model.filter(|m| !m.is_empty());
+    let effort = effort.filter(|e| !e.is_empty());
+    if model.as_deref().is_some_and(|m| !re(r"^[\w.\[\]-]{1,80}$").is_match(m)) || effort.as_deref().is_some_and(|e| !HERMES_EFFORTS.contains(&e)) {
+        return Err("Bad request for Hermes".into());
+    }
+    let empty = empty_dir("hermes")?;
+    let dir = empty.to_string_lossy().to_string();
+    let mut args = vec!["chat", "--query-file", "-", "--format", "stream-json", "-t", "", "--ignore-rules", "--max-turns", "3", "--in", &dir];
+    if let Some(m) = model.as_deref() {
+        args.extend(["-m", m]);
+    }
+    if let Some(e) = effort.as_deref() {
+        args.extend(["--reasoning", e]);
+    }
+    let (mut text, mut result) = (String::new(), Value::Null);
+    let out = crate::cli::run_lines_in("hermes", &args, input, std::time::Duration::from_secs(1800), Some(&dir), |line| {
+        let Ok(e) = serde_json::from_str::<Value>(line) else { return };
+        if e["type"] == "text" {
+            if let Some(t) = e["text"].as_str().filter(|t| !t.is_empty()) {
+                text.push_str(t);
+                let _ = on_text.send(t.to_string());
+            }
+        } else if e["type"] == "result" {
+            result = e;
+        }
+    });
+    let _ = std::fs::remove_dir_all(&empty);
+    let id = result["session_id"].as_str().filter(|s| !s.is_empty()).map(String::from);
+    match (&id, keep) {
+        (Some(_), true) => *session_id = id.clone(),
+        (Some(i), false) => {
+            let i = i.clone();
+            std::thread::spawn(move || run("hermes", &["sessions", "delete", &i, "--yes"], None, std::time::Duration::from_secs(30)));
+        }
+        _ => {}
+    }
+    *tokens = result["tokens"]["input"].as_u64().unwrap_or(0) + result["tokens"]["output"].as_u64().unwrap_or(0);
+    if out.missing {
+        return Err("Hermes isn't installed, or not on the PATH".into());
+    }
+    if let Some(e) = result["error"].as_str().filter(|e| !e.is_empty()) {
+        return Err(e.to_string());
+    }
+    if !out.ok || result.is_null() || result["exit_code"].as_i64().unwrap_or(0) != 0 {
+        return Err(last_line(&plain(&out.stderr)));
+    }
+    Ok(result["text"].as_str().map(String::from).unwrap_or(text).trim().to_string())
+}
+
 /// Antigravity's models (`agy models`: "<id>\t<label>"), one per model with its efforts from the ids that end in one; null
 /// when it can't say (not signed in). The server's antigravityModels().
 fn antigravity_models() -> Value {
@@ -2048,7 +2103,7 @@ pub struct Provider {
 }
 /// (input, model, effort, cwd, on_text, read, keep, session_id, tokens): agent_text's.
 type TextFn = fn(&str, Option<String>, Option<String>, Option<String>, &tauri::ipc::Channel<String>, &mut Vec<String>, bool, &mut Option<String>, &mut u64) -> Result<String, String>;
-static PROVIDERS: [Provider; 6] = [
+static PROVIDERS: [Provider; 7] = [
     Provider {
         id: "claude",
         bin: "claude",
@@ -2130,13 +2185,14 @@ static PROVIDERS: [Provider; 6] = [
         app_resume: None,
         resume: "GROK_SANDBOX=minimal grok -r", // where its sessions are kept depends on the sandbox
         archive: None,
-        // Signed in, and its plan: its usage answers (`grok usage`, no model call).
+        // Signed in (`grok whoami`), and its plan when its usage answers (`grok usage`, at times a 503).
         auth: || {
-            let u = run("grok", &["usage", "--json"], None, std::time::Duration::from_secs(15));
-            match serde_json::from_str::<Value>(&u.stdout).ok().filter(|d| d["status"] == "ok") {
-                Some(d) => json!({ "ok": true, "plan": d["plan"].as_str().map(|p| format!("Grok {p}")) }),
-                None => json!({ "ok": false }),
+            let who = run("grok", &["whoami", "--format", "json"], None, std::time::Duration::from_secs(15));
+            if !serde_json::from_str::<Value>(&who.stdout).is_ok_and(|d| d["isAuthenticated"] == true) {
+                return json!({ "ok": false });
             }
+            let u = run("grok", &["usage", "--json"], None, std::time::Duration::from_secs(15));
+            json!({ "ok": true, "plan": serde_json::from_str::<Value>(&u.stdout).ok().and_then(|d| d["plan"].as_str().map(|p| format!("Grok {p}"))) })
         },
         // Its newest release from xAI's feed (as its Homebrew cask checks); updated by Homebrew, not by itself.
         latest: Some(|| {
@@ -2144,6 +2200,38 @@ static PROVIDERS: [Provider; 6] = [
             Some(o.stdout.trim().to_string()).filter(|v| re(r"^\d+\.\d+\.\d+$").is_match(v))
         }),
         update: Some(&["brew", "upgrade", "--cask", "grok-build"]),
+    },
+    Provider {
+        id: "hermes",
+        bin: "hermes",
+        text: hermes_text,
+        models: None,
+        skill: "",
+        skills: || home().join(".hermes").join("skills"),
+        mod_on: None,
+        app_resume: None,
+        resume: "hermes chat --resume",
+        archive: None,
+        // Set up: a provider and model in its config (no model call); they're its "plan".
+        auth: || {
+            let get = |k: &str| {
+                let o = run("hermes", &["config", "get", k], None, std::time::Duration::from_secs(15));
+                Some(o.stdout.lines().next().unwrap_or("").trim().to_string()).filter(|v| o.ok && !v.is_empty() && !v.to_lowercase().contains("not set"))
+            };
+            match get("model.provider") {
+                Some(p) => {
+                    let plan = [Some(p), get("model.default")].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+                    json!({ "ok": true, "plan": plan })
+                }
+                None => json!({ "ok": false }),
+            }
+        },
+        // Its newest release (GitHub's, as `hermes update` takes it).
+        latest: Some(|| {
+            let o = run("curl", &["-fsS", "--max-time", "4", "https://api.github.com/repos/NousResearch/hermes-agent/releases/latest"], None, std::time::Duration::from_secs(6));
+            serde_json::from_str::<Value>(&o.stdout).ok()?["tag_name"].as_str().map(|t| t.trim_start_matches('v').to_string())
+        }),
+        update: Some(&["hermes", "update"]),
     },
     Provider {
         id: "t3",
@@ -2301,7 +2389,7 @@ fn codex_home() -> std::path::PathBuf {
 pub async fn agents() -> Result<Value, String> {
     let version = |bin: &str| {
         let o = run(bin, &["--version"], None, std::time::Duration::from_secs(15));
-        let v = o.stdout.lines().next().unwrap_or("").trim().trim_start_matches("codex-cli ").trim_start_matches("t3 v").trim_start_matches("opencode v").trim_start_matches("grok ").split(" (").next().unwrap_or("").to_string();
+        let v = o.stdout.lines().next().unwrap_or("").trim().trim_start_matches("codex-cli ").trim_start_matches("t3 v").trim_start_matches("opencode v").trim_start_matches("grok ").trim_start_matches("Hermes Agent v").split(" (").next().unwrap_or("").to_string();
         if o.ok && !v.is_empty() { Value::String(v) } else { Value::Null }
     };
     let all: Vec<Value> = PROVIDERS.iter().map(|p| {

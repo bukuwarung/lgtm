@@ -44,6 +44,10 @@ const SESSIONS: Record<AgentId, Sessions> = {
     start: (prompt, folder) => copyText(prompt).then(() => `Copied the prompt: run \`grok\`${folder ? ` in ${folder}` : ''} in Terminal and paste it`),
     open: (id) => openAgentSession({ agent: 'grok', id }),
   },
+  hermes: {
+    start: (prompt) => copyText(prompt).then(() => 'Copied the prompt: run `hermes` in Terminal and paste it'),
+    open: (id) => openAgentSession({ agent: 'hermes', id }),
+  },
   // In the T3 Code app (a thread, by its link: the server's AGENT_CLIS.t3.appResume).
   t3: {
     start: (prompt) => openAppLink(`t3code://new?prompt=${encodeURIComponent(prompt.slice(0, 8000))}`),
