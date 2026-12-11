@@ -66,13 +66,15 @@ export const EFFORT_NAME: Record<string, string> = { none: 'None', minimal: 'Min
 
 // Which CLIs are installed (their --version), asked once a launch, and the models their CLIs list.
 type Model = { id: string; name: string; efforts: string[] };
-export type Detected = { id: AgentId | 't3'; version: string | null; models?: Model[] | null };
+export type Detected = { id: AgentId | 't3'; version: string | null; models?: Model[] | null; auth?: { ok: boolean; plan?: string } | null }; // auth: signed in, and on what plan
 let detected: Promise<Detected[]> | undefined;
 let known: Detected[] | null = null;
+export let detectedAt = 0; // when detection last answered (Settings: Checked … ago)
 export const detectAgents = (fresh = false): Promise<Detected[]> => {
   if (fresh || !detected)
     detected = (isDesktop ? command<Detected[]>('agents') : fetch('/agents').then((r) => (r.ok ? r.json() : [])))
-      .then((d: Detected[]) => (known = Array.isArray(d) ? d : []), () => (known = []));
+      .then((d: Detected[]) => (known = Array.isArray(d) ? d : []), () => (known = []))
+      .finally(() => (detectedAt = Date.now()));
   return detected;
 };
 

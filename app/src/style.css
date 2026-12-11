@@ -2294,3 +2294,23 @@ html.strike-removed .removed-rich :is(td, pre) { text-decoration: line-through; 
 .guide-change pre .del { background: var(--del); }
 .demo-menu-item { display: flex; align-items: center; gap: 6px; margin: 4px 0 6px; padding: 5px 8px; border-radius: 6px; background: var(--soft); font-weight: 500; }
 .demo-list .demo-menu-item + .note { margin-top: 0; }
+/* Settings → Coding agents: one row per agent in a box, as T3 Code lists its providers: its mark, name and version, signed
+   in or not, and its switch; a click opens its model, effort, skill and mod. */
+p.note.agent-note { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; max-width: none; }
+p.note .agents-checked, p.note .agents-checked:hover { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); white-space: nowrap; text-decoration: none; }
+p.note .agents-checked:hover { color: var(--fg); }
+.agents-checked .spin { animation: spin 1s linear infinite; }
+.agent-cards { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin: 8px 0 16px; }
+.agent-card + .agent-card { border-top: 1px solid var(--border); }
+.agent-card.open { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 10px; background: var(--soft); }
+.agent-head { display: grid; grid-template-columns: 22px 1fr auto auto; align-items: center; gap: 4px 12px; padding: 12px 14px; cursor: pointer; }
+.agent-card.missing .agent-head { cursor: default; }
+.agent-card.missing .agent-head > .agent-mark, .agent-card.missing .agent-name { opacity: .55; }
+.agent-head > .agent-mark { width: 20px; height: 20px; }
+.agent-what { display: grid; gap: 2px; min-width: 0; }
+.agent-what small { color: var(--muted); }
+.agent-name { all: unset; display: inline-flex; align-items: baseline; gap: 8px; font-weight: 600; font-size: calc(14px * var(--ts)); cursor: inherit; }
+.agent-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.agent-ver { font-weight: 400; color: var(--muted); background: none; padding: 0; }
+.agent-chev { color: var(--muted); }
+.agent-body { border: 0; margin: 0; padding: 0 14px 12px 48px; min-width: 0; }

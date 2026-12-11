@@ -1841,6 +1841,7 @@ pub struct Provider {
     app_resume: Option<fn(&str) -> Option<String>>,
     resume: &'static str,
     archive: Option<fn(&str, bool) -> Result<(), String>>,
+    auth: fn() -> Value, // {ok, plan?}: signed in, and on what
 }
 /// (input, model, effort, cwd, on_text, read, keep, session_id, tokens): agent_text's.
 type TextFn = fn(&str, Option<String>, Option<String>, Option<String>, &tauri::ipc::Channel<String>, &mut Vec<String>, bool, &mut Option<String>, &mut u64) -> Result<String, String>;
@@ -1857,6 +1858,7 @@ static PROVIDERS: [Provider; 3] = [
         app_resume: Some(|id| re(r"(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$").is_match(id).then(|| format!("claude://resume?session={id}"))),
         resume: "claude --resume",
         archive: None,
+        auth: claude_auth,
     },
     Provider {
         id: "codex",
@@ -1869,6 +1871,7 @@ static PROVIDERS: [Provider; 3] = [
         app_resume: None,
         resume: "codex resume",
         archive: Some(codex_archive),
+        auth: codex_auth,
     },
     Provider {
         id: "antigravity",
@@ -1881,10 +1884,70 @@ static PROVIDERS: [Provider; 3] = [
         app_resume: None,
         resume: "agy --conversation",
         archive: None,
+        auth: || {
+            // Signed in: its usage answers (`agy usage`, no model call).
+            let o = run("agy", &["usage", "--json"], None, std::time::Duration::from_secs(15));
+            json!({ "ok": o.ok && serde_json::from_str::<Value>(&o.stdout).is_ok_and(|d| d["status"] == "SUCCESS") })
+        },
     },
 ];
 fn provider(id: &str) -> Option<&'static Provider> {
     PROVIDERS.iter().find(|p| p.id == id)
+}
+fn cap(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
+/// Signed in, and its plan (`claude auth status`); as the server's AGENT_CLIS.claude.auth.
+fn claude_auth() -> Value {
+    let o = run("claude", &["auth", "status", "--json"], None, std::time::Duration::from_secs(15));
+    let d: Value = serde_json::from_str(&o.stdout).unwrap_or(Value::Null);
+    let on = o.ok && d["loggedIn"] == true;
+    let plan = match (d["authMethod"].as_str(), d["subscriptionType"].as_str()) {
+        (Some("claude.ai"), Some(t)) => Some(format!("Claude {}", cap(t))),
+        _ if on => Some("API key".into()),
+        _ => None,
+    };
+    json!({ "ok": on, "plan": plan })
+}
+/// Signed in (`codex login status`), and its ChatGPT plan: only that claim of the sign-in's ID token is read.
+fn codex_auth() -> Value {
+    let o = run("codex", &["login", "status"], None, std::time::Duration::from_secs(15));
+    if !o.ok {
+        return json!({ "ok": false });
+    }
+    if o.stdout.to_lowercase().contains("api key") {
+        return json!({ "ok": true, "plan": "API key" });
+    }
+    let d: Value = std::fs::read_to_string(codex_home().join("auth.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+    let claims = d["tokens"]["id_token"].as_str().and_then(|t| t.split('.').nth(1)).and_then(base64url).and_then(|b| serde_json::from_slice::<Value>(&b).ok()).unwrap_or(Value::Null);
+    json!({ "ok": true, "plan": claims["https://api.openai.com/auth"]["chatgpt_plan_type"].as_str().map(|p| format!("ChatGPT {}", cap(p))) })
+}
+fn base64url(s: &str) -> Option<Vec<u8>> {
+    let mut out = vec![];
+    let (mut acc, mut bits) = (0u32, 0);
+    for c in s.bytes().take_while(|&c| c != b'=') {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'-' | b'+' => 62,
+            b'_' | b'/' => 63,
+            _ => return None,
+        } as u32;
+        acc = (acc << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+#[test]
+fn base64url_decodes() {
+    assert_eq!(base64url("eyJhIjoxfQ").unwrap(), br#"{"a":1}"#);
 }
 fn codex_home() -> std::path::PathBuf {
     std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| home().join(".codex"))
@@ -1899,9 +1962,11 @@ pub async fn agents() -> Result<Value, String> {
         if o.ok && !v.is_empty() { Value::String(v) } else { Value::Null }
     };
     let mut all: Vec<Value> = PROVIDERS.iter().map(|p| {
-        let mut v = json!({ "id": p.id, "version": version(p.bin) });
+        let ver = version(p.bin);
+        let found = !ver.is_null();
+        let mut v = json!({ "id": p.id, "version": ver, "auth": if found { (p.auth)() } else { Value::Null } });
         if let Some(m) = p.models {
-            v["models"] = m();
+            v["models"] = if found { m() } else { Value::Null };
         }
         v
     }).collect();

@@ -879,7 +879,11 @@ const codexModels = () =>
     () => null,
   );
 // And T3 Code's CLI (t3), where sessions can start instead (Settings → Coding agents).
-const detectAgents = () => Promise.all([...Object.entries(AGENT_CLIS).map(async ([id, c]) => ({ id, version: await agentVersion(c.bin), ...(c.models ? { models: await c.models() } : {}) })), agentVersion('t3').then((version) => ({ id: 't3', version }))]);
+const detectAgents = () => Promise.all([...Object.entries(AGENT_CLIS).map(async ([id, c]) => {
+  const version = await agentVersion(c.bin);
+  const [models, auth] = version ? await Promise.all([c.models?.(), c.auth().catch(() => null)]) : [];
+  return { id, version, ...(c.models ? { models: models ?? null } : {}), auth: auth ?? null };
+}), agentVersion('t3').then((version) => ({ id: 't3', version }))]);
 
 // The same through Codex's CLI (`codex login`), signed in like the others: its last message back. With every tool it has
 // switched off (shell, browser, computer use, apps, images, MCP servers, web search) and read-only, in an empty
@@ -1176,6 +1180,9 @@ async function claudeSessions() {
 
 // The lgtm-review skill that sends PRs ready for review to lgtm, installed for the user: Claude Code's
 // (app/claude-skill.md, in ~/.claude/skills) or Codex's (app/codex-skill.md, in $CODEX_HOME/skills).
+// A CLI's output (it ran and exited 0), within 15 seconds.
+const cliOut = ([bin, ...args]) => new Promise((ok, no) => execFile(bin, args, { timeout: 15000 }, (e, out) => (e ? no(e) : ok(out))));
+const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
 const CODEX_HOME = () => process.env.CODEX_HOME || join(homedir(), '.codex');
 // Each coding agent's CLI (app/src/agents.ts AGENTS): its binary, how it runs a prompt (text), its models (when its CLI
 // lists them), where its lgtm-review skill goes (app/<id>-skill.md), whether its lgtm-links mod is on, how a kept
@@ -1187,6 +1194,11 @@ const AGENT_CLIS = {
     skill: () => join(homedir(), '.claude', 'skills'),
     // Its record of installed plugins (~/.claude, or CLAUDE_CONFIG_DIR) names it as lgtm-links@<marketplace>.
     mod: async () => Object.keys(JSON.parse(await readFile(join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'plugins', 'installed_plugins.json'), 'utf8').catch(() => '{}'))?.plugins ?? {}).some((k) => k.startsWith('lgtm-links@')),
+    // Signed in, and its plan (`claude auth status`).
+    auth: () => cliOut(['claude', 'auth', 'status', '--json']).then((o) => {
+      const d = JSON.parse(o);
+      return { ok: !!d.loggedIn, plan: d.authMethod === 'claude.ai' && d.subscriptionType ? `Claude ${cap(d.subscriptionType)}` : d.loggedIn ? 'API key' : undefined };
+    }, () => ({ ok: false })),
     // The Claude desktop app imports a CLI session from its claude://resume link.
     appResume: (id) => (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? `claude://resume?session=${id}` : null),
     resume: 'claude --resume',
@@ -1202,6 +1214,15 @@ const AGENT_CLIS = {
       return !!table && !/^\s*enabled\s*=\s*false/m.test(table[1]);
     },
     resume: 'codex resume',
+    // Signed in (`codex login status`), and its ChatGPT plan: only that claim of the sign-in's ID token is read.
+    auth: () => cliOut(['codex', 'login', 'status']).then(async (o) => {
+      const d = JSON.parse(await readFile(join(CODEX_HOME(), 'auth.json'), 'utf8').catch(() => '{}'));
+      let plan;
+      try {
+        plan = JSON.parse(Buffer.from(d.tokens.id_token.split('.')[1], 'base64url').toString())['https://api.openai.com/auth'].chatgpt_plan_type;
+      } catch {}
+      return { ok: true, plan: /api key/i.test(o) ? 'API key' : plan ? `ChatGPT ${cap(plan)}` : undefined };
+    }, () => ({ ok: false })),
     archive: (id, undo) => new Promise((ok, no) => execFile('codex', [undo ? 'unarchive' : 'archive', id], { timeout: 30000 }, (e, _o, err) => (e ? no(new Error(e.code === 'ENOENT' ? "Codex isn't installed" : err.trim().split('\n').at(-1)?.replace(/^Error:\s*/, '') || "Codex couldn't")) : ok({})))),
   },
   antigravity: {
@@ -1210,6 +1231,8 @@ const AGENT_CLIS = {
     models: antigravityModels,
     skill: () => join(homedir(), '.gemini', 'config', 'skills'), // read by its app and its CLI
     resume: 'agy --conversation',
+    // Signed in: its usage answers (`agy usage`, no model call).
+    auth: () => cliOut(['agy', 'usage', '--json']).then((o) => ({ ok: JSON.parse(o).status === 'SUCCESS' }), () => ({ ok: false })),
 
   },
 };

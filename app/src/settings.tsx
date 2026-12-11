@@ -7,7 +7,7 @@ import { labMe, syncSavedReplies } from './gitlab.ts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { budgets, commitEmails, tokenScopes, getBudgets, getEmojis, getPeople, getRaw, getReviewQueue, getTeamMembers, getTeams, getGitHubViewer, githubReplies, listDir, spentThisHour } from './github.ts';
 import { AgentMark, CheckMark, Octicon, Tg, Who, Lines, Retry } from './tags.tsx';
-import { t3Installed, AGENTS, AGENT_IDS, EFFORT_NAME, place, effortsOf, modelsOf, agentEffort, agentModel, agentOn, detectAgents, setAgentEffort, setAgentModel, setAgentOn, useAgents, type AgentId } from './agents.ts';
+import { detectedAt, t3Installed, AGENTS, AGENT_IDS, EFFORT_NAME, place, effortsOf, modelsOf, agentEffort, agentModel, agentOn, detectAgents, setAgentEffort, setAgentModel, setAgentOn, useAgents, type AgentId } from './agents.ts';
 import { own, ago, personKey, viewAs, ask, useJiraStatuses, notify as sendNotification, ghAccount, getGhAccounts, getSlackEmoji, type GhAccount, askNotifications, agentSkill, type SkillStatus, useSavedReplies, type SavedReply, availableUpdate, copyDiagnostics, forgetKept, diagnostics, selfUpdate, UPGRADE, fetchIntegrations, restoreBackup, saveBackup, findSlackPeople, isDesktop, peopleSeen, launchAtLogin, setLaunchAtLogin, getSlackPeople, saveSlackPeople, useBots, useStoredFlag, useStoredValue, agentMod, copyText, SLACK_CHANNEL, checkSlackChannel, type ChannelCheck, type Integrations, type SlackMatch, type SlackPeople, glabAccounts, type GlabAccount, term, teamLabel, loginEnding } from './platform.ts';
 
 import { StatusSelect } from './merge.tsx';
@@ -1968,25 +1968,34 @@ function AgentMod({ agent }: { agent: AgentId }) {
 }
 
 // One coding agent (agents.ts): installed or not, switched on or off, and the model and effort lgtm runs it with.
-function AgentRow({ id }: { id: AgentId }) {
+function AgentRow({ id, open, toggle }: { id: AgentId; open: boolean; toggle: () => void }) {
   const { detected } = useAgents();
   const a = AGENTS[id];
-  const version = detected?.find((d) => d.id === id)?.version;
+  const d = detected?.find((x) => x.id === id);
+  const version = d?.version;
   const on = agentOn(id);
   const models = modelsOf(id), model = agentModel(id);
+  // As T3 Code shows its providers: installed or not, signed in or not, and on what plan.
+  const status = !detected ? 'Looking for it…'
+    : !version ? <>Not installed. From a terminal: <code>{a.install}</code></>
+    : d?.auth?.ok ? ['Signed in', d.auth.plan].filter(Boolean).join(' · ')
+    : <>Not signed in. From a terminal: <code>{a.login}</code></>;
   return (
-    <div class="set-flag">
-      <label class="set-row">
-        <input type="checkbox" checked={on} disabled={!version} onChange={() => setAgentOn(id, !on)} />
-        <span>
-          <AgentMark id={id} /> {a.name}
-          <small>
-            {!detected ? 'Looking for it…' : version ? <>{version}. Sign in from a terminal: <code>{a.login}</code></> : <>Not installed. Install it from a terminal: <code>{a.install}</code></>}
-          </small>
+    <div class={`agent-card${open && version ? ' open' : ''}${version ? '' : ' missing'}`}>
+      <div class="agent-head" onClick={(e) => version && !(e.target as HTMLElement).closest('.switch, code') && toggle()}>
+        <AgentMark id={id} />
+        <span class="agent-what">
+          <button type="button" class="agent-name" aria-expanded={open} disabled={!version}>
+            {a.name}
+            {version && <code class="agent-ver">v{version}</code>}
+          </button>
+          <small>{status}</small>
         </span>
-      </label>
-      {version && (
-        <fieldset class="set-sub" disabled={!on}>
+        {version && <Octicon name={open ? 'chevron-down' : 'chevron-right'} class="agent-chev" />}
+        <button type="button" role="switch" class="switch" aria-checked={on && !!version} aria-label={`Use ${a.name}`} disabled={!version} onClick={() => setAgentOn(id, !on)} />
+      </div>
+      {open && version && (
+        <fieldset class="agent-body" disabled={!on}>
           <div class="template-run">
             <label>
               Model{' '}
@@ -2017,16 +2026,35 @@ function AgentRow({ id }: { id: AgentId }) {
   );
 }
 
+// When the agents were last looked for, and looking again (a CLI installed or signed in since).
+function AgentsChecked() {
+  const [busy, setBusy] = useState(false);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((x) => x + 1), 30000);
+    return () => clearInterval(t);
+  }, []);
+  const again = () => (setBusy(true), detectAgents(true).then(() => (setBusy(false), dispatchEvent(new Event('lgtm:agents-set')))));
+  return (
+    <button type="button" class="link agents-checked" onClick={again} disabled={busy} title="Look for them again">
+      <Octicon name="sync" class={busy ? "spin" : undefined} /> {busy ? 'Checking…' : `Checked ${detectedAt ? ago(detectedAt) : 'just now'}`}
+    </button>
+  );
+}
+
 // The coding agents (agents.ts): each one's switch, model and effort, and what links it to lgtm; then the prompts.
 function CodingAgents() {
   const { detected } = useAgents();
+  const [openAgent, setOpenAgent] = useState<AgentId | null>(null);
   return (
     <>
-      <p class="note">
-        Found through their CLIs, signed in as you. They run with no tools.{' '}
-        {detected && <button class="link" onClick={() => detectAgents(true).then(() => dispatchEvent(new Event('lgtm:agents-set')))}>Look again</button>}
+      <p class="note agent-note">
+        <span>Found through their CLIs, signed in as you.</span>
+        {detected && <AgentsChecked />}
       </p>
-      {AGENT_IDS.map((id) => <AgentRow key={id} id={id} />)}
+      <div class="agent-cards">
+        {AGENT_IDS.map((id) => <AgentRow key={id} id={id} open={openAgent === id} toggle={() => setOpenAgent((o) => (o === id ? null : id))} />)}
+      </div>
       {t3Installed() && (
         <Flag k="sessionsInT3" initial={false} label="Start sessions in T3 Code" hint="For Claude Code and Codex: Ask in a session, fixes and conflicts open in T3 Code as a draft for you to send, in the PR's thread or on its branch. A session there that sends you a PR opens back in its thread, with your review drafted." demo />
       )}
