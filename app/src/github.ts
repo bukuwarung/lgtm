@@ -1098,6 +1098,14 @@ export async function suggestReviewers(repo: string, skip: Set<string>, team: st
     if (p) (p.gh = true), (p.why = `${said}; ${p.why}`);
     else people.push({ login: g.reviewer.login, why: said, gh: true });
   }
+  // Named only for code they wrote, and without access to the repo now (they left the org): GitHub can't ask them. A
+  // repo's collaborators answer 404 for them (403 when you can't push to it: kept); asked once a day per person.
+  if (!isLab(repo)) {
+    const blameOnly = people.filter((p) => p.knows && !p.gh && !count.has(p.login) && !only?.includes(p.login));
+    const can = await Promise.all(blameOnly.map((p) => kept(`access:${repo}:${p.login}`, () => gh(`/repos/${repo}/collaborators/${encodeURIComponent(p.login)}`).then((r) => r.status !== 404, () => true))));
+    const out = new Set(blameOnly.filter((_, k) => !can[k]).map((p) => p.login));
+    people = people.filter((p) => !out.has(p.login));
+  }
   const knowsIt = (p: { knows?: number; gh?: boolean }) => +((p.knows ?? 0) >= 0.1 || !!p.gh);
   people = people.sort((a, b) => knowsIt(b) - knowsIt(a) || (b.knows ?? 0) - (a.knows ?? 0)).slice(0, 30);
   // Anyone deactivated on Slack has left: not suggested (only those mapped to Slack are known; 20 a call).
