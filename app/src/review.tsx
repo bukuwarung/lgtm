@@ -233,7 +233,7 @@ function AskQA({ pr, repo, n, onPosted, kind = 'qa', inMenu }: { pr: PR; repo: s
   );
 }
 
-// On my own PR, in the index's Reviewers: who to ask (this repo's recent reviewers, else the PR list's team), least
+// On my PR (or one I may triage: its Slack message then says whose PR it is), in the index's Reviewers: who to ask (this repo's recent reviewers, else the PR list's team), least
 // busy first. A click asks them on GitHub and, unless unticked, on Slack too.
 // On a draft, asking someone first marks it ready for review (GitHub doesn't tell reviewers about drafts).
 type Finding = { text: string; go: () => void };
@@ -241,7 +241,7 @@ type Finding = { text: string; go: () => void };
 const slackGone = (r: { ok: boolean; error?: string; edited?: boolean; followedUp?: boolean }, had: boolean) =>
   !had ? '.' : !r.ok ? `. The Slack message is still there: ${r.error}.` : r.followedUp ? `. Slack allows no deleting or editing here, so LGTM replied under it that it's not needed.` : r.edited ? `. Slack allows no deleting here, so its message now says "-".` : ', and deleted its Slack message.';
 
-function AskReviewer({ pr, repo, n, skip, slackOk, onAsked, findings = [], files = [] }: { pr: PR; repo: string; n: number; skip: Set<string>; slackOk: boolean; onAsked: (text: string, ok: boolean, asked?: string) => void; findings?: Finding[]; files?: PRFile[] }) {
+function AskReviewer({ pr, repo, n, mine, skip, slackOk, onAsked, findings = [], files = [] }: { pr: PR; repo: string; n: number; mine: boolean; skip: Set<string>; slackOk: boolean; onAsked: (text: string, ok: boolean, asked?: string) => void; findings?: Finding[]; files?: PRFile[] }) {
   // What lgtm found in my PR, shown once before the first ask: reviewers needn't point out the obvious.
   const [held, setHeld] = useState<string | null>(null);
   const [cleared, setCleared] = useState(false);
@@ -251,7 +251,7 @@ function AskReviewer({ pr, repo, n, skip, slackOk, onAsked, findings = [], files
   const [picks, setPicks] = useState<ReviewerPick[] | null>(null);
   const [err, setErr] = useState('');
   const [slack, setSlack] = useState(true);
-  const [text, setText] = useState(() => slackTemplate('ask'));
+  const [text, setText] = useState(() => slackTemplate(mine ? 'ask' : 'askFor'));
   // Each person on their own: asking one doesn't hold up the others, and ones asked stay marked.
   const [state, setState] = useState<Record<string, 'asking' | 'asked'>>({});
   const mark = (login: string, s?: 'asking' | 'asked') => setState((m) => ({ ...m, [login]: s! }));
@@ -864,7 +864,7 @@ function pruneVisits() {
 // `skip`: on my PR's page (Ask), and the PR list's away pill. Asked as a code owner, only another owner of the changed
 // files will do (GitHub needs an owner's approval), in the suggestions' order. With Slack set up, they get your "ask"
 // message there too, as asking from the Reviewers list does. Who was asked, and a sentence saying how.
-export async function swapReviewer(repo: string, n: number, away: string, skip: string[], pr: { title: string; url: string; author: string }) {
+export async function swapReviewer(repo: string, n: number, away: string, skip: string[], pr: { title: string; url: string; author: string; mine: boolean }) {
   const [files, suggested] = await Promise.all([ownersToAsk(repo, n, away), suggestReviewers(repo, new Set([away, ...skip]), localStorage.getItem(own('team')) ?? '', [], undefined, n)]); // the team watched (Settings)
   if (files?.some((o) => !o.length)) throw new Error(`@${away} is the only code owner of some of these files: GitHub needs their approval, so no one else can stand in.`);
   const owners = files && [...new Set(files.flat())];
@@ -888,7 +888,7 @@ export async function swapReviewer(repo: string, n: number, away: string, skip: 
   const login = next.login;
   if (!(await fetchIntegrations().then((i) => i.slack?.ok, () => false))) return { login, said: `Asked @${login} instead of @${away}.` };
   try {
-    const [r] = await notifySlack(await slackRecipients(repo, [login]), fillSlack(slackTemplate('ask'), prValues({ repo, number: n, ...pr })), `${repo}#${n}`);
+    const [r] = await notifySlack(await slackRecipients(repo, [login]), fillSlack(slackTemplate(pr.mine ? 'ask' : 'askFor'), prValues({ repo, number: n, ...pr })), `${repo}#${n}`);
     return { login, said: r?.ok ? `Asked @${login} instead of @${away}, on ${site(repo)} and Slack.` : `Asked @${login} instead of @${away} on ${site(repo)}; Slack didn't reach them (${r?.error ?? 'no reply'}).` };
   } catch (e: any) {
     return { login, said: `Asked @${login} instead of @${away} on ${site(repo)}; Slack failed (${e.message}).` };
@@ -2672,7 +2672,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   const mySummary = me ? changesSummary(allThreads, me) : '';
   // On my PR: a reviewer who's away swapped (swapReviewer), past the ones asked and who've reviewed.
   const replaceReviewer = (login: string) =>
-    swapReviewer(repo, n, login, [me, ...bots, ...(pr.requested_reviewers ?? []).map((u) => u.login), ...conversation.filter((c) => c.state).map((c) => c.author)], { title: pr.title, url: pr.html_url, author: pr.user.login });
+    swapReviewer(repo, n, login, [me, ...bots, ...(pr.requested_reviewers ?? []).map((u) => u.login), ...conversation.filter((c) => c.state).map((c) => c.author)], { title: pr.title, url: pr.html_url, author: pr.user.login, mine: pr.user.login === me });
   const stackAt = (d: number) => (layer < 0 ? undefined : stack[layer + d]);
 
   // Space: comment on the line (or rendered markdown block) under the mouse, else the first one at the top of the view.
@@ -3080,6 +3080,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
                     pr={pr}
                     repo={repo}
                     n={n}
+                    mine={pr.user.login === me}
                     skip={new Set([me, ...bots, ...(pr.requested_reviewers ?? []).map((u) => u.login), ...conversation.filter((c) => c.state).map((c) => c.author)])}
                     slackOk={slackPeople !== null}
                     onAsked={(text, ok, asked) => {

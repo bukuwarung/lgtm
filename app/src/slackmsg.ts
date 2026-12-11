@@ -3,7 +3,7 @@ import { slackEscape, words } from './platform.ts';
 // The messages lgtm sends on Slack, as templates you can change (Settings → Slack → Messages). {name} fills in a value;
 // {@recipient} (who gets it; {@them}, its first name, too), {@author} and {@any-github-login} tag that person on Slack (the sender turns <@gh:…> into a Slack mention,
 // through the Slack people mapping; someone it can't place stays @login).
-export type SlackKind = 'review' | 'nudge' | 'ask' | 'channel' | 'again' | 'qa';
+export type SlackKind = 'review' | 'nudge' | 'ask' | 'askFor' | 'channel' | 'again' | 'qa';
 // Each fill-in and what it becomes; {@login} tags anyone, by their login.
 export const SLACK_FIELDS: Record<string, string> = {
   pr: 'the PR, linked', title: 'its title', url: 'its address', repo: 'owner/repo', number: 'its number', author: "its author's login",
@@ -23,9 +23,15 @@ export const SLACK_MESSAGES: Record<SlackKind, { label: string; note: string; in
     fields: { days: '"2 days"' },
   },
   ask: {
-    label: 'Ask for a review',
+    label: 'Ask for a review on your PR',
     note: 'You can still change it each time you ask.',
     initial: 'Hi! Could you review my PR when you have a moment? Thank you 🙏\n{pr}',
+    fields: {},
+  },
+  askFor: {
+    label: "Ask for a review on someone else's PR",
+    note: words('When you add a reviewer to a PR that isn't yours. You can still change it each time you ask.'),
+    initial: 'Hi! Could you review this PR by {@author} when you have a moment? Thank you 🙏\n{pr}',
     fields: {},
   },
   channel: {

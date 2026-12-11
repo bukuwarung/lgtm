@@ -2354,7 +2354,7 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
             busy="asking…"
             done="asked someone else"
             title={`Waiting on @${r}, ${awayWhere(presence[personKey(i.repo, r)]).toLowerCase()}: ${statusText(presence[personKey(i.repo, r)])}. Ask someone free asks the first suggested reviewer who isn't away and hasn't reviewed it (another code owner, if @${r} was asked as one), with your Slack message when Slack is set up, and takes @${r} off`}
-            run={() => swapReviewer(i.repo, i.number, r, [i.author, ...i.assignees, ...i.pendingReviewers, ...(i.reviewedBy ?? []), ...i.changesBy, ...readBots()], { title: i.title, url: prWebUrl(i.repo, i.number), author: i.author }).then((x) => x.said)}
+            run={() => swapReviewer(i.repo, i.number, r, [i.author, ...i.assignees, ...i.pendingReviewers, ...(i.reviewedBy ?? []), ...i.changesBy, ...readBots()], { title: i.title, url: prWebUrl(i.repo, i.number), author: i.author, mine: true }).then((x) => x.said)}
           />
         ))}
         {kind === REVIEWING && i.viaTeam && !i.slackAsk && (
