@@ -164,10 +164,14 @@ export const agentEffort = (id: AgentId) => read(`agentEffort.${id}`) ?? '';
 export const setAgentModel = (id: AgentId, v: string) => write(`agentModel.${id}`, v);
 export const setAgentEffort = (id: AgentId, v: string) => write(`agentEffort.${id}`, v);
 // The automatic review's agent (Settings → Reviewing), else the first one on.
-export const autoAgent = (): AgentId | null => {
-  const pick = read('agentReviewAgent') as AgentId | null;
-  return pick && agentOn(pick) ? pick : enabledAgents()[0] ?? null;
+// The agents that review PRs automatically, in order: the first does it, the next when one fails or is out of quota
+// (agentreview.ts). Settings → Reviewing; until set, the one picked before, then the others on.
+export const autoAgents = (): AgentId[] => {
+  const set = read('agentReviewOrder');
+  const ids = set != null ? (set.split(',') as AgentId[]) : [read('agentReviewAgent') as AgentId, ...AGENT_IDS];
+  return [...new Set(ids)].filter((a) => a in AGENTS && agentOn(a));
 };
+export const autoAgent = (): AgentId | null => autoAgents()[0] ?? enabledAgents()[0] ?? null;
 // The agent a PR's fix is asked of when no session is linked (the list's pill): the first one on.
 export const askAgent = (): AgentId | null => enabledAgents()[0] ?? null;
 

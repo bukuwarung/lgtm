@@ -1864,7 +1864,7 @@ let revertsAsked = 0; // when reverts of my PRs were last asked about (github.ts
 // A coding agent's review of a PR waiting for mine (Settings → Reviewing, agentreview.ts), with its mark: under way,
 // what it found and where it put it, or why it couldn't (a click tries again).
 // What it read of the repo, in its checkout (agentreview.ts AgentRun.read): the rules it went by. None: it was given them.
-const readOf = (r: AgentRun) => (r.tokens ? `\n\nIt used ${Math.round(r.tokens / 1000).toLocaleString()}k tokens` : '') + (!r.read ? '' : r.read.length ? `\n\nRead in the repo: ${r.read.join(', ')}` : "\n\nIt didn't open any of the repo's files.");
+const readOf = (r: AgentRun) => (r.instead ? `\n\nBefore it, in your list: ${r.instead}` : '') + (r.tokens ? `\n\nIt used ${Math.round(r.tokens / 1000).toLocaleString()}k tokens` : '') + (!r.read ? '' : r.read.length ? `\n\nRead in the repo: ${r.read.join(', ')}` : "\n\nIt didn't open any of the repo's files.");
 function AgentPill({ i }: { i: QueueItem }) {
   const r = agentRunOf(i);
   if (!r) return null;
@@ -1875,7 +1875,7 @@ function AgentPill({ i }: { i: QueueItem }) {
     return <span class="pill p-warn" title={`Today's ${Math.round(agentBudget() / 1000).toLocaleString()}k tokens for agent reviews are used up: this one waits for tomorrow (Settings → Coding agents), or ask for it from the ${T.PR}'s Agents menu`}><Tg i={mark} t="limit reached" /></span>;
   if (r.state === 'failed')
     return (
-      <span class="pill p-warn" role="button" title={`${r.by ?? 'The agent'} couldn't review it: ${r.error}. Click to try again.`} onClick={(e) => (e.preventDefault(), e.stopPropagation(), retryAgent(i))}>
+      <span class="pill p-warn" role="button" title={`${r.by ?? 'The agent'} couldn't review it: ${r.error}.${r.instead ? ` Before it, in your list: ${r.instead}.` : ''} Click to try again.`} onClick={(e) => (e.preventDefault(), e.stopPropagation(), retryAgent(i))}>
         <Tg i={mark} t="couldn't review" />
       </span>
     );

@@ -11,7 +11,7 @@
 import { prWebUrl, postAgentFindings, changesSince, getRaw, getReviewGuides, guideDir, repoPath, loadPR, type Draft, type PRFile, type QueueItem } from './github.ts';
 import { claudeFolder, linkedSession, notifyAgentDone, own, term } from './platform.ts';
 import { backToSession, startSession } from './sessions.ts';
-import { type AgentSession, AGENTS, agentIdOf, autoAgent, detectAgents, place, runAgent, type AgentId } from './agents.ts';
+import { type AgentSession, AGENTS, agentIdOf, autoAgent, autoAgents, detectAgents, place, runAgent, type AgentId } from './agents.ts';
 import { parsePatch } from './diff.ts';
 import { reviewGuide } from './reviewguide.ts';
 import { fillPrompt, prFields, promptTemplate, reindent, unblockPrompt } from './prompts.ts';
@@ -25,6 +25,7 @@ export type AgentRun = {
   by?: string; // the agent that did it (Claude Code, Codex)
   asked?: string; // the review request it answered (QueueItem.waitingSince): only a new one runs it again
   since?: string; // a re-review: the commit it read the changes from (the last run's)
+  instead?: string; // the agents before it in the list that couldn't, and why ("Claude Code: usage limit reached")
   findings?: number;
   found?: number; // while it runs: the findings written so far
   read?: string[]; // the repo files it opened, in its checkout (a skill as "skill: name")
@@ -101,12 +102,23 @@ export const tokensToday = () => {
 // ponytail: checked as each run starts, so the two running at once can go over by what they use.
 const overBudget = () => agentBudget() > 0 && tokensToday() >= agentBudget();
 let active = 0;
-const queue: (Target & { manual?: boolean; agent: AgentId; since?: string })[] = [];
+const queue: (Target & { manual?: boolean; agent: AgentId; since?: string; tried?: string[] })[] = [];
+// Agents out of quota, until when: skipped for automatic reviews meanwhile. ponytail: a guessed 30 minutes, as the CLIs
+// don't say when their limit resets.
+const resting = new Map<AgentId, number>();
+const QUOTA = /usage limit|hit your limit|rate.?limit|quota|resource.?exhausted|too many requests|\b429\b|credit balance|out of credits/i;
+// Who reviews next: the first in `order` not tried yet (`tried`: their names) and not out of quota. For a new review
+// with all of them out of quota, the first anyway; for a fallback, none.
+export const pickAgent = (order: AgentId[], tried: string[], rest: Map<AgentId, number>, now: number): AgentId | null => {
+  const left = order.filter((a) => !tried.includes(AGENTS[a].name));
+  return left.find((a) => !((rest.get(a) ?? 0) > now)) ?? (tried.length ? null : left[0] ?? null);
+};
+const nextAgent = (tried: string[] = []) => pickAgent(autoAgents(), tried, resting, Date.now());
 const inflight = new Set<string>(); // queued or running in this window
 export async function reviewWithAgents(waiting: QueueItem[]) {
   if (!agentReviewOn() || own(KEY) === KEY) return; // not before lgtm knows whose runs these are
   await detectAgents();
-  const agent = autoAgent();
+  const agent = nextAgent();
   if (!agent) return; // none installed and on
   const today = new Date().toDateString();
   for (const i of waiting) {
@@ -154,15 +166,16 @@ function pump() {
     const i = queue.shift()!;
     const v = i.headSha ?? '', manual = i.manual, by = AGENTS[i.agent].name;
     const { day, asked, since } = all()[i.id] ?? {};
+    const instead = i.tried?.join('; ');
     if (!manual && overBudget()) {
       set(i.id, { version: v, state: 'limited', at: Date.now(), since });
       inflight.delete(i.id);
       continue;
     }
-    const base = { version: v, day, manual, by, asked, since };
+    const base = { version: v, day, manual, by, asked, since, ...(instead ? { instead } : {}) };
     active++;
     const at = Date.now();
-    let found = 0;
+    let found = 0, again = false;
     set(i.id, { ...base, state: 'running', at });
     // Its answer as it's written: the findings so far, counted by their titles.
     review(i, (t) => {
@@ -175,12 +188,24 @@ function pump() {
         notifyAgentDone(i.title ?? ref(i), `${by} reviewed it: ${r.findings ? `${r.findings} finding${r.findings > 1 ? 's' : ''}` : 'nothing found'} · ${ref(i)}`, `/${i.repo}/pull/${i.number}`);
         if (manual) say(`${by} reviewed ${ref(i)}: ${r.findings ? `${r.findings} finding${r.findings > 1 ? 's' : ''}, ${r.posted === 'pending' ? 'in your pending review' : 'posted as comments'}` : 'nothing to point out'}`);
       })
-      .catch((e: Error) => {
+      .catch((e: Error & { agentFault?: boolean }) => {
+        // An automatic one the agent itself couldn't do (it failed, or is out of quota): the next in the list does it.
+        if (!manual && e.agentFault) {
+          if (QUOTA.test(e.message)) resting.set(i.agent, Date.now() + 30 * 60_000);
+          const tried = [...(i.tried ?? []), `${by}: ${e.message}`];
+          const next = nextAgent(tried.map((t) => t.slice(0, t.indexOf(':'))));
+          if (next) {
+            again = true;
+            set(i.id, { ...base, instead: tried.join('; '), state: 'queued', at: Date.now() });
+            queue.unshift({ ...i, agent: next, tried });
+            return;
+          }
+        }
         set(i.id, { ...base, state: 'failed', at: Date.now(), error: e.message });
         notifyAgentDone(i.title ?? ref(i), `${by} couldn't review it: ${e.message} · ${ref(i)}`, `/${i.repo}/pull/${i.number}`);
         if (manual) say(`${by} couldn't review it: ${e.message}`);
       })
-      .finally(() => (active--, inflight.delete(i.id), pump()));
+      .finally(() => (active--, again || inflight.delete(i.id), pump()));
   }
 }
 const ref = (i: Target) => `${i.repo.split('/').pop()}${term(i.repo).PR === 'MR' ? '!' : '#'}${i.number}`;
@@ -268,13 +293,14 @@ async function review(i: Target & { agent: AgentId; since?: string }, onText?: (
     `The diff, each line numbered (R: the new file, L: the old):\n${shown.map((f) => numbered(f)).join('\n\n')}`.slice(0, 200_000),
     texts.join('\n\n'),
   ].filter(Boolean).join('\n\n');
-  const answer = await runAgent(build(guideNote), i.agent, onText, { repo: i.repo, sha: pr.base.sha, folder: claudeFolder(i.repo), input: build(repoNote) }, (x) => ((opened = x.read), (session = x.session), (tokens = x.tokens)), localStorage.getItem(own('keepAgentSessions')) === '1');
+  const fault = (e: Error) => Promise.reject(Object.assign(e, { agentFault: true })); // the agent's, not GitHub's: the next agent may manage
+  const answer = await runAgent(build(guideNote), i.agent, onText, { repo: i.repo, sha: pr.base.sha, folder: claudeFolder(i.repo), input: build(repoNote) }, (x) => ((opened = x.read), (session = x.session), (tokens = x.tokens)), localStorage.getItem(own('keepAgentSessions')) === '1').catch(fault);
   const json = answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1);
   let parsed: { summary?: string; findings?: Finding[] };
   try {
     parsed = JSON.parse(json);
   } catch {
-    throw new Error(`${AGENTS[i.agent].name}'s answer wasn't the JSON asked for`);
+    return fault(new Error(`${AGENTS[i.agent].name}'s answer wasn't the JSON asked for`));
   }
   const findings = (parsed.findings ?? []).filter((f) => f && typeof f.path === 'string' && f.title && f.body).slice(0, 10);
   const drafts: Draft[] = findings.flatMap((f, k) => {

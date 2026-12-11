@@ -1915,3 +1915,17 @@ test('review guide is kept per account, and a guide kept before moves to the acc
   setAccount('');
   (globalThis as any).localStorage = was;
 });
+
+test('automatic reviews fall back down the agents list', async () => {
+  const { pickAgent } = await import('../src/agentreview.ts');
+  const order = ['claude', 'codex', 'antigravity'] as const;
+  const none = new Map();
+  assert.equal(pickAgent([...order], [], none, 0), 'claude');
+  assert.equal(pickAgent([...order], ['Claude Code'], none, 0), 'codex'); // Claude Code failed
+  assert.equal(pickAgent([...order], ['Claude Code', 'Codex', 'Antigravity'], none, 0), null); // all failed: it fails
+  const resting = new Map([['claude', 100]]) as Map<any, number>;
+  assert.equal(pickAgent([...order], [], resting, 50), 'codex'); // out of quota: skipped
+  assert.equal(pickAgent([...order], [], resting, 150), 'claude'); // rested
+  assert.equal(pickAgent(['claude'], [], resting, 50), 'claude'); // the only one: tried anyway
+  assert.equal(pickAgent(['claude', 'codex'], ['Codex'], resting, 50), null); // fallback to one out of quota: none
+});

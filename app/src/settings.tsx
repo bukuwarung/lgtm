@@ -7,7 +7,7 @@ import { labMe, syncSavedReplies } from './gitlab.ts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { budgets, commitEmails, tokenScopes, getBudgets, getEmojis, getPeople, getRaw, getReviewQueue, getTeamMembers, getTeams, getGitHubViewer, githubReplies, listDir, spentThisHour } from './github.ts';
 import { AgentMark, CheckMark, Octicon, Tg, Who, Lines, Retry } from './tags.tsx';
-import { updateAgent, updateFor, detectedAt, t3Installed, AGENTS, AGENT_IDS, EFFORT_NAME, place, effortsOf, modelsOf, agentEffort, agentModel, agentOn, detectAgents, setAgentEffort, setAgentModel, setAgentOn, useAgents, type AgentId } from './agents.ts';
+import { autoAgents, updateAgent, updateFor, detectedAt, t3Installed, AGENTS, AGENT_IDS, EFFORT_NAME, place, effortsOf, modelsOf, agentEffort, agentModel, agentOn, detectAgents, setAgentEffort, setAgentModel, setAgentOn, useAgents, type AgentId } from './agents.ts';
 import { own, ago, personKey, viewAs, ask, useJiraStatuses, notify as sendNotification, ghAccount, getGhAccounts, getSlackEmoji, type GhAccount, askNotifications, agentSkill, type SkillStatus, useSavedReplies, type SavedReply, availableUpdate, copyDiagnostics, forgetKept, diagnostics, selfUpdate, UPGRADE, fetchIntegrations, restoreBackup, saveBackup, findSlackPeople, isDesktop, peopleSeen, launchAtLogin, setLaunchAtLogin, getSlackPeople, saveSlackPeople, useBots, useStoredFlag, useStoredValue, agentMod, copyText, SLACK_CHANNEL, checkSlackChannel, type ChannelCheck, type Integrations, type SlackMatch, type SlackPeople, glabAccounts, type GlabAccount, term, teamLabel, loginEnding } from './platform.ts';
 
 import { StatusSelect } from './merge.tsx';
@@ -186,22 +186,49 @@ function AgentLimit() {
   );
 }
 
-// Which coding agent does the automatic review (agentreview.ts), among those on (Settings → Coding agents).
+// Which coding agents do the automatic review (agentreview.ts), in order, among those on (Settings → Coding agents):
+// the first reviews, the next when one fails or is out of quota. Ticked ones are used; ↑/↓ or ⌥↑/⌥↓ reorder them.
 function AutoAgent() {
   const { on } = useAgents();
-  const [pick, setPick] = useStoredValue('agentReviewAgent', '');
+  const [, setOrder] = useStoredValue('agentReviewOrder', '');
   if (!on.length) return <p class="note">No coding agent is on: install Claude Code or Codex, or switch one on under Coding agents.</p>;
-  const cur = on.includes(pick as AgentId) ? pick : on[0];
+  const used = autoAgents();
+  const rest = on.filter((a) => !used.includes(a));
+  const save = (ids: AgentId[]) => setOrder(ids.join(','));
+  const move = (k: number, by: number) => {
+    const ids = [...used];
+    if (k + by < 0 || k + by >= ids.length) return;
+    [ids[k], ids[k + by]] = [ids[k + by], ids[k]];
+    save(ids);
+  };
   return (
-    <label class="set-row">
+    <div class="set-row auto-agents">
       <span>
-        Reviewed by{' '}
-        <Select value={cur} onChange={(e) => setPick(e.currentTarget.value)}>
-          {on.map((a) => <option value={a}>{AGENTS[a].name}</option>)}
-        </Select>
-
+        Reviewed by, in this order
+        <small>When one fails or runs out of quota, the next one reviews the {T.PR}. One out of quota is skipped for half an hour.</small>
       </span>
-    </label>
+      <ol>
+        {[...used, ...rest].map((a, k) => {
+          const on = k < used.length;
+          return (
+            <li class={on ? '' : 'unused'} onKeyDown={(e) => on && e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && (e.preventDefault(), move(k, e.key === 'ArrowUp' ? -1 : 1))}>
+              <label>
+                <input type="checkbox" checked={on} disabled={on && used.length === 1} title={on && used.length === 1 ? 'At least one reviews' : undefined} onChange={() => save(on ? used.filter((x) => x !== a) : [...used, a])} />
+                <AgentMark id={a} />
+                {AGENTS[a].name}
+                {on && used.length > 1 && <small>{k ? `if ${AGENTS[used[k - 1]].name} can't` : 'first'}</small>}
+              </label>
+              {on && used.length > 1 && (
+                <span class="auto-agent-moves">
+                  <button type="button" class="icon-btn" disabled={!k} aria-label={`Move ${AGENTS[a].name} up`} title="Move up (⌥↑)" onClick={() => move(k, -1)}><Octicon name="arrow-up" /></button>
+                  <button type="button" class="icon-btn" disabled={k === used.length - 1} aria-label={`Move ${AGENTS[a].name} down`} title="Move down (⌥↓)" onClick={() => move(k, 1)}><Octicon name="arrow-down" /></button>
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
 
