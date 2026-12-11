@@ -1826,7 +1826,7 @@ dialog.qa-dialog textarea { width: 100%; box-sizing: border-box; font: inherit; 
 dialog.qa-dialog .slack-preview { max-height: 50vh; overflow: auto; margin-bottom: 12px; white-space: pre-wrap; }
 dialog.qa-dialog .slack-preview code { font-size: .85em; padding: 0 3px; border-radius: 4px; background: color-mix(in srgb, var(--fg) 8%, transparent); }
 dialog.qa-dialog .qa-edit { margin-right: auto; }
-.agents-pop { min-width: 280px; }
+.agents-pop { min-width: 0; }
 .agents-pop > button small { margin-left: auto; }
 .agents-pop > button { white-space: nowrap; }
 .who { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; vertical-align: bottom; }
@@ -2340,3 +2340,12 @@ p.note .agents-checked:hover { color: var(--fg); }
 .auto-agent-limit { gap: 2px; font-size: calc(12px * var(--ts)); }
 .auto-agent-limit button.select { height: auto; min-height: 0; padding: 2px 22px 2px 6px; background-position-x: calc(100% - 6px); font-size: inherit; color: var(--muted); background-color: transparent; border-color: transparent; box-shadow: none; }
 .auto-agent-limit button.select:is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--fg); border-color: var(--border); }
+.account-menu > button img.agent-mark { width: 16px; height: 16px; border-radius: 3px; }
+.agents-row { position: relative; display: grid; }
+.agents-row > button { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: 6px; background: none; text-align: left; white-space: nowrap; }
+.agents-row > button:is(:hover, .sub-open) { background: var(--soft); }
+.agents-row > button > .octicon:last-child { flex: none; margin-left: auto; color: var(--muted); }
+.agents-row > button { min-width: 200px; }
+.account-menu.agents-sub { top: -6px; left: calc(100% + 6px); right: auto; min-width: 220px; }
+.agents-sub > button small { margin-left: auto; padding-left: 12px; }
+.account-menu.agents-sub.flip { left: auto; right: calc(100% + 6px); }

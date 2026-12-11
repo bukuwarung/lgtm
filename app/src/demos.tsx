@@ -576,10 +576,17 @@ const Bar = ({ linked, menu }: { linked?: boolean; menu?: boolean }) => (
         </button>
         {menu && (
           <div class="account-menu agents-pop" role="menu">
-            <button role="menuitem"><AgentMark id="claude" /> Review with Claude Code <small>adversarial</small></button>
-            <button role="menuitem"><AgentMark id="codex" /> Review with Codex <small>adversarial</small></button>
-            <button role="menuitem"><AgentMark id="claude" /> Open its Claude Code session <small>Retry payments</small></button>
-            <button role="menuitem"><AgentMark id="claude" /> New Claude Code session <small>⌥-click</small></button>
+            <div class="agents-row">
+              <button role="menuitem" class="sub-open"><AgentMark id="claude" /> Claude Code<span class="session-dot" /><Octicon name="chevron-right" /></button>
+              <div class="account-menu agents-sub" role="menu">
+                <button role="menuitem"><Octicon name="code-review" /> Review <small>adversarial</small></button>
+                <button role="menuitem"><Octicon name="link-external" /> Open its Claude Code session <small>Retry payments</small></button>
+                <button role="menuitem"><Octicon name="plus" /> New Claude Code session <small>⌥-click</small></button>
+              </div>
+            </div>
+            <div class="agents-row">
+              <button role="menuitem"><AgentMark id="codex" /> Codex<Octicon name="chevron-right" /></button>
+            </div>
           </div>
         )}
       </span>

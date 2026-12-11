@@ -7029,9 +7029,10 @@ function AgentsMenu(props: { prompt: string; repo: string; prUrl: string; label?
   const { repo, prUrl, label, full } = props;
   const [note, setNote] = useState('');
   const [menu, setMenu] = useState(false);
+  const [sub, setSub] = useState<AgentId | null>(null); // the agent whose actions show beside the menu
   const { on: agents } = useAgents();
   useEffect(() => {
-    if (!menu) return;
+    if (!menu) return setSub(from && agents.includes(linkAgent) ? linkAgent : null);
     const away = (e: Event) => !(e.target as Element).closest?.('.agents-menu') && setMenu(false);
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && setMenu(false);
     addEventListener('pointerdown', away);
@@ -7096,6 +7097,37 @@ function AgentsMenu(props: { prompt: string; repo: string; prUrl: string; label?
   const install = (a: AgentId) => agentSkill(true, a).then(() => (setOffer(null), flash(`Skill installed: ${AGENTS[a].short} can now send ${pageTerm().PRs} here`)), (e) => flash(`Couldn't install it: ${e.message}`));
   const what = label ? `this ${pageTerm().PR}` : 'this comment';
   if (!label && !sessAgent) return null;
+  // An agent's actions: a review, its session. `named`: with its name, for a menu of one agent's alone.
+  const actions = (a: AgentId, named: boolean) => {
+    const mine = !!from && linkAgent === a, mark = named ? <AgentMark id={a} /> : null;
+    return [
+      full && (
+        <button
+          key="review"
+          role="menuitem"
+          title={`An adversarial review of this ${pageTerm().PR} by ${AGENTS[a].name}: its findings go on it under your name, each starting with 🤖 (Settings → Coding agents: as your pending review or as comments)`}
+          onClick={() => (setMenu(false), flash(reviewNow({ id: full.node_id, repo, number: full.number, headSha: full.head.sha }, a) ? `${AGENTS[a].name} is reviewing it: you'll hear when it's done` : 'An agent is already on it'))}
+        >
+          {mark ?? <Octicon name="code-review" />} {named ? `Review with ${AGENTS[a].name}` : 'Review'} <small>adversarial</small>
+        </button>
+      ),
+      <button key="go" role="menuitem" onClick={() => go({ altKey: false }, a)}>
+        {mark ?? <Octicon name={mine ? 'link-external' : 'comment-discussion'} />} {mine ? `Open its ${place(a)}` : `Start a ${place(a)}`}
+        {mine && title && <small>{title}</small>}
+      </button>,
+      mine && (
+        <button key="new" role="menuitem" onClick={() => go({ altKey: true }, a)}>
+          {mark ?? <Octicon name="plus" />} New {place(a)} <small>⌥-click</small>
+        </button>
+      ),
+      // Linked by mistake (a link clicked in a session that isn't working on it): let it go.
+      mine && (
+        <button key="unlink" role="menuitem" title={`This ${pageTerm().PR} stops coming back to that ${place(a)}`} onClick={() => (setMenu(false), unlinkSession(pr.repo, pr.n), setSession(null), setTick((x) => x + 1))}>
+          <Octicon name="x" /> Unlink its {place(a)}
+        </button>
+      ),
+    ];
+  };
   return (
     <span class="agents-menu">
       <button
@@ -7112,38 +7144,30 @@ function AgentsMenu(props: { prompt: string; repo: string; prUrl: string; label?
       </button>
       {menu && (
         <div class="account-menu agents-pop" role="menu">
-          {full && agents.map((a) => (
-            <button
-              key={a}
-              role="menuitem"
-              title={`An adversarial review of this ${pageTerm().PR} by ${AGENTS[a].name}: its findings go on it under your name, each starting with 🤖 (Settings → Coding agents: as your pending review or as comments)`}
-              onClick={() => (setMenu(false), flash(reviewNow({ id: full.node_id, repo, number: full.number, headSha: full.head.sha }, a) ? `${AGENTS[a].name} is reviewing it: you'll hear when it's done` : 'An agent is already on it'))}
-            >
-              <AgentMark id={a} /> Review with {AGENTS[a].name} <small>adversarial</small>
-            </button>
-          ))}
-          {agents.map((a) => {
-            const mine = !!from && linkAgent === a;
-            return (
-              [
-                <button key={a} role="menuitem" onClick={() => go({ altKey: false }, a)}>
-                  <AgentMark id={a} /> {mine ? `Open its ${place(a)}` : `Start a ${place(a)}`}
-                  {mine && title && <small>{title}</small>}
-                </button>,
-                mine && (
-                  <button key={a + '-new'} role="menuitem" onClick={() => go({ altKey: true }, a)}>
-                    <AgentMark id={a} /> New {place(a)} <small>⌥-click</small>
+          {agents.length === 1
+            ? actions(agents[0], true)
+            : agents.map((a) => (
+                // One row per agent, its actions in a menu beside it (on hover, click or →), as a Mac menu's submenus.
+                <div key={a} class="agents-row" onPointerEnter={() => setSub(a)}>
+                  <button
+                    role="menuitem"
+                    aria-haspopup="menu"
+                    aria-expanded={sub === a}
+                    class={sub === a ? 'sub-open' : ''}
+                    onClick={() => setSub(a)}
+                    onKeyDown={(e) => e.key === 'ArrowRight' || e.key === 'ArrowLeft' ? (e.preventDefault(), setSub(a), requestAnimationFrame(() => (e.currentTarget.nextElementSibling?.querySelector('button') as HTMLElement | null)?.focus())) : undefined}
+                  >
+                    <AgentMark id={a} /> {AGENTS[a].name}
+                    {from && linkAgent === a && <span class="session-dot" aria-label="linked to a session" />}
+                    <Octicon name="chevron-right" />
                   </button>
-                ),
-                // Linked by mistake (a link clicked in a session that isn't working on it): let it go.
-                mine && (
-                  <button key={a + '-unlink'} role="menuitem" title={`This ${pageTerm().PR} stops coming back to that ${place(a)}`} onClick={() => (setMenu(false), unlinkSession(pr.repo, pr.n), setSession(null), setTick((x) => x + 1))}>
-                    <Octicon name="x" /> Unlink its {place(a)}
-                  </button>
-                ),
-              ]
-            );
-          })}
+                  {sub === a && (
+                    <div class="account-menu agents-sub" role="menu" ref={(el) => void (el && el.getBoundingClientRect().right > innerWidth - 8 && el.classList.add("flip"))} onKeyDown={(e) => e.key === 'ArrowRight' && (e.preventDefault(), (e.currentTarget.previousElementSibling as HTMLElement).focus())}>
+                      {actions(a, false)}
+                    </div>
+                  )}
+                </div>
+              ))}
           {!agents.length && <p class="note">No coding agent is on. Install {AGENT_IDS.map((x) => AGENTS[x].name).join(' or ')}, or switch one on in Settings → Coding agents.</p>}
         </div>
       )}
