@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { budgets, commitEmails, tokenScopes, getBudgets, getEmojis, getPeople, getRaw, getReviewQueue, getTeamMembers, getTeams, getGitHubViewer, githubReplies, listDir, spentThisHour } from './github.ts';
 import { AgentMark, CheckMark, Octicon, Tg, Who, Lines, Retry } from './tags.tsx';
 import { agentUsage, usageText, usedUpUntil, type Usage, autoAgents, updateAgent, updateFor, detectedAt, t3Installed, AGENTS, AGENT_IDS, EFFORT_NAME, place, effortsOf, modelsOf, agentEffort, agentModel, agentOn, detectAgents, setAgentEffort, setAgentModel, setAgentOn, useAgents, type AgentId } from './agents.ts';
-import { own, ago, personKey, viewAs, ask, useJiraStatuses, notify as sendNotification, ghAccount, getGhAccounts, getSlackEmoji, type GhAccount, askNotifications, agentSkill, type SkillStatus, useSavedReplies, type SavedReply, availableUpdate, copyDiagnostics, forgetKept, diagnostics, selfUpdate, UPGRADE, fetchIntegrations, restoreBackup, saveBackup, findSlackPeople, isDesktop, peopleSeen, launchAtLogin, setLaunchAtLogin, getSlackPeople, saveSlackPeople, useBots, useStoredFlag, useStoredValue, agentMod, copyText, SLACK_CHANNEL, checkSlackChannel, type ChannelCheck, type Integrations, type SlackMatch, type SlackPeople, glabAccounts, type GlabAccount, term, teamLabel, loginEnding } from './platform.ts';
+import { slackPresence, type SlackPresence, own, ago, personKey, viewAs, ask, useJiraStatuses, notify as sendNotification, ghAccount, getGhAccounts, getSlackEmoji, type GhAccount, askNotifications, agentSkill, type SkillStatus, useSavedReplies, type SavedReply, availableUpdate, copyDiagnostics, forgetKept, diagnostics, selfUpdate, UPGRADE, fetchIntegrations, restoreBackup, saveBackup, findSlackPeople, isDesktop, peopleSeen, launchAtLogin, setLaunchAtLogin, getSlackPeople, saveSlackPeople, useBots, useStoredFlag, useStoredValue, agentMod, copyText, SLACK_CHANNEL, checkSlackChannel, type ChannelCheck, type Integrations, type SlackMatch, type SlackPeople, glabAccounts, type GlabAccount, term, teamLabel, loginEnding } from './platform.ts';
 
 import { StatusSelect } from './merge.tsx';
 import { estimateLabel, STEPS, stepOrder, stepIcon, type StepKey } from './files.ts';
@@ -1804,6 +1804,14 @@ function SlackPeople({ team }: { team: string }) {
   }, [team]);
 
   const current = (l: string) => map?.mine[l];
+  // Those mapped to someone deactivated on Slack: folded away below the rest.
+  const [gone, setGone] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    const mapped = Object.keys(map?.mine ?? {});
+    void Promise.all(Array.from({ length: Math.ceil(mapped.length / 20) }, (_, k) => slackPresence(mapped.slice(k * 20, k * 20 + 20)).catch(() => ({}) as Record<string, SlackPresence>))).then((r) =>
+      setGone(new Set(r.flatMap((x) => Object.keys(x).filter((l) => x[l].gone)))),
+    );
+  }, [map]);
   const unmapped = (logins ?? []).filter((l) => !current(l));
   const run = async (label: string, f: () => Promise<void>) => {
     setBusy(label);
@@ -1843,6 +1851,40 @@ function SlackPeople({ team }: { team: string }) {
     document.getElementById('slack-' + focus)?.scrollIntoView({ block: 'center' });
     if (!current(focus)) lookUp(focus);
   }, [logins, map, org]);
+  const row = (l: string) => {
+    const m = matches[l];
+    return (
+      <tr key={l} id={'slack-' + l} class={l === focus ? 'focus' : ''}>
+        <td>
+          <Who login={l} />{' '}
+          <button class="link" title="Treat as a bot: no Slack messages; comments fold like bots'" disabled={!!busy} onClick={() => toggleBot(l)}>
+            bot?
+          </button>
+        </td>
+        <td>
+          {current(l) ? (
+            <>
+              <code>{current(l)}</code>
+              <button class="link" disabled={!!busy} onClick={() => save({ [l]: '' })}>remove</button>
+            </>
+          ) : m?.id ? (
+            <>
+              {m.label}
+              {m.display && m.display !== m.label && <> ({m.display})</>} <small class="inline">by {VIA[m.via!]}</small>{' '}
+              <button disabled={!!busy} onClick={() => save({ [l]: m.id! })}>Save</button>
+            </>
+          ) : m ? (
+            <SlackPick m={m} busy={!!busy} onSave={(id) => save({ [l]: id })} onSearch={(q) => lookUp(l, q)} />
+          ) : (
+            <>
+              <small class="inline">not mapped</small>{' '}
+              <button class="link" disabled={!!busy || !org} onClick={() => lookUp(l)}>find</button>
+            </>
+          )}
+        </td>
+      </tr>
+    );
+  };
 
   return (
     <>
@@ -1872,43 +1914,21 @@ function SlackPeople({ team }: { team: string }) {
       ) : (
         <table class="set-people">
           <tbody>
-            {logins.map((l) => {
-              const m = matches[l];
-              return (
-                <tr key={l} id={'slack-' + l} class={l === focus ? 'focus' : ''}>
-                  <td>
-                    <Who login={l} />{' '}
-                    <button class="link" title="Treat as a bot: no Slack messages; comments fold like bots'" disabled={!!busy} onClick={() => toggleBot(l)}>
-                      bot?
-                    </button>
-                  </td>
-                  <td>
-                    {current(l) ? (
-                      <>
-                        <code>{current(l)}</code>
-                        <button class="link" disabled={!!busy} onClick={() => save({ [l]: '' })}>remove</button>
-                      </>
-                    ) : m?.id ? (
-                      <>
-                        {m.label}
-                        {m.display && m.display !== m.label && <> ({m.display})</>} <small class="inline">by {VIA[m.via!]}</small>{' '}
-                        <button disabled={!!busy} onClick={() => save({ [l]: m.id! })}>Save</button>
-                      </>
-                    ) : m ? (
-                      <SlackPick m={m} busy={!!busy} onSave={(id) => save({ [l]: id })} onSearch={(q) => lookUp(l, q)} />
-                    ) : (
-                      <>
-                        <small class="inline">not mapped</small>{' '}
-                        <button class="link" disabled={!!busy || !org} onClick={() => lookUp(l)}>find</button>
-                      </>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
+            {logins.filter((l) => !gone.has(l)).map(row)}
           </tbody>
         </table>
       )}
+      {logins && ((left) =>
+        left.length > 0 && (
+          <details class="set-fold">
+            <summary>
+              {left.length} deactivated on Slack <small>not suggested as reviewers</small>
+            </summary>
+            <table class="set-people">
+              <tbody>{left.map(row)}</tbody>
+            </table>
+          </details>
+        ))(logins.filter((l) => gone.has(l)))}
       {bots.size > 0 && (
         <p class="note">
           Marked as bots (never messaged; their comments fold like bots'):{' '}
