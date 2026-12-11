@@ -851,6 +851,57 @@ async function antigravityText(input, model, effort, onDelta, cwd, read = [], ke
     if (!cwd) await rm(dir, { recursive: true, force: true });
   }
 }
+// The same through T3 Code (`t3 thread start`, its app's server running): its reply. T3 Code has no read-only mode, so
+// the agent in its thread can run commands and read anything (Settings warns of it); it runs in an empty folder, a T3
+// Code project of LGTM's, and is never given a copy of the repo. `model`: claudeAgent/<slug> or codex/<slug> (t3Models),
+// with `effort` as that provider's reasoning option. The thread stays in T3 Code: kept, it's the session.
+const T3_HOME = () => process.env.T3CODE_HOME || join(homedir(), '.t3');
+const T3_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultrathink'];
+async function t3Text(input, model, effort, _onDelta, _cwd, _read, keep = null, use = {}) {
+  const m = model ? model.match(/^(claudeAgent|codex)\/([\w.[\]-]{1,80})$/) : null;
+  if ((model && !m) || (effort && !T3_EFFORTS.includes(effort))) throw new Error('Bad request for T3 Code');
+  const dir = join(dirname(CONFIG), 't3-project');
+  await mkdir(dir, { recursive: true });
+  await cliOut(['t3', 'project', 'add', dir, '--title', 'LGTM']).catch(() => {}); // after the first time: already there
+  const pick = m ? ['--provider', m[1], '--model', m[2], ...(effort ? ['--option', `${m[1] === 'codex' ? 'reasoningEffort' : 'effort'}=${effort}`] : [])] : [];
+  use.tokens = 0; // T3 Code doesn't say
+  return new Promise((resolve, reject) => {
+    const child = spawn('t3', ['thread', 'start', dir, '-', '--wait', '--json', '--generate-title', ...pick], { cwd: dir });
+    let out = '', err = '', late = false;
+    const timer = setTimeout(() => ((late = true), child.kill()), 600000);
+    child.stdout.setEncoding('utf8').on('data', (d) => (out += d));
+    child.stderr.setEncoding('utf8').on('data', (d) => (err = (err + d).slice(-8000)));
+    child.stdin.on('error', () => {});
+    child.on('error', (e) => (clearTimeout(timer), reject(e.code === 'ENOENT' ? new Error("T3 Code's CLI isn't installed (npm install -g t3), or not on the PATH") : e)));
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (late) return reject(new Error('T3 Code took too long and was stopped'));
+      let r = null;
+      try {
+        r = JSON.parse(out.trim().split('\n').pop());
+      } catch {}
+      if (keep && r?.threadId) keep.id = r.threadId;
+      if (code === 2) return reject(new Error('Its T3 Code thread is waiting for an answer: open it in T3 Code'));
+      if (code || !r || r.status === 'failed' || r.error) return reject(new Error(r?.error || err.trim().split('\n').pop() || `T3 Code stopped (${code})`));
+      resolve(String(r.reply ?? '').trim());
+    });
+    child.stdin.end(input);
+  });
+}
+// The models T3 Code offers, as its providers last listed them (~/.t3/caches): each switched-on provider's, with the
+// efforts its reasoning option takes.
+async function t3Models() {
+  const all = [];
+  for (const p of ['claudeAgent', 'codex']) {
+    const d = await readFile(join(T3_HOME(), 'caches', `${p}.json`), 'utf8').then(JSON.parse, () => null);
+    if (!d?.enabled) continue;
+    for (const m of d.models ?? []) {
+      const opt = (m.capabilities?.optionDescriptors ?? []).find((o) => o.id === 'effort' || o.id === 'reasoningEffort');
+      all.push({ id: `${p}/${m.slug}`, name: m.name || m.slug, efforts: (opt?.options ?? []).map((o) => o.id).filter((e) => T3_EFFORTS.includes(e)) });
+    }
+  }
+  return all.length ? all : null;
+}
 // Antigravity's models (`agy models`, from its server: "<id>\t<label>"), one per model, its efforts from the ids that end
 // in one (gemini-4-neon-high: Gemini 4 Neon, high). None (not signed in): the model is typed.
 const antigravityModels = () =>
@@ -878,12 +929,11 @@ const codexModels = () =>
     (t) => (JSON.parse(t).models ?? []).filter((m) => m.visibility === 'list' && typeof m.slug === 'string').map((m) => ({ id: m.slug, name: m.display_name || m.slug, efforts: (m.supported_reasoning_levels ?? []).map((e) => e.effort).filter((e) => CODEX_EFFORTS.includes(e)) })),
     () => null,
   );
-// And T3 Code's CLI (t3), where sessions can start instead (Settings → Coding agents).
 const detectAgents = () => Promise.all([...Object.entries(AGENT_CLIS).map(async ([id, c]) => {
   const version = await agentVersion(c.bin);
-  const [models, auth] = version ? await Promise.all([c.models?.(), c.auth().catch(() => null)]) : [];
-  return { id, version, ...(c.models ? { models: models ?? null } : {}), auth: auth ?? null };
-}), agentVersion('t3').then((version) => ({ id: 't3', version }))]);
+  const [models, auth, latest] = version ? await Promise.all([c.models?.(), c.auth().catch(() => null), c.npm ? npmLatest(c.npm) : null]) : [];
+  return { id, version, ...(c.models ? { models: models ?? null } : {}), auth: auth ?? null, latest: latest ?? null };
+})]);
 
 // The same through Codex's CLI (`codex login`), signed in like the others: its last message back. With every tool it has
 // switched off (shell, browser, computer use, apps, images, MCP servers, web search) and read-only, in an empty
@@ -1033,7 +1083,7 @@ async function reviewWorktree({ repo, sha, folder }, at = null) {
 // path and commit; it isn't removed after, it's yours to explore), else your home folder.
 async function openAgentSession({ agent, id, dir, repo, sha, folder }) {
   const cli = AGENT_CLIS[agent];
-  if (!cli || !/^[\w-]{8,64}$/.test(id ?? '')) throw new Error('Bad session');
+  if (!cli || !/^[\w:-]{8,80}$/.test(id ?? '')) throw new Error('Bad session'); // T3 Code's: mcp:<uuid>
   let at = homedir();
   if (dir) {
     if (typeof dir !== 'string' || !/^\/[\w./-]+\/lgtm-review-[0-9a-f]+$/.test(dir)) throw new Error('Bad session');
@@ -1044,6 +1094,7 @@ async function openAgentSession({ agent, id, dir, repo, sha, folder }) {
   // copy made again above). Codex's, or with no desktop app: Terminal.
   const run = (args) => new Promise((resolve, reject) => execFile('open', args, { timeout: 15000 }, (err, _o, stderr) => (err ? reject(new Error(stderr.trim() || err.message)) : resolve())));
   if (cli.appResume?.(id) && (await run([cli.appResume(id)]).then(() => true, () => false))) return;
+  if (!cli.resume) throw new Error(`Couldn't open it in ${agent === 't3' ? 'T3 Code' : 'its app'}`);
   // A .command file Terminal opens and runs: no permission to script Terminal needed.
   const file = join(tmpdir(), `lgtm-session-${id}.command`);
   await writeFile(file, `#!/bin/zsh -l\ncd '${at}' && ${cli.resume} ${id}\n`, { mode: 0o700 });
@@ -1180,6 +1231,9 @@ async function claudeSessions() {
 
 // The lgtm-review skill that sends PRs ready for review to lgtm, installed for the user: Claude Code's
 // (app/claude-skill.md, in ~/.claude/skills) or Codex's (app/codex-skill.md, in $CODEX_HOME/skills).
+// A CLI's newest release, as T3 Code finds it: its npm package's latest tag (null: no answer in 4 seconds).
+const npmLatest = (pkg) =>
+  fetch(`https://registry.npmjs.org/${encodeURIComponent(pkg)}/latest`, { signal: AbortSignal.timeout(4000) }).then((r) => (r.ok ? r.json() : null)).then((d) => (typeof d?.version === 'string' ? d.version : null), () => null);
 // A CLI's output (it ran and exited 0), within 15 seconds.
 const cliOut = ([bin, ...args]) => new Promise((ok, no) => execFile(bin, args, { timeout: 15000 }, (e, out) => (e ? no(e) : ok(out))));
 const cap = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
@@ -1194,6 +1248,8 @@ const AGENT_CLIS = {
     skill: () => join(homedir(), '.claude', 'skills'),
     // Its record of installed plugins (~/.claude, or CLAUDE_CONFIG_DIR) names it as lgtm-links@<marketplace>.
     mod: async () => Object.keys(JSON.parse(await readFile(join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'plugins', 'installed_plugins.json'), 'utf8').catch(() => '{}'))?.plugins ?? {}).some((k) => k.startsWith('lgtm-links@')),
+    npm: '@anthropic-ai/claude-code', // its newest release (npmLatest)
+    update: ['claude', 'update'],
     // Signed in, and its plan (`claude auth status`).
     auth: () => cliOut(['claude', 'auth', 'status', '--json']).then((o) => {
       const d = JSON.parse(o);
@@ -1214,6 +1270,8 @@ const AGENT_CLIS = {
       return !!table && !/^\s*enabled\s*=\s*false/m.test(table[1]);
     },
     resume: 'codex resume',
+    npm: '@openai/codex',
+    update: ['codex', 'update'], // through how it was installed (Homebrew, npm)
     // Signed in (`codex login status`), and its ChatGPT plan: only that claim of the sign-in's ID token is read.
     auth: () => cliOut(['codex', 'login', 'status']).then(async (o) => {
       const d = JSON.parse(await readFile(join(CODEX_HOME(), 'auth.json'), 'utf8').catch(() => '{}'));
@@ -1233,7 +1291,23 @@ const AGENT_CLIS = {
     resume: 'agy --conversation',
     // Signed in: its usage answers (`agy usage`, no model call).
     auth: () => cliOut(['agy', 'usage', '--json']).then((o) => ({ ok: JSON.parse(o).status === 'SUCCESS' }), () => ({ ok: false })),
-
+  },
+  t3: {
+    bin: 't3',
+    text: (...a) => t3Text(...a),
+    models: () => t3Models(),
+    skill: null, // its threads run Claude Code or Codex: theirs
+    resume: null,
+    // Its thread, in its app (its local environment's id, then the thread's).
+    appResume: (id) => {
+      try {
+        return `t3code://threads/${readFileSync(join(T3_HOME(), 'userdata', 'environment-id'), 'utf8').trim()}/${encodeURIComponent(id)}`;
+      } catch {
+        return null;
+      }
+    },
+    // Ready: its app's server answers (`t3 thread list`).
+    auth: () => cliOut(['t3', 'thread', 'list', '--json']).then(() => ({ ok: true }), () => ({ ok: false })),
   },
 };
 // Messages lgtm leaves for a Claude Code session (a comment to address, a review), read by its lgtm-review skill when
@@ -1300,6 +1374,7 @@ async function agentMod(agent) {
 async function agentSkill(install, agent = 'claude') {
   const cli = AGENT_CLIS[agent];
   if (!cli) throw new Error('No such agent');
+  if (!cli.skill) return { installed: false, current: true, path: '' }; // none of its own
   const file = join(cli.skill(), 'lgtm-review', 'SKILL.md');
   const want = await readFile(new URL(`../${agent}-skill.md`, import.meta.url), 'utf8');
   if (install) await mkdir(dirname(file), { recursive: true }).then(() => writeFile(file, want));
@@ -1392,6 +1467,15 @@ const server = createServer(async (req, res) => {
     }
   }
   // A session archived once its PR is approved, or back (undo): an agent's whose CLI can (AGENT_CLIS[agent].archive).
+  // An agent's CLI updated by its own update command (Settings → Coding agents → Update).
+  if (path === '/agent-update' && req.method === 'POST')
+    return readJson(req)
+      .then((b) => {
+        const cmd = AGENT_CLIS[b?.agent]?.update;
+        if (!cmd) throw new Error("It can't be updated from here");
+        return new Promise((ok, no) => execFile(cmd[0], cmd.slice(1), { timeout: 300000 }, (e, out, err) => (e ? no(new Error((err || out).trim().split('\n').at(-1) || `${cmd.join(' ')} failed`)) : ok({}))));
+      })
+      .then((r) => json(res, 200, r), (e) => json(res, 500, { error: e.message }));
   if (path === '/agent-archive' && req.method === 'POST')
     return readJson(req)
       .then((b) => {

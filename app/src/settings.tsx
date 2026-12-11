@@ -7,7 +7,7 @@ import { labMe, syncSavedReplies } from './gitlab.ts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { budgets, commitEmails, tokenScopes, getBudgets, getEmojis, getPeople, getRaw, getReviewQueue, getTeamMembers, getTeams, getGitHubViewer, githubReplies, listDir, spentThisHour } from './github.ts';
 import { AgentMark, CheckMark, Octicon, Tg, Who, Lines, Retry } from './tags.tsx';
-import { detectedAt, t3Installed, AGENTS, AGENT_IDS, EFFORT_NAME, place, effortsOf, modelsOf, agentEffort, agentModel, agentOn, detectAgents, setAgentEffort, setAgentModel, setAgentOn, useAgents, type AgentId } from './agents.ts';
+import { updateAgent, updateFor, detectedAt, t3Installed, AGENTS, AGENT_IDS, EFFORT_NAME, place, effortsOf, modelsOf, agentEffort, agentModel, agentOn, detectAgents, setAgentEffort, setAgentModel, setAgentOn, useAgents, type AgentId } from './agents.ts';
 import { own, ago, personKey, viewAs, ask, useJiraStatuses, notify as sendNotification, ghAccount, getGhAccounts, getSlackEmoji, type GhAccount, askNotifications, agentSkill, type SkillStatus, useSavedReplies, type SavedReply, availableUpdate, copyDiagnostics, forgetKept, diagnostics, selfUpdate, UPGRADE, fetchIntegrations, restoreBackup, saveBackup, findSlackPeople, isDesktop, peopleSeen, launchAtLogin, setLaunchAtLogin, getSlackPeople, saveSlackPeople, useBots, useStoredFlag, useStoredValue, agentMod, copyText, SLACK_CHANNEL, checkSlackChannel, type ChannelCheck, type Integrations, type SlackMatch, type SlackPeople, glabAccounts, type GlabAccount, term, teamLabel, loginEnding } from './platform.ts';
 
 import { StatusSelect } from './merge.tsx';
@@ -1978,7 +1978,8 @@ function AgentRow({ id, open, toggle }: { id: AgentId; open: boolean; toggle: ()
   // As T3 Code shows its providers: installed or not, signed in or not, and on what plan.
   const status = !detected ? 'Looking for it…'
     : !version ? <>Not installed. From a terminal: <code>{a.install}</code></>
-    : d?.auth?.ok ? ['Signed in', d.auth.plan].filter(Boolean).join(' · ')
+    : d?.auth?.ok ? [a.ready?.[0] ?? 'Signed in', d.auth.plan].filter(Boolean).join(' · ')
+    : a.ready ? a.ready[1]
     : <>Not signed in. From a terminal: <code>{a.login}</code></>;
   return (
     <div class={`agent-card${open && version ? ' open' : ''}${version ? '' : ' missing'}`}>
@@ -1989,7 +1990,12 @@ function AgentRow({ id, open, toggle }: { id: AgentId; open: boolean; toggle: ()
             {a.name}
             {version && <code class="agent-ver">v{version}</code>}
           </button>
-          <small>{status}</small>
+          {updateFor(id) && <Octicon name="arrow-up" class="agent-update" />}
+          <small>
+            {updateFor(id) ? <>v{updateFor(id)} is out · </> : ''}
+            {status}
+            {version && a.warning && <> · <span class="warn-text">{a.warning[0]}</span></>}
+          </small>
         </span>
         {version && <Octicon name={open ? 'chevron-down' : 'chevron-right'} class="agent-chev" />}
         <button type="button" role="switch" class="switch" aria-checked={on && !!version} aria-label={`Use ${a.name}`} disabled={!version} onClick={() => setAgentOn(id, !on)} />
@@ -2017,12 +2023,48 @@ function AgentRow({ id, open, toggle }: { id: AgentId; open: boolean; toggle: ()
               </Select>
             </label>
           </div>
-          <AgentSkill agent={id} />
+          {a.warning && <p class="warn">{a.warning[1]}</p>}
+          {id !== 't3' && <AgentSkill agent={id} />}
           <AgentMod agent={id} />
           {id === 'claude' && <ClaudeFolders />}
         </fieldset>
       )}
+      {open && id === 't3' && version && (
+        // Its own setting, on or off whether T3 Code reviews or not.
+        <div class="agent-body">
+          <Flag k="sessionsInT3" initial={false} label="Start Claude Code and Codex sessions here" hint="Ask in a session, fixes and conflicts open as a draft in T3 Code for you to send, in the PR's thread or on its branch. A session there that sends you a PR opens back in its thread, with your review drafted." demo />
+        </div>
+      )}
     </div>
+  );
+}
+
+// The agents with a newer release (updateFor), updated one after another by their own update commands, then looked for
+// again.
+function UpdateAll() {
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
+  const due = AGENT_IDS.filter((id) => updateFor(id));
+  if (!due.length && !busy && !err) return null;
+  const go = async () => {
+    setErr('');
+    for (const id of due) {
+      setBusy(AGENTS[id].name);
+      await updateAgent(id).catch((e: Error) => setErr(`${AGENTS[id].name}: ${e.message}`));
+    }
+    await detectAgents(true);
+    setBusy('');
+    dispatchEvent(new Event('lgtm:agents-set'));
+  };
+  return (
+    <>
+      {err && <span class="error">{err}</span>}
+      {(due.length > 0 || busy) && (
+        <button type="button" class="link agents-checked" onClick={go} disabled={!!busy} title={`Update ${due.map((id) => AGENTS[id].name).join(' and ')}`}>
+          {busy ? `Updating ${busy}…` : 'Update all'}
+        </button>
+      )}
+    </>
   );
 }
 
@@ -2050,14 +2092,14 @@ function CodingAgents() {
     <>
       <p class="note agent-note">
         <span>Found through their CLIs, signed in as you.</span>
-        {detected && <AgentsChecked />}
+        <span class="agents-acts">
+          {detected && <UpdateAll />}
+          {detected && <AgentsChecked />}
+        </span>
       </p>
       <div class="agent-cards">
         {AGENT_IDS.map((id) => <AgentRow key={id} id={id} open={openAgent === id} toggle={() => setOpenAgent((o) => (o === id ? null : id))} />)}
       </div>
-      {t3Installed() && (
-        <Flag k="sessionsInT3" initial={false} label="Start sessions in T3 Code" hint="For Claude Code and Codex: Ask in a session, fixes and conflicts open in T3 Code as a draft for you to send, in the PR's thread or on its branch. A session there that sends you a PR opens back in its thread, with your review drafted." demo />
-      )}
       <AgentPrompts />
     </>
   );

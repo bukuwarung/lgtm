@@ -1,7 +1,7 @@
 // Each coding agent's sessions as lgtm opens them: a new one with a prompt (Ask in a session, a fix, a conflict), back
 // to the one a PR is linked to with a message left for it, and archived once its PR is done. A new agent: its entry in
 // AGENTS (agents.ts) and one in SESSIONS here.
-import { AGENT_IDS, AGENTS, inT3, place, t3Installed, type AgentId } from './agents.ts';
+import { AGENT_IDS, AGENTS, inT3, openAgentSession, place, t3Installed, type AgentId } from './agents.ts';
 import { agentSkill, archiveSession, claudeFolder, claudeSessionState, type SessionState, copyText, leaveForSession, linkedSession, linkNewClaude, openAppLink, own, repoLabel } from './platform.ts';
 import { claudeNewLink } from './prompts.ts';
 
@@ -35,6 +35,11 @@ const SESSIONS: Record<AgentId, Sessions> = {
     start: (prompt, folder) => openAppLink(`antigravity://open?prompt=${encodeURIComponent(prompt)}${folder ? `&project=${encodeURIComponent(folder.split('/').pop()!)}` : ''}`),
     open: () => openAppLink('antigravity://open'),
   },
+  // In the T3 Code app (a thread, by its link: the server's AGENT_CLIS.t3.appResume).
+  t3: {
+    start: (prompt) => openAppLink(`t3code://new?prompt=${encodeURIComponent(prompt.slice(0, 8000))}`),
+    open: (id) => openAgentSession({ agent: 't3', id }),
+  },
 };
 
 // A linked session's title and state, every 10 seconds on the PR (null: its app doesn't say).
@@ -44,10 +49,10 @@ export const sessionState = (agent: AgentId, id: string): Promise<SessionState> 
 // In T3 Code (inT3): a draft there for you to send, in the PR's thread or on its branch, else in the repo's project
 // (its prompt links: 8,000 characters at most; a longer prompt starts where it would without T3 Code).
 export async function startSession(a: AgentId, prompt: string, repo: string, pr?: { n: number; url: string }): Promise<string> {
-  if (inT3(a) && prompt.length <= 8000) {
+  if ((a === 't3' || inT3(a)) && prompt.length <= 8000) {
     const where = pr ? `pr=${encodeURIComponent(pr.url)}` : `repo=${encodeURIComponent(repo.split('/').length > 2 ? `https://${repo}` : repo)}`;
-    await openAppLink(`t3code://new?prompt=${encodeURIComponent(prompt)}&provider=${a}&${where}`);
-    return `Drafted in T3 Code for ${AGENTS[a].name}: send it there`;
+    await openAppLink(`t3code://new?prompt=${encodeURIComponent(prompt)}${a === 't3' ? '' : `&provider=${a}`}&${where}`);
+    return a === 't3' ? 'Drafted in T3 Code: send it there' : `Drafted in T3 Code for ${AGENTS[a].name}: send it there`;
   }
   await SESSIONS[a].start(prompt, claudeFolder(repo));
   if (pr && SESSIONS[a].linksNew) linkNewClaude(repo, pr.n, pr.url);

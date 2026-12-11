@@ -84,7 +84,14 @@ export const TagIcon = ({ i }: { i: string }) =>
 // A coding agent's official mark (agents.ts), at the text's size.
 export const AgentMark = ({ id }: { id: AgentId }) => (
   <svg class="agent-mark" viewBox="0 0 24 24" aria-label={AGENTS[id].name} role="img" style={AGENTS[id].color ? { fill: AGENTS[id].color } : undefined}>
-    <path d={AGENTS[id].mark} fill-rule="evenodd" />
+    {AGENTS[id].markText ? (
+      <>
+        <rect width="24" height="24" rx="6" style={{ fill: 'var(--fg)' }} />
+        <text x="12" y="16.5" text-anchor="middle" style={{ fill: 'var(--bg)', font: '700 11px system-ui, sans-serif' }}>{AGENTS[id].markText}</text>
+      </>
+    ) : (
+      <path d={AGENTS[id].mark} fill-rule="evenodd" />
+    )}
   </svg>
 );
 

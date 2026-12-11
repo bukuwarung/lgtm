@@ -1792,7 +1792,7 @@ pub struct Session {
 pub async fn agent_session(session: Session, folder: Option<String>) -> Result<(), String> {
     let s = session;
     let p = provider(&s.agent).ok_or("Bad session")?;
-    if !re(r"^[\w-]{8,64}$").is_match(&s.id) {
+    if !re(r"^[\w:-]{8,80}$").is_match(&s.id) {
         return Err("Bad session".into());
     }
     let mut at = home().to_string_lossy().to_string();
@@ -1813,6 +1813,9 @@ pub async fn agent_session(session: Session, folder: Option<String>) -> Result<(
         if run("open", &[&link], None, std::time::Duration::from_secs(15)).ok {
             return Ok(());
         }
+    }
+    if p.resume.is_empty() {
+        return Err("Couldn't open it in T3 Code".into());
     }
     // A .command file Terminal opens and runs: no permission to script Terminal needed.
     let file = std::env::temp_dir().join(format!("lgtm-session-{}.command", s.id));
@@ -1842,10 +1845,12 @@ pub struct Provider {
     resume: &'static str,
     archive: Option<fn(&str, bool) -> Result<(), String>>,
     auth: fn() -> Value, // {ok, plan?}: signed in, and on what
+    npm: Option<&'static str>, // its npm package: its newest release (npm_latest)
+    update: Option<&'static [&'static str]>, // its own update command
 }
 /// (input, model, effort, cwd, on_text, read, keep, session_id, tokens): agent_text's.
 type TextFn = fn(&str, Option<String>, Option<String>, Option<String>, &tauri::ipc::Channel<String>, &mut Vec<String>, bool, &mut Option<String>, &mut u64) -> Result<String, String>;
-static PROVIDERS: [Provider; 3] = [
+static PROVIDERS: [Provider; 4] = [
     Provider {
         id: "claude",
         bin: "claude",
@@ -1859,6 +1864,8 @@ static PROVIDERS: [Provider; 3] = [
         resume: "claude --resume",
         archive: None,
         auth: claude_auth,
+        npm: Some("@anthropic-ai/claude-code"),
+        update: Some(&["claude", "update"]),
     },
     Provider {
         id: "codex",
@@ -1872,6 +1879,8 @@ static PROVIDERS: [Provider; 3] = [
         resume: "codex resume",
         archive: Some(codex_archive),
         auth: codex_auth,
+        npm: Some("@openai/codex"),
+        update: Some(&["codex", "update"]), // through how it was installed (Homebrew, npm)
     },
     Provider {
         id: "antigravity",
@@ -1889,10 +1898,100 @@ static PROVIDERS: [Provider; 3] = [
             let o = run("agy", &["usage", "--json"], None, std::time::Duration::from_secs(15));
             json!({ "ok": o.ok && serde_json::from_str::<Value>(&o.stdout).is_ok_and(|d| d["status"] == "SUCCESS") })
         },
+        npm: None, // no npm release to compare with
+        update: None,
+    },
+    Provider {
+        id: "t3",
+        bin: "t3",
+        text: t3_text,
+        models: Some(t3_models),
+        skill: "", // its threads run Claude Code or Codex: theirs
+        skills: || home().join(".t3"),
+        mod_on: None,
+        // Its thread, in its app (its local environment's id, then the thread's).
+        app_resume: Some(|id| std::fs::read_to_string(t3_home().join("userdata").join("environment-id")).ok().map(|env| format!("t3code://threads/{}/{}", env.trim(), id.replace(':', "%3A")))),
+        resume: "",
+        archive: None,
+        // Ready: its app's server answers (`t3 thread list`).
+        auth: || json!({ "ok": run("t3", &["thread", "list", "--json"], None, std::time::Duration::from_secs(15)).ok }),
+        npm: None,
+        update: None,
     },
 ];
+fn t3_home() -> std::path::PathBuf {
+    std::env::var_os("T3CODE_HOME").map(std::path::PathBuf::from).unwrap_or_else(|| home().join(".t3"))
+}
+const T3_EFFORTS: [&str; 6] = ["low", "medium", "high", "xhigh", "max", "ultrathink"];
+/// The same through T3 Code (`t3 thread start`, its app's server running), as the server's t3Text(): no read-only mode
+/// there (Settings warns of it); it runs in an empty folder, a T3 Code project of LGTM's, never given a copy of the repo.
+fn t3_text(input: &str, model: Option<String>, effort: Option<String>, _cwd: Option<String>, _on_text: &tauri::ipc::Channel<String>, _read: &mut Vec<String>, keep: bool, session_id: &mut Option<String>, tokens: &mut u64) -> Result<String, String> {
+    let model = model.filter(|m| !m.is_empty());
+    let effort = effort.filter(|e| !e.is_empty());
+    let pick = model.as_deref().map(|m| re(r"^(claudeAgent|codex)/([\w.\[\]-]{1,80})$").captures(m).map(|c| (c[1].to_string(), c[2].to_string())));
+    if matches!(pick, Some(None)) || effort.as_deref().is_some_and(|e| !T3_EFFORTS.contains(&e)) {
+        return Err("Bad request for T3 Code".into());
+    }
+    let dir = crate::config::dir().join("t3-project");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let dir = dir.to_string_lossy().to_string();
+    let _ = run("t3", &["project", "add", &dir, "--title", "LGTM"], None, std::time::Duration::from_secs(30)); // after the first time: already there
+    let mut args: Vec<String> = ["thread", "start", &dir, "-", "--wait", "--json", "--generate-title"].iter().map(|s| s.to_string()).collect();
+    if let Some(Some((p, m))) = &pick {
+        args.extend(["--provider".into(), p.clone(), "--model".into(), m.clone()]);
+        if let Some(e) = &effort {
+            args.extend(["--option".into(), format!("{}={e}", if p == "codex" { "reasoningEffort" } else { "effort" })]);
+        }
+    }
+    let argv: Vec<&str> = args.iter().map(String::as_str).collect();
+    let o = run("t3", &argv, Some(input), std::time::Duration::from_secs(600));
+    *tokens = 0; // T3 Code doesn't say
+    if o.missing {
+        return Err("T3 Code's CLI isn't installed (npm install -g t3), or not on the PATH".into());
+    }
+    let r: Value = o.stdout.trim().lines().last().and_then(|l| serde_json::from_str(l).ok()).unwrap_or(Value::Null);
+    if keep {
+        *session_id = r["threadId"].as_str().map(String::from);
+    }
+    if !o.ok || r.is_null() || r["status"] == "failed" || r["error"].as_str().is_some_and(|e| !e.is_empty()) {
+        if o.stderr.contains("waiting for an answer") {
+            return Err("Its T3 Code thread is waiting for an answer: open it in T3 Code".into());
+        }
+        return Err(r["error"].as_str().filter(|e| !e.is_empty()).map(String::from).unwrap_or_else(|| last_line(&o.stderr)));
+    }
+    Ok(r["reply"].as_str().unwrap_or("").trim().to_string())
+}
+/// The models T3 Code offers, as its providers last listed them (~/.t3/caches), as the server's t3Models().
+fn t3_models() -> Value {
+    let mut all = vec![];
+    for p in ["claudeAgent", "codex"] {
+        let Some(d) = std::fs::read_to_string(t3_home().join("caches").join(format!("{p}.json"))).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue };
+        if d["enabled"] != true {
+            continue;
+        }
+        for m in d["models"].as_array().into_iter().flatten() {
+            let Some(slug) = m["slug"].as_str() else { continue };
+            let efforts: Vec<Value> = m["capabilities"]["optionDescriptors"].as_array().into_iter().flatten().find(|o| o["id"] == "effort" || o["id"] == "reasoningEffort").and_then(|o| o["options"].as_array()).into_iter().flatten().filter_map(|o| o["id"].as_str()).filter(|e| T3_EFFORTS.contains(e)).map(|e| json!(e)).collect();
+            all.push(json!({ "id": format!("{p}/{slug}"), "name": m["name"].as_str().unwrap_or(slug), "efforts": efforts }));
+        }
+    }
+    if all.is_empty() { Value::Null } else { Value::Array(all) }
+}
 fn provider(id: &str) -> Option<&'static Provider> {
     PROVIDERS.iter().find(|p| p.id == id)
+}
+/// A CLI's newest release, as T3 Code finds it: its npm package's latest tag (None: no answer in 4 seconds).
+fn npm_latest(pkg: &str) -> Option<String> {
+    let url = format!("https://registry.npmjs.org/{}/latest", pkg.replace('/', "%2F"));
+    let o = run("curl", &["-fsS", "--max-time", "4", &url], None, std::time::Duration::from_secs(6));
+    serde_json::from_str::<Value>(&o.stdout).ok()?["version"].as_str().map(String::from)
+}
+/// An agent's CLI updated by its own update command (Settings → Coding agents → Update); as the server's /agent-update.
+#[tauri::command]
+pub async fn agent_update(agent: String) -> Result<Value, String> {
+    let cmd = provider(&agent).and_then(|p| p.update).ok_or("It can't be updated from here")?;
+    let o = run(cmd[0], &cmd[1..], None, std::time::Duration::from_secs(300));
+    if o.ok { Ok(json!({})) } else { Err(last_line(if o.stderr.trim().is_empty() { &o.stdout } else { &o.stderr })) }
 }
 fn cap(s: &str) -> String {
     let mut c = s.chars();
@@ -1961,16 +2060,16 @@ pub async fn agents() -> Result<Value, String> {
         let v = o.stdout.lines().next().unwrap_or("").trim().trim_start_matches("codex-cli ").trim_start_matches("t3 v").trim_end_matches(" (Claude Code)").to_string();
         if o.ok && !v.is_empty() { Value::String(v) } else { Value::Null }
     };
-    let mut all: Vec<Value> = PROVIDERS.iter().map(|p| {
+    let all: Vec<Value> = PROVIDERS.iter().map(|p| {
         let ver = version(p.bin);
         let found = !ver.is_null();
-        let mut v = json!({ "id": p.id, "version": ver, "auth": if found { (p.auth)() } else { Value::Null } });
+        let latest = p.npm.filter(|_| found).and_then(npm_latest);
+        let mut v = json!({ "id": p.id, "version": ver, "auth": if found { (p.auth)() } else { Value::Null }, "latest": latest });
         if let Some(m) = p.models {
             v["models"] = if found { m() } else { Value::Null };
         }
         v
     }).collect();
-    all.push(json!({ "id": "t3", "version": version("t3") })); // T3 Code, where sessions can start instead
     Ok(Value::Array(all))
 }
 
@@ -2239,6 +2338,9 @@ fn codex_plugin_on(config: &str) -> bool {
 pub async fn agent_skill(install: bool, agent: Option<String>) -> Result<Value, String> {
     let p = provider(agent.as_deref().unwrap_or("claude")).ok_or("No such agent")?;
     let text = p.skill;
+    if text.is_empty() {
+        return Ok(json!({ "installed": false, "current": true, "path": "" })); // none of its own
+    }
     let path = (p.skills)().join("lgtm-review").join("SKILL.md");
     if install {
         std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;

@@ -317,6 +317,7 @@ pub fn run() {
             commands::agent_mod,
             commands::agent_outbox,
             commands::archive_session,
+            commands::agent_update,
             commands::claude_session,
             commands::notify,
         ])

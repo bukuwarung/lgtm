@@ -58,6 +58,7 @@
     "allow-agent-mod",
     "allow-agent-outbox",
     "allow-archive-session",
+    "allow-agent-update",
     "allow-claude-session",
     "core:window:allow-set-badge-count",
     "core:window:allow-start-dragging",

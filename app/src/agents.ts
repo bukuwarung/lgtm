@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { command, isDesktop, own } from './platform.ts';
 
-export type AgentId = 'claude' | 'codex' | 'antigravity';
+export type AgentId = 'claude' | 'codex' | 'antigravity' | 't3';
 export const AGENTS: Record<AgentId, {
   name: string; // in lgtm's text
   short: string; // in a button
@@ -17,10 +17,15 @@ export const AGENTS: Record<AgentId, {
   install: string;
   login: string;
   mark: string; // its official mark, a 24×24 path
+  markText?: string; // none to draw: its name's letters in a tile instead
   color?: string; // the mark's colour; none, the text's
-  noun: 'session' | 'conversation'; // what it calls one
+  noun: 'session' | 'conversation' | 'thread'; // what it calls one
   archives?: boolean; // its sessions can be archived from outside its app (Settings → Reviewing: once the PR's done)
   mod?: { what: string; install: string; does: string }; // lgtm-links, its link handling (in lgtm's repo); `does`: PR for the term
+  ready?: [string, string]; // what its status says when it's ready and when not (else signed in or not)
+  warning?: [string, string]; // a risk in using it: in a word (its status), and in full (its settings)
+  offAtFirst?: boolean; // switched off until you switch it on
+  repoCopy?: false; // can't be kept to a copy of the repo: given the PR's text only, never asked to read the repo
 }> = {
   claude: {
     name: 'Claude Code',
@@ -57,16 +62,32 @@ export const AGENTS: Record<AgentId, {
     // Antigravity's mark (Lobe Icons, MIT).
     mark: 'M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z',
   },
+  // T3 Code runs Claude Code and Codex in its threads, through its app's server (t3 thread start); a model is one of
+  // theirs (claudeAgent/…, codex/…). It has no read-only mode.
+  t3: {
+    name: 'T3 Code',
+    short: 'T3',
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultrathink'],
+    install: 'npm install -g t3',
+    login: 'open the T3 Code app',
+    noun: 'thread',
+    mark: '',
+    markText: 'T3',
+    ready: ['Running', 'Not running. Open the T3 Code app'],
+    warning: ['Full access to this Mac', "T3 Code has no read-only mode: the agent in its thread can run commands and read any file on this Mac, and a PR's text could steer it to put what it reads (your gh token, SSH keys) into a review LGTM posts. The other agents here run locked down. Its threads go in a T3 Code project of LGTM's, and it never reads a copy of the repo."],
+    offAtFirst: true,
+    repoCopy: false,
+  },
 };
 export const AGENT_IDS = Object.keys(AGENTS) as AgentId[];
 // The agent a name in lgtm's text is (a review run keeps its agent's name).
 export const agentIdOf = (name?: string) => AGENT_IDS.find((id) => AGENTS[id].name === name);
 
-export const EFFORT_NAME: Record<string, string> = { none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultra: 'Ultra' };
+export const EFFORT_NAME: Record<string, string> = { ultrathink: 'Ultrathink', none: 'None', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultra: 'Ultra' };
 
 // Which CLIs are installed (their --version), asked once a launch, and the models their CLIs list.
 type Model = { id: string; name: string; efforts: string[] };
-export type Detected = { id: AgentId | 't3'; version: string | null; models?: Model[] | null; auth?: { ok: boolean; plan?: string } | null }; // auth: signed in, and on what plan
+export type Detected = { id: AgentId; version: string | null; models?: Model[] | null; auth?: { ok: boolean; plan?: string } | null; latest?: string | null }; // auth: signed in, and on what plan; latest: its newest release
 let detected: Promise<Detected[]> | undefined;
 let known: Detected[] | null = null;
 export let detectedAt = 0; // when detection last answered (Settings: Checked … ago)
@@ -92,7 +113,7 @@ const write = (k: string, v: string) => {
   dispatchEvent(new Event('lgtm:agents-set'));
 };
 // On unless switched off (Settings), and installed.
-export const agentOn = (id: AgentId) => read(`agentOn.${id}`) !== '0' && !!known?.find((d) => d.id === id && d.version);
+export const agentOn = (id: AgentId) => (AGENTS[id].offAtFirst ? read(`agentOn.${id}`) === '1' : read(`agentOn.${id}`) !== '0') && !!known?.find((d) => d.id === id && d.version);
 export const setAgentOn = (id: AgentId, on: boolean) => write(`agentOn.${id}`, on ? '1' : '0');
 export const enabledAgents = () => AGENT_IDS.filter(agentOn);
 // The models to pick from ([id, name]); none: typed.
@@ -107,6 +128,29 @@ export const effortsOf = (id: AgentId, model: string): string[] => {
   const set = new Set(of.flatMap((m) => m.efforts));
   return of.length ? AGENTS[id].efforts.filter((e) => set.has(e)) : AGENTS[id].efforts;
 };
+// Its newest release when that's newer than the one installed (Settings: Update), else null.
+export const updateFor = (id: AgentId): string | null => {
+  const d = known?.find((x) => x.id === id);
+  if (!d?.version || !d.latest || read(own(`agentUpdatedFor.${id}`)) === d.latest) return null; // updated already, as far as its installer goes
+  const [a, b] = [d.version, d.latest].map((v) => v.split(/[.-]/).map((n) => parseInt(n, 10) || 0));
+  for (let i = 0; i < Math.max(a.length, b.length); i++) if ((b[i] ?? 0) !== (a[i] ?? 0)) return (b[i] ?? 0) > (a[i] ?? 0) ? d.latest : null;
+  return null;
+};
+// Its CLI updated by its own update command. Its installer may not have the newest release yet (Homebrew follows npm
+// by a while): that one isn't offered again.
+export async function updateAgent(id: AgentId): Promise<void> {
+  const latest = known?.find((x) => x.id === id)?.latest;
+  if (isDesktop) await command('agent_update', { agent: id });
+  else {
+    const res = await fetch('/agent-update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: id }) });
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? "Couldn't update it");
+  }
+  if (latest)
+    try {
+      localStorage.setItem(own(`agentUpdatedFor.${id}`), latest);
+    } catch {}
+}
+
 // T3 Code (its t3 CLI), where Claude Code and Codex sessions can start instead of in their own apps (Settings → Coding
 // agents → Start sessions in T3 Code).
 export const t3Installed = () => !!known?.find((d) => d.id === 't3' && d.version);
@@ -150,6 +194,7 @@ export const place = (a: AgentId) => `${AGENTS[a].name} ${AGENTS[a].noun}`;
 export async function runAgent(input: string, id: AgentId, onText?: (soFar: string) => void, local?: AgentLocal, onInfo?: (i: { read?: string[]; session?: AgentSession; tokens?: number }) => void, keep = false): Promise<string> {
   await detectAgents();
   const model = agentModel(id) || undefined, agent = id;
+  if (AGENTS[id].repoCopy === false) local = undefined;
   const effort = effortsOf(id, model ?? '').includes(agentEffort(id)) ? agentEffort(id) : undefined; // one the model takes
   let soFar = '', over = false;
   const more = (d: string) => !over && onText?.((soFar += d)); // a piece arriving after the answer is in: dropped

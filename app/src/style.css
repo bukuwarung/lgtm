@@ -2314,3 +2314,11 @@ p.note .agents-checked:hover { color: var(--fg); }
 .agent-ver { font-weight: 400; color: var(--muted); background: none; padding: 0; }
 .agent-chev { color: var(--muted); }
 .agent-body { border: 0; margin: 0; padding: 0 14px 12px 48px; min-width: 0; }
+.t3-mark { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; background: var(--fg); color: var(--bg); font: 700 10px/1 system-ui, sans-serif; letter-spacing: -.02em; }
+.agent-about { display: block; color: var(--muted); margin-bottom: 8px; }
+.agent-body .demo-pair { margin-left: 0; }
+.agents-acts { display: inline-flex; align-items: baseline; gap: 16px; }
+.agent-what .agent-update { color: var(--accent); position: relative; top: 1px; }
+.agent-what { grid-template-columns: auto auto 1fr; align-items: baseline; column-gap: 8px; }
+.agent-what > small { grid-column: 1 / -1; }
+.agent-what .warn-text { color: light-dark(#9a6700, #d29922); }
