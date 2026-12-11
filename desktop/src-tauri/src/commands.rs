@@ -1171,7 +1171,7 @@ pub async fn slack_presence(logins: Vec<String>) -> Result<Value, String> {
                     // Their name, picture (only one they set: Slack's default face says nothing) and time zone too.
                     let name = p["real_name"].as_str().filter(|s| !s.is_empty()).or(p["display_name"].as_str()).unwrap_or("");
                     let face = if p["is_custom_image"].as_bool().unwrap_or(false) { p["image_72"].as_str().unwrap_or("") } else { "" };
-                    Some((l.clone(), json!({ "text": p["status_text"].as_str().unwrap_or(""), "emoji": p["status_emoji"].as_str().unwrap_or(""), "until": p["status_expiration"].as_i64().unwrap_or(0), "name": name, "face": face, "tz": u["tz"].as_str().unwrap_or("") })))
+                    Some((l.clone(), json!({ "text": p["status_text"].as_str().unwrap_or(""), "emoji": p["status_emoji"].as_str().unwrap_or(""), "until": p["status_expiration"].as_i64().unwrap_or(0), "name": name, "face": face, "tz": u["tz"].as_str().unwrap_or(""), "gone": u["deleted"] == true })))
                 })
             })
             .collect();

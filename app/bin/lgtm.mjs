@@ -236,8 +236,8 @@ async function slackPresence(logins) {
       const r = await slackcli(['users', 'info', users[l], '--json']);
       const d = r.ok ? parseJson(r.stdout) : null;
       const p = (d?.user ?? d)?.profile;
-      // Their name, picture (only one they set: Slack's default face says nothing) and time zone too.
-      return p ? [l, { text: p.status_text ?? '', emoji: p.status_emoji ?? '', until: p.status_expiration ?? 0, name: p.real_name || p.display_name || '', face: p.is_custom_image ? p.image_72 ?? '' : '', tz: (d?.user ?? d)?.tz ?? '' }] : null;
+      // Their name, picture (only one they set: Slack's default face says nothing) and time zone too; gone: deactivated.
+      return p ? [l, { text: p.status_text ?? '', emoji: p.status_emoji ?? '', until: p.status_expiration ?? 0, name: p.real_name || p.display_name || '', face: p.is_custom_image ? p.image_72 ?? '' : '', tz: (d?.user ?? d)?.tz ?? '', ...((d?.user ?? d)?.deleted ? { gone: true } : {}) }] : null;
     }),
   );
   return Object.fromEntries(pairs.filter(Boolean));

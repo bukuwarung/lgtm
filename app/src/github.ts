@@ -1,6 +1,6 @@
 import { interdiff } from './diff.ts';
 import { setEmojiMap } from './emoji.ts';
-import { ago, agentsAsBots, DAY, kept, knowFace, markAppAccounts, reportUsage, fetchJobLog, fetchToken, knownRepos, personKey, readBots, recordError, repliesDone, viewAs } from './platform.ts';
+import { slackPresence, type SlackPresence, ago, agentsAsBots, DAY, kept, knowFace, markAppAccounts, reportUsage, fetchJobLog, fetchToken, knownRepos, personKey, readBots, recordError, repliesDone, viewAs } from './platform.ts';
 import { tally, touchedLines, whoKnows, type Knows } from './expertise.ts';
 import { estimate, type BuildRoot, type Estimate } from './files.ts';
 import * as lab from './gitlab.ts';
@@ -1100,6 +1100,10 @@ export async function suggestReviewers(repo: string, skip: Set<string>, team: st
   }
   const knowsIt = (p: { knows?: number; gh?: boolean }) => +((p.knows ?? 0) >= 0.1 || !!p.gh);
   people = people.sort((a, b) => knowsIt(b) - knowsIt(a) || (b.knows ?? 0) - (a.knows ?? 0)).slice(0, 30);
+  // Anyone deactivated on Slack has left: not suggested (only those mapped to Slack are known; 20 a call).
+  const keys = people.map((p) => personKey(repo, p.login));
+  const slack = Object.assign({}, ...(await Promise.all([0, 20].map((k) => slackPresence(keys.slice(k, k + 20)).catch(() => ({}) as Record<string, SlackPresence>)))));
+  people = people.filter((p, k) => !slack[keys[k]]?.gone && !slack[p.login]?.gone);
   if (!people.length) return [];
   const logins = people.map((p) => p.login);
   let load: (k: number) => number, busy: Busy;

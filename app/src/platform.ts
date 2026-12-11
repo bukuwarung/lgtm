@@ -654,7 +654,7 @@ export const slackFindsByEmail = () =>
     ([r]) => !/not_allowed_token_type/.test(r?.error ?? ''),
   )).catch(() => true);
 // People's Slack statuses (by GitHub login, the ones mapped to Slack), for picking a reviewer (slackmsg.ts isAway).
-export type SlackPresence = { text: string; emoji: string; until: number; busy?: boolean; name?: string; face?: string; tz?: string }; // busy: their GitHub/GitLab status says so (usePresence)
+export type SlackPresence = { text: string; emoji: string; until: number; busy?: boolean; name?: string; face?: string; tz?: string; gone?: boolean }; // busy: their GitHub/GitLab status says so (usePresence); gone: deactivated on Slack
 // The same, for any part of lgtm: kept 10 minutes per person, asked once for everyone missing; every user of it
 // redraws when new statuses arrive.
 const presenceSeen = new Map<string, { at: number; v: SlackPresence | null }>();
