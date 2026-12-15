@@ -595,29 +595,37 @@ export function Settings() {
           {ints && !ints.jira.ok && <pre>brew install atlassian/homebrew-acli/acli{'\n'}acli jira auth login --web</pre>}
         </Status>
         {err && <p class="error">Couldn't check Slack and Jira: {err} <Retry onClick={() => (setErr(''), setInts(null), setIntTries((t) => t + 1))} /></p>}
-        <div class="set-group live-group">
+        <div class="set-group">
           <h4>Names</h4>
-          <NamesPreview />
-        <Flag k="realNames" initial={false} label="Real names" hint="From GitHub profiles. The login shows on hover.">
-          <Flag k="slackNames" initial={true} label="Use Slack names" hint="For people with no name on GitHub." />
-        </Flag>
-        {loginEnding() && (
-          <Flag k="shortLogins" initial={false} label="Shorter logins" hint="jane_acme shows as jane. The full login shows on hover." />
-        )}
-          <Flag k="slackFaces" initial={true} label="Pictures from Slack" hint="For people with no GitHub picture." />
+          <div class="live-side">
+            <div>
+            <Flag k="realNames" initial={false} label="Real names" hint="From GitHub profiles. The login shows on hover.">
+              <Flag k="slackNames" initial={true} label="Use Slack names" hint="For people with no name on GitHub." />
+            </Flag>
+            {loginEnding() && (
+              <Flag k="shortLogins" initial={false} label="Shorter logins" hint="jane_acme shows as jane. The full login shows on hover." />
+            )}
+              <Flag k="slackFaces" initial={true} label="Pictures from Slack" hint="For people with no GitHub picture." />
+            </div>
+            <NamesPreview />
+          </div>
         </div>
       </section>
 
       <section>
         <h3>{T.PR} list</h3>
         <div class="live-group">
-          <PrListPreview />
-          <Flag k="sortByPriority" initial={true} label="Most urgent first" hint={`In each group, by the highest priority of a ${T.PR}'s Jira tickets or labels (its own and its issues': P1, priority: high…), then people's before bots', then the longest-waiting. Off: latest activity first.`} />
-          <Flag k="reviewAssignedPeople" initial={false} label={`Review the ${T.PRs} people assign to you`} hint={`A bot's ${T.PR} assigned to you is always yours to review and merge. On: someone's too, in Your ${T.PRs}. Off: you've taken it over, so others review it and you merge it.`} />
-          <Flag k="showDrafts" initial={false} label={`Show other people's draft ${T.PRs}`} hint="Yours always show." />
-          <Flag k="hideEmptyGroups" initial={true} label="Hide empty groups" hint={`"Needs your review" says when it's clear, and a tab with nothing in it shows no 0.`} />
-          <Flag k="gitlabTodoSync" initial={true} label="Mark GitLab to-dos done from the inbox" hint="Done in the inbox clears the to-do on GitLab too." />
-          <Flag k="muteApproved" initial={true} label={`Mute replies and mentions on ${T.PRs} you've approved`} hint="While your latest review is an approval. New commits that dismiss it bring them back." />
+          <div class="live-side">
+            <div>
+              <Flag k="sortByPriority" initial={true} label="Most urgent first" hint={`In each group, by the highest priority of a ${T.PR}'s Jira tickets or labels (its own and its issues': P1, priority: high…), then people's before bots', then the longest-waiting. Off: latest activity first.`} />
+              <Flag k="reviewAssignedPeople" initial={false} label={`Review the ${T.PRs} people assign to you`} hint={`A bot's ${T.PR} assigned to you is always yours to review and merge. On: someone's too, in Your ${T.PRs}. Off: you've taken it over, so others review it and you merge it.`} />
+              <Flag k="showDrafts" initial={false} label={`Show other people's draft ${T.PRs}`} hint="Yours always show." />
+              <Flag k="hideEmptyGroups" initial={true} label="Hide empty groups" hint={`"Needs your review" says when it's clear, and a tab with nothing in it shows no 0.`} />
+              <Flag k="gitlabTodoSync" initial={true} label="Mark GitLab to-dos done from the inbox" hint="Done in the inbox clears the to-do on GitLab too." />
+              <Flag k="muteApproved" initial={true} label={`Mute replies and mentions on ${T.PRs} you've approved`} hint="While your latest review is an approval. New commits that dismiss it bring them back." />
+            </div>
+            <PrListPreview />
+          </div>
         </div>
         <label class="set-row">
           <span>
@@ -713,11 +721,15 @@ export function Settings() {
         <Flag k="foldImports" initial={true} label="Fold package and import blocks" hint="Kotlin, Java, TypeScript, JavaScript. New packages are still named." demo />
         {/* What's hidden behind one row: one preview for all of these. */}
         <div class="live-group">
-          <HiddenFilesPreview />
-          <Flag k="hideArchivedSpecs" initial={true} label="Hide archived specs" hint="Docs in archive folders, behind one row. Code there still shows." />
-          <Flag k="hideGenerated" initial={true} label="Hide generated files" hint="Marked linguist-generated or linguist-binary in .gitattributes, and the lockfiles GitHub hides too (package-lock.json, Cargo.lock…)." />
-          <Flag k="hideNoDiff" initial={true} label="Hide files renamed or moved without changes" />
-          <Flag k="collapseDeleted" initial={true} label="Collapse deleted files to one row" />
+          <div class="live-side">
+            <div>
+              <Flag k="hideArchivedSpecs" initial={true} label="Hide archived specs" hint="Docs in archive folders, behind one row. Code there still shows." />
+              <Flag k="hideGenerated" initial={true} label="Hide generated files" hint="Marked linguist-generated or linguist-binary in .gitattributes, and the lockfiles GitHub hides too (package-lock.json, Cargo.lock…)." />
+              <Flag k="hideNoDiff" initial={true} label="Hide files renamed or moved without changes" />
+              <Flag k="collapseDeleted" initial={true} label="Collapse deleted files to one row" />
+            </div>
+            <HiddenFilesPreview />
+          </div>
         </div>
         <Flag k="dimMoved" initial={true} label="Fold code moved without changes" hint="One row naming where it went." demo />
         <Flag k="symbolNav" initial={true} label="Where functions and classes are used" hint={`Point at a function or class the ${T.PR} declares (it underlines), then click it, or press ${keyLabel(readBindings(localStorage.getItem('shortcuts') ?? '{}').usages)}: every line naming it, and a repo search.`} demo />

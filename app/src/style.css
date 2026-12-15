@@ -983,7 +983,13 @@ button.link { border: none; background: none; padding: 0 4px; color: var(--accen
 .live-group { position: relative; }
 .live-preview { position: sticky; top: calc(var(--nav, 0px) + 8px); z-index: 3; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 10px; align-items: start; margin: 4px 0 10px; padding: 10px; font-size: calc(12px * var(--ts)); background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 18px -12px var(--shadow); pointer-events: none; }
 .live-preview .file { margin: 0; }
-.live-preview.one { grid-template-columns: 1fr; gap: 6px; } /* one scene: Names, hidden files */
+.live-preview.one { grid-template-columns: 1fr; gap: 6px; margin: 0; } /* one scene: Names, PR list, hidden files */
+/* Its switches on the left, the one scene they draw beside them on the right, staying in sight while they scroll. */
+.live-side { display: flex; align-items: flex-start; gap: 16px; }
+.live-side > :first-child { flex: 1; min-width: 0; }
+.live-side > .live-preview { flex: 0 0 340px; }
+.settings > section { container-type: inline-size; } /* a narrow section stacks them */
+@container (max-width: 680px) { .live-side { display: block; } .live-side > .live-preview { position: static; margin-bottom: 10px; } }
 .live-preview .file-h { position: static; } /* the preview floats already: its headers stay on their files */
 .live-preview .demo-chunk { padding: 6px 12px 6px 24px; }
 .live-preview [data-area] { transition: box-shadow var(--quick, .12s); }
