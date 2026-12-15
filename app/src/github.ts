@@ -2095,10 +2095,18 @@ export async function submitReview(prId: string, commitOID: string, event: Revie
       await addReviewThread(reviewId, x);
       sent.push(x.id);
     }
-    await graphql(
-      `mutation($r:ID!,$e:PullRequestReviewEvent!,$b:String){submitPullRequestReview(input:{pullRequestReviewId:$r,event:$e,body:$b}){clientMutationId}}`,
-      { r: reviewId, e: event, b: body || null },
-    );
+    const send = (e: ReviewEvent, b: string) =>
+      graphql(`mutation($r:ID!,$e:PullRequestReviewEvent!,$b:String){submitPullRequestReview(input:{pullRequestReviewId:$r,event:$e,body:$b}){clientMutationId}}`, { r: reviewId, e, b: b || null });
+    try {
+      await send(event, body);
+    } catch (e) {
+      // My review in progress began on an older commit (an agent's findings, a reply, before a push): GitHub lets it go
+      // only as a comment, and an approval or change request is on the newest commit. So, as on the site: its comments
+      // go as a comment, then the verdict, with the summary, on the commit the review is for.
+      if (!pending || event === 'COMMENT' || !/updated since you started reviewing/i.test((e as Error).message)) throw e;
+      await send('COMMENT', '');
+      await graphql(`mutation($pr:ID!,$c:GitObjectID!,$e:PullRequestReviewEvent!,$b:String){addPullRequestReview(input:{pullRequestId:$pr,commitOID:$c,event:$e,body:$b}){clientMutationId}}`, { pr: prId, c: commitOID, e: event, b: body || null });
+    }
     return reviewId as string;
   } catch (e) {
     // Don't leave a half-built pending review behind; it would block the retry. One started on GitHub stays.

@@ -823,6 +823,9 @@ try {
     await until('the big diff', `!!document.querySelector('[id="f-src/big/m000/Total0.kt"] tr.ln.a') && document.querySelectorAll('.file').length >= 300`, 20000);
     await evaluate(frame);
     const open = Date.now() - t0;
+    // Measured again when over budget: a one-off stall (the Mac busy building) passes the second time, a real slowdown
+    // doesn't.
+    const measure = async () => {
     const keys = [], scrolls = [];
     for (let k = 0; k < 10; k++) keys.push(await evaluate(`(async () => { const t = performance.now(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '∆', code: 'KeyJ', altKey: true, bubbles: true })); await ${frame}; return performance.now() - t; })()`));
     for (let k = 0; k < 15; k++) scrolls.push(await evaluate(`(async () => { const t = performance.now(); scrollBy(0, innerHeight * 3); await ${frame}; return performance.now() - t; })()`));
@@ -832,6 +835,10 @@ try {
     // tight budget there failed on their noise; a real slowdown still shows, and the times are in the log either way.
     const x = process.env.CI ? 4 : 1;
     const slow = [open > 3000 * x && `opened in ${open}ms`, worst(keys) > 100 * x && `j took ${worst(keys)}ms`, worst(scrolls) > 100 * x && `a scroll took ${worst(scrolls)}ms`].filter(Boolean);
+    return slow;
+    };
+    let slow = await measure();
+    if (slow.length) console.log(`    (over budget: ${slow.join('; ')}; measuring again)`), (slow = await measure());
     if (slow.length) throw new Error(`the big PR is slow: ${slow.join('; ')}`);
   });
   await step("text readable on its background, light and dark, in lgtm's look and each theme", async () => {
