@@ -3,7 +3,7 @@ import MarkdownIt from 'markdown-it';
 import footnote from 'markdown-it-footnote';
 import { emojiMap } from './emoji.ts';
 import { highlightCode, languageFor, splitLines } from './highlight.ts';
-import { copyText } from './platform.ts';
+import { copyText, sessionHere, since } from './platform.ts';
 import { OCTICONS } from './octicons.ts';
 
 // A fence's language; an unmarked one takes the caller's guess (the commented file's, or the PR's main language).
@@ -382,5 +382,12 @@ export function badgeSessionLinks(root: Element) {
     const a = Object.assign(document.createElement('a'), { className: 'session-link', href: c.textContent!, title: `${hit[2]}: continue it in its app` });
     a.append(Object.assign(document.createElement('img'), { src: `/${hit[1]}-session-badge.svg`, alt: hit[2] }));
     c.replaceWith(a);
+    // On this Mac or not: a session runs on the Mac that started it, so the author's opens nothing on yours.
+    const [app, id] = hit[1] === 'claude' ? (['Claude', a.href.split('session=')[1]] as const) : hit[1] === 'codex' ? (['Codex', a.href.split('threads/')[1]] as const) : [];
+    if (app)
+      void sessionHere(hit[1] as 'claude' | 'codex', id).then((s) => {
+        if (s) a.title = `${s.title ? `“${s.title}”, on this Mac` : 'On this Mac'}${s.at ? `, active ${since(s.at)} ago` : ''}: continue it in the ${app} app`;
+        else (a.classList.add('elsewhere'), (a.title = `Not on this Mac: this ${hit[2].replace(/^\S+ /, '')} ran on someone else's, so only they can open it`));
+      });
   }
 }

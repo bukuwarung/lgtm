@@ -56,7 +56,7 @@ addEventListener(
     // A link within what it's in (a footnote, a custom anchor, a heading): scrolled to there, never a route change.
     const local = a.getAttribute('href')!;
     if (/^#(?!\/)./.test(local)) return (e.preventDefault(), void anchorTarget(a.closest('.rich') ?? a.closest('.md')!, local)?.scrollIntoView({ block: 'start' }));
-    if (a.classList.contains('session-link')) return (e.preventDefault(), void openAppLink(a.href)); // markdown.ts
+    if (a.classList.contains('session-link')) return (e.preventDefault(), void (a.classList.contains('elsewhere') || openAppLink(a.href))); // markdown.ts
     if (!dispatchEvent(new CustomEvent('lgtm:link', { detail: a.href, cancelable: true }))) return e.preventDefault();
     const gist = /^https:\/\/gist\.github\.com\//.test(a.href) && gistId(a.href);
     if (gist) return (e.preventDefault(), void (location.hash = `/gist/${gist}`));

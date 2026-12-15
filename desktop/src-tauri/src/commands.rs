@@ -1393,6 +1393,50 @@ pub async fn claude_sessions() -> Vec<Value> {
     out
 }
 
+/// Whether a desktop session a PR links (a badge's) is on this Mac, with its title and last activity, as the server's
+/// sessionHere(): the Claude app's record of it, or Codex's thread (its index, else its file, archived too).
+#[tauri::command]
+pub async fn session_here(agent: String, id: String) -> Value {
+    fn find(dir: &std::path::Path, depth: u8, ok: &dyn Fn(&str) -> bool) -> Option<std::path::PathBuf> {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_file() && ok(&e.file_name().to_string_lossy()) {
+                return Some(p);
+            }
+            if p.is_dir() && depth > 0 {
+                if let Some(f) = find(&p, depth - 1, ok) {
+                    return Some(f);
+                }
+            }
+        }
+        None
+    }
+    if agent == "claude" && re(r"^local_[A-Za-z0-9-]{1,64}$").is_match(&id) {
+        let name = format!("{id}.json");
+        let s = find(&home().join("Library/Application Support/Claude/claude-code-sessions"), 3, &|n| n == name).and_then(|f| serde_json::from_str::<Value>(&std::fs::read_to_string(f).ok()?).ok());
+        return s.map_or(Value::Null, |s| {
+            let at = s["lastActivityAt"].as_str().and_then(|v| v.parse::<f64>().ok()).or(s["lastActivityAt"].as_f64()).unwrap_or(0.0);
+            json!({ "title": s["title"].as_str().unwrap_or(""), "at": at })
+        });
+    }
+    if agent != "codex" || !re(r"(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$").is_match(&id) {
+        return Value::Null;
+    }
+    let index = std::fs::read_to_string(codex_home().join("session_index.jsonl")).unwrap_or_default();
+    if let Some(t) = index.lines().rev().filter(|l| l.contains(&format!("\"{id}\""))).find_map(|l| serde_json::from_str::<Value>(l).ok().filter(|t| t["id"] == id.as_str())) {
+        let at = t["updated_at"].as_str().and_then(chrono_ms).unwrap_or(0);
+        return json!({ "title": t["thread_name"].as_str().unwrap_or(""), "at": at });
+    }
+    let end = format!("-{id}.jsonl");
+    for d in ["sessions", "archived_sessions"] {
+        if let Some(f) = find(&codex_home().join(d), 4, &|n| n.ends_with(&end)) {
+            let at = std::fs::metadata(f).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
+            return json!({ "title": "", "at": at });
+        }
+    }
+    Value::Null
+}
+
 // --- A PR link on the clipboard (offered when the app comes to the front) ---
 // Only the first PR link (GitHub's, or a GitLab merge request's) goes to the UI, never the rest of the clipboard.
 

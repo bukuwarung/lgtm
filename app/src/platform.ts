@@ -1623,6 +1623,12 @@ export async function openAppLink(url: string) {
   location.href = url;
 }
 
+// Whether a desktop session a PR links is on this Mac (markdown.ts badgeSessionLinks): its title and last activity, or
+// null. Claude's and Codex's only.
+export type SessionHere = { title: string; at: number } | null;
+export const sessionHere = (agent: 'claude' | 'codex', id: string): Promise<SessionHere> =>
+  (isDesktop ? command<SessionHere>('session_here', { agent, id }) : fetch(`/session-here?agent=${agent}&id=${encodeURIComponent(id)}`).then((r) => (r.ok ? r.json() : null))).catch(() => null);
+
 // Claude Code sessions whose first prompt links a PR, newest first (Settings → Coding agents; read from the Claude app's
 // local records).
 export type ClaudeSession = { id: string; cli: string; title: string; lastActivityAt: number; prs: string[] };

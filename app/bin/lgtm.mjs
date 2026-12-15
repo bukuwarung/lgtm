@@ -1536,6 +1536,38 @@ async function claudeSessions() {
   return out.sort((a, b) => b.lastActivityAt - a.lastActivityAt);
 }
 
+// Whether a desktop session a PR links (a badge's, markdown.ts) is on this Mac, with its title and last activity: the
+// Claude app's record of it, or Codex's thread (its index, else its file, archived too). Null when it isn't.
+const CODEX_THREAD = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+async function sessionHere(agent, id) {
+  const find = async (dir, depth, ok) => {
+    for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      const p = join(dir, e.name);
+      if (e.isFile() && ok(e.name)) return p;
+      if (e.isDirectory() && depth > 0) {
+        const f = await find(p, depth - 1, ok);
+        if (f) return f;
+      }
+    }
+    return null;
+  };
+  if (agent === 'claude' && /^local_[A-Za-z0-9-]{1,64}$/.test(id)) {
+    const f = await find(CLAUDE_SESSIONS, 3, (n) => n === `${id}.json`);
+    const s = f && (await readFile(f, 'utf8').then(JSON.parse).catch(() => null));
+    return s ? { title: String(s.title ?? ''), at: Number(s.lastActivityAt) || 0 } : null;
+  }
+  if (agent !== 'codex' || !CODEX_THREAD.test(id)) return null;
+  const home = process.env.CODEX_HOME || join(homedir(), '.codex');
+  const line = (await readFile(join(home, 'session_index.jsonl'), 'utf8').catch(() => '')).split('\n').findLast((l) => l.includes(`"${id}"`));
+  const t = line && (() => { try { return JSON.parse(line); } catch { return null; } })();
+  if (t?.id === id) return { title: String(t.thread_name ?? ''), at: Date.parse(t.updated_at) || 0 };
+  for (const d of ['sessions', 'archived_sessions']) {
+    const f = await find(join(home, d), 4, (n) => n.endsWith(`-${id}.jsonl`));
+    if (f) return { title: '', at: (await stat(f)).mtimeMs };
+  }
+  return null;
+}
+
 // The lgtm-review skill that sends PRs ready for review to lgtm, installed for the user: Claude Code's
 // (app/claude-skill.md, in ~/.claude/skills) or Codex's (app/codex-skill.md, in $CODEX_HOME/skills).
 // A CLI's newest release, as T3 Code finds it: its npm package's latest tag (null: no answer in 4 seconds).
@@ -1917,6 +1949,7 @@ const server = createServer(async (req, res) => {
   if (path === '/gh-accounts') return ghAccounts().then((r) => json(res, 200, r));
   if (path === '/glab-accounts') return glabAccounts().then((r) => json(res, 200, r));
   if (path === '/agents') return detectAgents().then((r) => json(res, 200, r));
+  if (path === '/session-here') return ((q) => sessionHere(q.get('agent'), q.get('id') ?? ''))(new URL(req.url ?? '/', ORIGIN).searchParams).then((r) => json(res, 200, r), () => json(res, 200, null));
   if (path === '/agent-usage') return agentUsage(new URL(req.url ?? '/', ORIGIN).searchParams.get('agent') ?? '').then((r) => json(res, 200, r), () => json(res, 200, null));
   if (path === '/glab-token') {
     const q = new URL(req.url ?? '/', ORIGIN).searchParams, host = q.get('host') ?? '';
