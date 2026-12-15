@@ -243,6 +243,22 @@ pub fn run() {
     adopt_login_path();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init()) // web links open in the default browser
+        // Nothing takes lgtm's own page's place (a middle-click, a link dragged onto the window, a page's script): a web
+        // link opens in the default browser instead, anything else is stopped. Its own page, PDFs (blob:) and blank frames load.
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry>::new("stay")
+                .on_navigation(|webview, url| match url.scheme() {
+                    "tauri" | "blob" | "about" | "data" => true,
+                    "http" | "https" if url.host_str() == Some("tauri.localhost") => true,
+                    "http" | "https" | "mailto" => {
+                        use tauri_plugin_opener::OpenerExt;
+                        let _ = webview.opener().open_url(url.as_str(), None::<&str>);
+                        false
+                    }
+                    _ => false,
+                })
+                .build(),
+        )
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_deep_link::init()) // lgtm://<owner>/<repo>/pull/<n>
         // window size and position, remembered; not whether it shows (it opens hidden: below)

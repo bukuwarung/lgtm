@@ -353,7 +353,7 @@ function PointedPreview({ first }: { first: string }) {
   useEffect(() => {
     const pick = (e: Event) => {
       const a = (e as CustomEvent).detail;
-      if (a in initials && document.getElementById('flag-' + a)?.closest('section') === ref.current?.closest('section')) setK(a);
+      if (a in initials && DEMOS[a] && document.getElementById('flag-' + a)?.closest('section') === ref.current?.closest('section')) setK(a);
     };
     addEventListener('lgtm:live', pick);
     return () => removeEventListener('lgtm:live', pick);
@@ -703,22 +703,24 @@ export function Settings() {
 
       <section>
         <h3>Reviewing</h3>
-        <Flag k="showIndex" initial={true} label={`Show the ${T.PR} index beside the diff`} hint={also(keys.index)}  demo />
-        <Flag k="hideIndexToReview" initial={true} label={`Hide the index on ${T.PRs} waiting for your review`} hint={keys.index ? `${keyLabel(keys.index)} shows it.` : undefined} demo />
-        <Flag k="hideEmptyIndex" initial={true} label="Hide empty sections in the index" hint="Labels, assignees, milestone, checks. Icons at the top of the index add them." demo />
+        <div class="live-side"><div>
+        <Flag k="showIndex" initial={true} label={`Show the ${T.PR} index beside the diff`} hint={also(keys.index)}  pointed />
+        <Flag k="hideIndexToReview" initial={true} label={`Hide the index on ${T.PRs} waiting for your review`} hint={keys.index ? `${keyLabel(keys.index)} shows it.` : undefined} pointed />
+        <Flag k="hideEmptyIndex" initial={true} label="Hide empty sections in the index" hint="Labels, assignees, milestone, checks. Icons at the top of the index add them." pointed />
         <ViewedMarks />
-        <Flag k="viewOnScroll" initial={false} label="Mark files viewed as you scroll past them" hint="Once a file has been on screen a few seconds and you've scrolled past its end. It stays open." demo />
-        <Flag k="ignoreWs" initial={true} label="Ignore whitespace-only changes" hint={keys.whitespace ? `${keyLabel(keys.whitespace)} switches it on one ${T.PR}.` : undefined} demo />
-        <Flag k="sinceFirst" initial={false} label="On a re-review, show only what changed since your last review" demo />
-        <Flag k="readingOrder" initial={true} label="Files in reading order" hint="Off: by path. Drag the steps to reorder them." demo>
+        <Flag k="viewOnScroll" initial={false} label="Mark files viewed as you scroll past them" hint="Once a file has been on screen a few seconds and you've scrolled past its end. It stays open." pointed />
+        <Flag k="ignoreWs" initial={true} label="Ignore whitespace-only changes" hint={keys.whitespace ? `${keyLabel(keys.whitespace)} switches it on one ${T.PR}.` : undefined} pointed />
+        <Flag k="sinceFirst" initial={false} label="On a re-review, show only what changed since your last review" pointed />
+        <Flag k="readingOrder" initial={true} label="Files in reading order" hint="Off: by path. Drag the steps to reorder them." pointed>
           <ReadingSteps />
         </Flag>
-        <Flag k="gradleModules" initial={true} label="Group files by module" hint="Folders with their own build file: Gradle, npm, Go, Rust, Python."  demo />
-        <Flag k="commentNow" initial={false} label="Post comments at once" hint="Off: they wait as drafts until Finish review."  demo />
-        <Flag k="nextAfterReview" initial={true} label={`After a review, open the next ${T.PR} that needs it`} demo />
-        <Flag k="viewAllOnSubmit" initial={false} label="After a review, mark the files you haven't viewed as viewed" demo />
-        <Flag k="archiveOnApprove" initial={true} label={`After approving or merging, archive the ${T.PR}'s ${AGENT_IDS.filter((a) => AGENTS[a].archives).map(place).join(' or ')}`} hint="Claude app sessions can't be archived from outside the app." demo />
+        <Flag k="gradleModules" initial={true} label="Group files by module" hint="Folders with their own build file: Gradle, npm, Go, Rust, Python."  pointed />
+        <Flag k="commentNow" initial={false} label="Post comments at once" hint="Off: they wait as drafts until Finish review."  pointed />
+        <Flag k="nextAfterReview" initial={true} label={`After a review, open the next ${T.PR} that needs it`} pointed />
+        <Flag k="viewAllOnSubmit" initial={false} label="After a review, mark the files you haven't viewed as viewed" pointed />
+        <Flag k="archiveOnApprove" initial={true} label={`After approving or merging, archive the ${T.PR}'s ${AGENT_IDS.filter((a) => AGENTS[a].archives).map(place).join(' or ')}`} hint="Claude app sessions can't be archived from outside the app." pointed />
         <Flag k="resumePosition" initial={false} label={`Reopen a ${T.PR} where you left off`} />
+        </div><PointedPreview first="showIndex" /></div>
         <SavedReplies />
       </section>
 
@@ -773,11 +775,13 @@ export function Settings() {
 
       <section>
         <h3>Conversation</h3>
-        <Flag k="hideSettled" initial={true} label="Hide resolved and outdated threads" hint="Unless you commented in them."  demo />
-        <Flag k="foldBots" initial={true} label="Bot comments behind one line, bot-only threads folded" hint="CI reports and AI reviewers." demo>
-          <Flag k="unfoldBotsOnMine" initial={true} label={`Except on your own ${T.PRs}`}  demo />
+        <div class="live-side"><div>
+        <Flag k="hideSettled" initial={true} label="Hide resolved and outdated threads" hint="Unless you commented in them."  pointed />
+        <Flag k="foldBots" initial={true} label="Bot comments behind one line, bot-only threads folded" hint="CI reports and AI reviewers." pointed>
+          <Flag k="unfoldBotsOnMine" initial={true} label={`Except on your own ${T.PRs}`}  pointed />
         </Flag>
-        <Flag k="agentsAsBots" initial={true} label="Comments that open with 🤖 are a bot's" hint="Agents posting from people's accounts. They fold and never wait on you." demo />
+        <Flag k="agentsAsBots" initial={true} label="Comments that open with 🤖 are a bot's" hint="Agents posting from people's accounts. They fold and never wait on you." pointed />
+        </div><PointedPreview first="hideSettled" /></div>
       </section>
 
       {/* What lgtm looks for in a PR. Ones for one platform or framework get a section of their own, below. */}
@@ -820,34 +824,36 @@ export function Settings() {
       <section>
         <h3>Coding agents</h3>
         <CodingAgents />
+        <div class="live-side"><div>
         <Flag
           k="agentReview"
           initial={false}
           label={`An agent reviews ${T.PRs} before you`}
           hint={`Each ${T.PR} new to Needs your review, and what changed on a re-review. Findings go on it under your name, starting with 🤖.`}
-          demo
+          pointed
         >
           <AutoAgent />
           <AgentPost />
-          <Flag k="agentReviewOwn" initial={false} label={`Your own ${T.PRs} too`} hint={`Once each, when it's ready for review (not a draft). Again from its Agents menu.`} demo />
+          <Flag k="agentReviewOwn" initial={false} label={`Your own ${T.PRs} too`} hint={`Once each, when it's ready for review (not a draft). Again from its Agents menu.`} pointed />
         </Flag>
         <Flag
           k="learnReviewGuide"
           initial={false}
           label="Learn your review guide from your reviews"
           hint="After each review you send, your coding agent learns from your comments what you look for and what you let pass. Agent reviews follow the guide, and so do your agents when they review for you."
-          demo
+          pointed
         >
           <ReviewGuide />
         </Flag>
-        <Flag k="keepAgentSessions" initial={false} label="Keep agent review sessions" hint="To open one later from its pill (W on the PR), in a copy of the repo as it reviewed it (Claude Code's in the Claude app, the others' in Terminal): to see what it read and thought, or ask it why. They take space where each agent keeps its own." demo />
+        <Flag k="keepAgentSessions" initial={false} label="Keep agent review sessions" hint="To open one later from its pill (W on the PR), in a copy of the repo as it reviewed it (Claude Code's in the Claude app, the others' in Terminal): to see what it read and thought, or ask it why. They take space where each agent keeps its own." pointed />
         <Flag
           k="agentThreads"
           initial={true}
           label="An agent checks whether your comments were addressed"
           hint={`After new commits, on ${T.PRs} you reviewed and on yours.`}
-          demo
+          pointed
         />
+        </div><PointedPreview first="agentReview" /></div>
       </section>
 
       <section>
@@ -875,15 +881,17 @@ export function Settings() {
 
       <section>
         <h3>Jira</h3>
-        <Flag k="ticketOpen" initial={false} label="Expand the ticket above the conversation"  demo />
-        <Flag k="jiraOnMerge" initial={true} label="Move the ticket when you merge" hint="Untick it per merge."  demo />
+        <div class="live-side"><div>
+        <Flag k="ticketOpen" initial={false} label="Expand the ticket above the conversation"  pointed />
+        <Flag k="jiraOnMerge" initial={true} label="Move the ticket when you merge" hint="Untick it per merge."  pointed />
         <JiraAfterMerge />
-        <Flag k="jiraOnReview" initial={false} label="Move the ticket when you ask for review" hint="Ready for review, or asking a reviewer. Done tickets stay." demo>
+        <Flag k="jiraOnReview" initial={false} label="Move the ticket when you ask for review" hint="Ready for review, or asking a reviewer. Done tickets stay." pointed>
           <JiraStatusRow k="jiraInReview" initial="In Review" label="Move it to" />
         </Flag>
-        <Flag k="jiraOnQa" initial={false} label="Move the ticket when you ask QA" demo>
+        <Flag k="jiraOnQa" initial={false} label="Move the ticket when you ask QA" pointed>
           <JiraStatusRow k="jiraInQa" initial="In QA" label="Move it to" />
         </Flag>
+        </div><PointedPreview first="ticketOpen" /></div>
       </section>
 
       <section>
