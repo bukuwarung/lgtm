@@ -2672,7 +2672,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   const mySummary = me ? changesSummary(allThreads, me) : '';
   // On my PR: a reviewer who's away swapped (swapReviewer), past the ones asked and who've reviewed.
   const replaceReviewer = (login: string) =>
-    swapReviewer(repo, n, login, [me, ...bots, ...(pr.requested_reviewers ?? []).map((u) => u.login), ...conversation.filter((c) => c.state).map((c) => c.author)], { title: pr.title, url: pr.html_url, author: pr.user.login, mine: pr.user.login === me });
+    swapReviewer(repo, n, login, [me, pr.user.login, ...bots, ...(pr.requested_reviewers ?? []).map((u) => u.login), ...conversation.filter((c) => c.state).map((c) => c.author)], { title: pr.title, url: pr.html_url, author: pr.user.login, mine: pr.user.login === me });
   const stackAt = (d: number) => (layer < 0 ? undefined : stack[layer + d]);
 
   // Space: comment on the line (or rendered markdown block) under the mouse, else the first one at the top of the view.
@@ -3082,7 +3082,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
                     repo={repo}
                     n={n}
                     mine={pr.user.login === me}
-                    skip={new Set([me, ...bots, ...(pr.requested_reviewers ?? []).map((u) => u.login), ...conversation.filter((c) => c.state).map((c) => c.author)])}
+                    skip={new Set([me, pr.user.login, ...bots, ...(pr.requested_reviewers ?? []).map((u) => u.login), ...conversation.filter((c) => c.state).map((c) => c.author)])} // the author: GitHub won't ask them
                     slackOk={slackPeople !== null}
                     onAsked={(text, ok, asked) => {
                       setNotice({ ok, text });
