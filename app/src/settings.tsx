@@ -927,8 +927,8 @@ export function Settings() {
         {isDesktop && <LaunchAtLogin />}
         <Shortcuts />
         <BackupSection />
+        <About />
       </section>
-      <About />
     </div>
   );
 }
