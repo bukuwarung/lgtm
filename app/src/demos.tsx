@@ -465,6 +465,39 @@ function ReadingOrderOn() {
   return <>{reviewPlan(READING, stepOrder(saved)).flatMap((s) => s.paths).map((p) => <File path={p} add={12} del={2} />)}</>;
 }
 
+// Settings → Accounts → Names: one comment, as the four switches draw it (Budi has no name and no picture on GitHub).
+export function NamesPreview() {
+  const [real] = useStoredFlag('realNames', false);
+  const [slack] = useStoredFlag('slackNames', true);
+  const [short] = useStoredFlag('shortLogins', false);
+  const [faces] = useStoredFlag('slackFaces', true);
+  return (
+    <div class="live-preview one" aria-label="Preview" role="img">
+      <div class="conversation"><div class="comment"><img class="c-avatar" src={faces ? face('budi') : IDENTICON} alt="" /> <b>{real && slack ? 'Budi Santoso' : short ? 'budi' : 'budi-acme'}</b> <time>2 hours ago</time><div class="md"><p>Looks good, one question on the retry.</p></div></div></div>
+    </div>
+  );
+}
+
+// Settings → Diff: a PR's files, as the switches that put some behind one row draw them.
+export function HiddenFilesPreview() {
+  const [specs] = useStoredFlag('hideArchivedSpecs', true);
+  const [gen] = useStoredFlag('hideGenerated', true);
+  const [same] = useStoredFlag('hideNoDiff', true);
+  const [del] = useStoredFlag('collapseDeleted', true);
+  const row = (text: string) => <button class="gen-row">{text} <span class="gen-show">Show</span></button>;
+  return (
+    <div class="live-preview one" aria-label="Preview" role="img">
+      <File path="orders/OrderRepository.kt" add={42} del={3} />
+      <File path="orders/LegacyCheckout.kt" st="removed" add={0} del={120}>
+        {del ? <button class="collapsed-row">Deleted. <span class="collapsed-show">Show its 120 lines</span></button> : <Rows rows={[['-', 1, '', 'class LegacyCheckout {'], ['-', 2, '', '    fun pay(order: Order) {'], ['-', 3, '', '        // …'], ['-', 4, '', '    }']]} />}
+      </File>
+      {same ? row('2 files renamed or moved without changes hidden.') : <><File path="orders/ui/OrderRow.kt" st="renamed" add={0} del={0} /><File path="orders/ui/OrderList.kt" st="renamed" add={0} del={0} /></>}
+      {gen ? row('2 generated files hidden.') : <><File path="build/generated/OrderDto.kt" add={380} del={0} /><File path="build/generated/OrderQueries.kt" add={512} del={41} /></>}
+      {specs ? row('1 archived spec hidden.') : <File path="docs/specs/archive/payment-retries-v1.md" add={180} del={0} />}
+    </div>
+  );
+}
+
 // One small flowchart, drawn by mermaid itself with the given layout.
 const FLOW = 'flowchart TD\n  A[Order placed] --> B{Paid?}\n  B -->|Yes| C[Ship]\n  B -->|No| D[Remind]\n  D --> B\n  A --> X[Log]\n  X --> C';
 function Diagram({ layout }: { layout: 'elk' | 'dagre' }) {

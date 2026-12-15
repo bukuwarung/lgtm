@@ -13,7 +13,7 @@ import { slackPresence, type SlackPresence, own, ago, personKey, viewAs, ask, us
 import { StatusSelect } from './merge.tsx';
 import { estimateLabel, STEPS, stepOrder, stepIcon, type StepKey } from './files.ts';
 import { ACTIONS, FIXED, INBOX_ACTIONS, keyLabel, keyOf, readBindings, RESERVED, useBindings, useInboxKeys, type Action } from './keys.ts';
-import { DemoPair, LivePreview, liveArea } from './demos.tsx';
+import { DemoPair, HiddenFilesPreview, LivePreview, NamesPreview, liveArea } from './demos.tsx';
 import { SlackPreview } from './emojibox.tsx';
 import { highlightCode } from './highlight.ts';
 import { CODE_FONTS, CODE_DEFAULT, CODE_THEMES, TEXT_DEFAULT, useCodeLook, allThemes, saveTheme, setTrial, hasOsAccent } from './look.ts';
@@ -595,15 +595,16 @@ export function Settings() {
           {ints && !ints.jira.ok && <pre>brew install atlassian/homebrew-acli/acli{'\n'}acli jira auth login --web</pre>}
         </Status>
         {err && <p class="error">Couldn't check Slack and Jira: {err} <Retry onClick={() => (setErr(''), setInts(null), setIntTries((t) => t + 1))} /></p>}
-        <div class="set-group">
+        <div class="set-group live-group">
           <h4>Names</h4>
-        <Flag k="realNames" initial={false} label="Real names" hint="From GitHub profiles. The login shows on hover." demo>
-          <Flag k="slackNames" initial={true} label="Use Slack names" hint="For people with no name on GitHub." demo />
+          <NamesPreview />
+        <Flag k="realNames" initial={false} label="Real names" hint="From GitHub profiles. The login shows on hover.">
+          <Flag k="slackNames" initial={true} label="Use Slack names" hint="For people with no name on GitHub." />
         </Flag>
         {loginEnding() && (
-          <Flag k="shortLogins" initial={false} label="Shorter logins" hint="jane_acme shows as jane. The full login shows on hover." demo />
+          <Flag k="shortLogins" initial={false} label="Shorter logins" hint="jane_acme shows as jane. The full login shows on hover." />
         )}
-          <Flag k="slackFaces" initial={true} label="Pictures from Slack" hint="For people with no GitHub picture." demo />
+          <Flag k="slackFaces" initial={true} label="Pictures from Slack" hint="For people with no GitHub picture." />
         </div>
       </section>
 
@@ -707,10 +708,14 @@ export function Settings() {
         </div>
         <Flag k="indexRight" initial={false} label={`The ${T.PR}'s index on the right`} hint="Files, reviewers, checks and the rest, beside the diff on the right instead of the left." demo />
         <Flag k="foldImports" initial={true} label="Fold package and import blocks" hint="Kotlin, Java, TypeScript, JavaScript. New packages are still named." demo />
-        <Flag k="hideArchivedSpecs" initial={true} label="Hide archived specs" hint="Docs in archive folders, behind one row. Code there still shows." demo />
-        <Flag k="hideGenerated" initial={true} label="Hide generated files" hint="Marked linguist-generated or linguist-binary in .gitattributes, and the lockfiles GitHub hides too (package-lock.json, Cargo.lock…)." demo />
-        <Flag k="hideNoDiff" initial={true} label="Hide files renamed or moved without changes" demo />
-        <Flag k="collapseDeleted" initial={true} label="Collapse deleted files to one row" demo />
+        {/* What's hidden behind one row: one preview for all of these. */}
+        <div class="live-group">
+          <HiddenFilesPreview />
+          <Flag k="hideArchivedSpecs" initial={true} label="Hide archived specs" hint="Docs in archive folders, behind one row. Code there still shows." />
+          <Flag k="hideGenerated" initial={true} label="Hide generated files" hint="Marked linguist-generated or linguist-binary in .gitattributes, and the lockfiles GitHub hides too (package-lock.json, Cargo.lock…)." />
+          <Flag k="hideNoDiff" initial={true} label="Hide files renamed or moved without changes" />
+          <Flag k="collapseDeleted" initial={true} label="Collapse deleted files to one row" />
+        </div>
         <Flag k="dimMoved" initial={true} label="Fold code moved without changes" hint="One row naming where it went." demo />
         <Flag k="symbolNav" initial={true} label="Where functions and classes are used" hint={`Point at a function or class the ${T.PR} declares (it underlines), then click it, or press ${keyLabel(readBindings(localStorage.getItem('shortcuts') ?? '{}').usages)}: every line naming it, and a repo search.`} demo />
         <Flag k="splitDiff" initial={false} label="Show diffs side by side" hint={`Also in the View menu under the ${T.PRs_} title.`}  demo />

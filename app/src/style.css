@@ -983,6 +983,7 @@ button.link { border: none; background: none; padding: 0 4px; color: var(--accen
 .live-group { position: relative; }
 .live-preview { position: sticky; top: calc(var(--nav, 0px) + 8px); z-index: 3; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 10px; align-items: start; margin: 4px 0 10px; padding: 10px; font-size: calc(12px * var(--ts)); background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 18px -12px var(--shadow); pointer-events: none; }
 .live-preview .file { margin: 0; }
+.live-preview.one { grid-template-columns: 1fr; gap: 6px; } /* one scene: Names, hidden files */
 .live-preview .file-h { position: static; } /* the preview floats already: its headers stay on their files */
 .live-preview .demo-chunk { padding: 6px 12px 6px 24px; }
 .live-preview [data-area] { transition: box-shadow var(--quick, .12s); }
