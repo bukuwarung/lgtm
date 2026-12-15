@@ -357,7 +357,7 @@ const PR_PARTS: Record<PRPart, [(n: string) => string, string[]]> = { // fields 
   checks: [(n) => `commits(last:1){${checkFields(n)}}`, ['commits']],
   viewed: [() => `files(first:100){${VIEWED_FIELDS}}`, ['files']],
   threads: [() => `reviewThreads(first:100){${THREAD_FIELDS}}`, ['reviewThreads']],
-  pending: [() => `pending:reviews(states:PENDING,first:1){nodes{id comments{totalCount}}}`, ['pending']],
+  pending: [() => `pending:reviews(states:PENDING,first:1){nodes{id commit{oid} comments{totalCount}}}`, ['pending']],
   // Comments left on one of its commits (from the commit's page), which GitHub's conversation shows too.
   commitComments: [() => `commitComments:timelineItems(itemTypes:[PULL_REQUEST_COMMIT_COMMENT_THREAD],first:50){nodes{...on PullRequestCommitCommentThread{commit{oid abbreviatedOid} path position comments(first:50){nodes{id databaseId body bodyHTML createdAt url author{__typename login avatarUrl}}}}}}`, ['commitComments']],
 };
@@ -1330,11 +1330,11 @@ export async function loadPR(repo: string, n: number, onPR?: (pr: PR) => void): 
 
 // A review I started on github.com and haven't sent (GitHub shows each person only their own): Finish review sends it,
 // with lgtm's drafts added; meanwhile nothing can post on its own (one review at a time, GitHub's rule).
-export type PendingReview = { id: string; count: number };
+export type PendingReview = { id: string; count: number; sha?: string }; // sha: the commit it began on (GitHub)
 export async function getPendingReview(repo: string, n: number): Promise<PendingReview | null> {
   if (isLab(repo)) return lab.getLabPending(repo, n);
   const r = (await prPart(repo, n, 'pending')).pending.nodes[0];
-  return r ? { id: r.id, count: r.comments.totalCount } : null;
+  return r ? { id: r.id, count: r.comments.totalCount, sha: r.commit?.oid } : null;
 }
 // A comment in my pending review, changed or taken out (GitHub allows both until the review is sent).
 export const editReviewComment = (id: string, body: string) =>

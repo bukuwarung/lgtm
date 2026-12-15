@@ -2908,7 +2908,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   );
   // Finish review: in the bar, and inline at the page's end (the same summary in both).
   const submitPanel = (inline = false) => (
-    <SubmitPanel inline={inline} count={drafts.length + (pending?.count ?? 0)} discard={pending && !discarding ? discardPending : undefined} myOpenThreads={myOpenThreads} mySummary={mySummary} lineComments={drafts.map((d) => ({ path: d.path, line: d.line }))} slackTo={slackTo} slackNote={slackNote} threaded={slackThreads.map((t) => t.login)} onSubmit={submit}
+    <SubmitPanel inline={inline} count={drafts.length + (pending?.count ?? 0)} oldReview={!!pending?.sha && pending.sha !== pr.head.sha} discard={pending && !discarding ? discardPending : undefined} myOpenThreads={myOpenThreads} mySummary={mySummary} lineComments={drafts.map((d) => ({ path: d.path, line: d.line }))} slackTo={slackTo} slackNote={slackNote} threaded={slackThreads.map((t) => t.login)} onSubmit={submit}
       checkLanded={async () => {
         const head = await getHead(repo, n);
         if (!head || head === pr.head.sha) return null;
@@ -3613,6 +3613,7 @@ type SubmitProps = {
   canMerge?: boolean; // I may merge it, and it's open and ready: approving can merge it too
   mergeBlock?: string; // why approving can't end in a merge now (then the option is off, saying so)
   inFlight?: boolean; // a review of it is still on its way (sent as you moved on)
+  oldReview?: boolean; // my review in progress began on an older commit: an approval or change request goes apart from its comments
   checkLanded?: () => Promise<string | null>; // commits pushed since the page loaded, in words (none: null)
   seeLanded?: () => void; // show just those
   repo: string;
@@ -3645,7 +3646,7 @@ export const defaultEvent = (pending: number, myOpenThreads: number): ReviewEven
 const slackWhy = (r: { login: string; error?: string }) =>
   /not_allowed_token_type/.test(r.error ?? '') ? `your Slack sign-in can't find people by email; map @${r.login} in Settings → Slack → People` : r.error;
 
-function SubmitPanel({ session, unviewed = 0, viewAll, discard, inline = false, count, myOpenThreads, mySummary, lineComments, slackTo, slackNote, threaded, onSubmit, saveAs, repo, mentions, authored, stillOpen = [], unlooked = 0, canMerge = false, mergeBlock = '', inFlight = false, checkLanded, seeLanded }: SubmitProps) {
+function SubmitPanel({ session, unviewed = 0, viewAll, discard, inline = false, count, myOpenThreads, mySummary, lineComments, slackTo, slackNote, threaded, onSubmit, saveAs, repo, mentions, authored, stillOpen = [], unlooked = 0, canMerge = false, mergeBlock = '', inFlight = false, checkLanded, seeLanded, oldReview }: SubmitProps) {
   const [open, setOpen] = useState(false);
   useDismiss(open && !inline, () => setOpen(false), '.review-submit');
   const root = useRef<HTMLDivElement>(null);
@@ -3826,6 +3827,12 @@ function SubmitPanel({ session, unviewed = 0, viewAll, discard, inline = false, 
           {/* What to know before sending, a row each (as the merge box's): icon, what, and its action at the end. */}
           {notify && slackWarn && (
             <div class="reason-row warn-row"><Octicon name="alert" /><span class="reason-t">{slackWarn}</span></div>
+          )}
+          {oldReview && count > 0 && event !== 'COMMENT' && (
+            <div class="reason-row">
+              <Octicon name="git-commit" />
+              <span class="reason-t">{`Your ${count === 1 ? 'comment was' : `${count} comments were`} started before newer commits: GitHub takes ${count === 1 ? 'it' : 'them'} as a comment, then your ${event === 'APPROVE' ? 'approval' : 'change request'} on the newest commit.`}</span>
+            </div>
           )}
           {landed && (
             <div class="reason-row warn-row">
