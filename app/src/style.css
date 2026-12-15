@@ -1161,6 +1161,11 @@ mark.wd-add { background: var(--wd-add); color: inherit; padding: 0; }
 .set-pace input[type=range] { width: 220px; }
 .idle.old { color: var(--warnfg); }
 .set-bar input.set-search { flex: none; width: 240px; padding: 4px 10px; }
+.set-bar .set-changed { flex: none; margin-left: auto; }
+.set-bar .set-changed.on { color: var(--accent); border-color: var(--accent); }
+.settings:not(.changed-only) .flag-reset { display: none; } /* ↺ only in the Changed view */
+.settings.filtering .live-preview { display: none; } /* searching or Changed: the settings alone */
+.flag-reset { margin-left: 4px; }
 .settings [hidden] { display: none !important; }
 /* What's new, once after an update */
 .whats-new-back { position: fixed; inset: 0; z-index: 70; display: flex; justify-content: center; align-items: flex-start; padding-top: 10vh; background: rgb(0 0 0 / .3); }

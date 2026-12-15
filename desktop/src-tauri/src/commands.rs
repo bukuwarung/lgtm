@@ -3171,7 +3171,7 @@ pub fn set_tray(app: tauri::AppHandle, items: Option<Vec<TrayItem>>) -> Result<(
     }
     // A template image: macOS draws it in the menu bar's own colour, light or dark, like its other items.
     let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template.png")).map_err(e)?;
-    let mut b = TrayIconBuilder::with_id("lgtm").icon(icon).icon_as_template(true).show_menu_on_left_click(true).tooltip("LGTM");
+    let mut b = TrayIconBuilder::with_id("lgtm").icon_templated(icon).show_menu_on_left_click(true).tooltip("LGTM");
     if let Some(t) = title {
         b = b.title(t);
     }

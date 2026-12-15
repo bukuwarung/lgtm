@@ -345,39 +345,47 @@ function AgentPost() {
 
 // live: the part of Settings → Diff's shared preview it changes (LivePreview), outlined while it's pointed at or focused.
 const liveProps = (area?: string) => area ? { onPointerEnter: () => liveArea(area), onPointerLeave: () => liveArea(''), onFocusIn: () => liveArea(area), onFocusOut: () => liveArea('') } : {};
-// pointed: its off/on pair shows in its section's PointedPreview, beside the switches, while it's the one pointed at or focused last.
-const initials: Record<string, boolean> = {};
+// pointed: its off/on pair shows in its section's PointedPreview, beside the switches, while it's the one pointed at or focused
+// last. pairs: each such setting's pair (a Flag's, or a choice's own: pointable() on its row).
+const pairs: Record<string, () => preact.JSX.Element> = {};
+const pointable = (k: string) => ({ id: 'flag-' + k, ...liveProps(k) });
 function PointedPreview({ first }: { first: string }) {
   const [k, setK] = useState(first);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const pick = (e: Event) => {
       const a = (e as CustomEvent).detail;
-      if (a in initials && DEMOS[a] && document.getElementById('flag-' + a)?.closest('section') === ref.current?.closest('section')) setK(a);
+      if (pairs[a] && DEMOS[a] && document.getElementById('flag-' + a)?.closest('.live-side') === ref.current?.parentElement) setK(a);
     };
     addEventListener('lgtm:live', pick);
     return () => removeEventListener('lgtm:live', pick);
   }, []);
+  const P = pairs[k];
   return (
     <div ref={ref} class="live-preview one pointed">
       <div class="pointed-t">{DEMOS[k].title}</div>
-      <PointedPair key={k} k={k} />
+      {P && <P key={k} />}
     </div>
   );
 }
-function PointedPair({ k }: { k: string }) {
-  const [on, toggle] = useStoredFlag(k, initials[k]);
+// ↺ on a setting that's off its default, shown in Settings' Changed view.
+const Reset = ({ to, back }: { to: string; back: () => void }) => (
+  <button type="button" class="md-reset flag-reset" title={`Back to the default: ${to}`} onClick={(e) => (e.preventDefault(), back())}>↺</button>
+);
+function FlagPair({ k, initial }: { k: string; initial: boolean }) {
+  const [on, toggle] = useStoredFlag(k, initial);
   return <DemoPair k={k} active={on} pick={toggle} />;
 }
 function Flag({ k, initial, label, hint, demo, live, pointed, children }: { k: string; initial: boolean; label: string; hint?: string; demo?: boolean; live?: string; pointed?: boolean; children?: preact.ComponentChildren }) {
   const [on, toggle] = useStoredFlag(k, initial);
-  if (pointed) (initials[k] = initial), (live = k);
+  if (pointed) (pairs[k] ??= () => <FlagPair k={k} initial={initial} />), (live = k);
   return (
-    <div id={'flag-' + k} class={demo ? 'set-flag with-demo' : 'set-flag'} {...liveProps(live)}>
+    <div id={'flag-' + k} class={demo ? 'set-flag with-demo' : 'set-flag'} data-changed={on !== initial || undefined} {...liveProps(live)}>
       <label class="set-row">
         <input type="checkbox" checked={on} onChange={toggle} />
         <span>
           {label}
+          {on !== initial && <Reset to={initial ? 'on' : 'off'} back={toggle} />}
           {hint && <small>{hint}</small>}
         </span>
       </label>
@@ -475,8 +483,18 @@ export function Settings() {
   // Search: keeps the sections that mention every word, and within them only the matching switches (a section whose
   // title matches stays whole).
   const [q, setQ] = useState('');
+  // Changed (⌥D): only what's off its default, each with a ↺ back to it.
+  const [changed, setChanged] = useState(false);
   const [found, setFound] = useState(true);
   const page = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.metaKey && !e.altKey && !e.ctrlKey && e.key === 'f') (e.preventDefault(), page.current?.querySelector<HTMLInputElement>('.set-search')?.focus());
+      else if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === 'KeyD') (e.preventDefault(), setChanged((c) => !c));
+    };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, []);
   // The side panel: every section by its title (the ones search keeps), the one you're in marked.
   const [toc, setToc] = useState<{ id: string; name: string; sub: boolean }[]>([]);
   const [cur, setCur] = useState('');
@@ -491,29 +509,33 @@ export function Settings() {
   }, []);
   useLayoutEffect(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    const has = (el: Element) => words.every((w) => (el.textContent ?? '').toLowerCase().includes(w));
+    const filtering = words.length > 0 || changed;
+    const has = (el: Element) => words.every((w) => (el.textContent ?? '').toLowerCase().includes(w)) && (!changed || el.matches('[data-changed]') || !!el.querySelector('[data-changed]'));
+    // A section's or group's own settings, however deep its layout puts them (a sub-switch goes with its switch).
+    const items = (root: Element) => [...root.querySelectorAll<HTMLElement>('.set-flag, .set-row')].filter((it) => it.parentElement!.closest('.set-flag, .set-row, .set-group, section') === root);
     let any = false;
     const secs = [...(page.current?.querySelectorAll<HTMLElement>(':scope > section') ?? [])];
     for (const sec of secs) sec.id ||= 'set-' + (sec.querySelector(':scope > h3')?.textContent ?? '').toLowerCase().replace(/\W+/g, '-');
     const open = secs.some((s) => s.id === pane) ? pane : secs[0]?.id;
     for (const sec of secs) {
-      const whole = !words.length || has(sec.querySelector('h3') ?? sec);
-      const items = [...sec.querySelectorAll<HTMLElement>(':scope > .set-flag, :scope > .set-row')];
-      for (const it of items) it.hidden = !whole && !has(it);
+      const whole = !filtering || has(sec.querySelector('h3') ?? sec);
+      for (const it of items(sec)) it.hidden = !whole && !has(it);
+      // Anything else in it (a note, Slack's people…): kept while it matches too.
+      for (const el of sec.children as HTMLCollectionOf<HTMLElement>) if (!el.matches('h3, .set-flag, .set-row, .set-group')) el.hidden = !whole && !has(el);
       // A platform's subsection (Checks → Android…): all of it when its name matches, else its matching switches.
-      for (const g of sec.querySelectorAll<HTMLElement>(':scope > .set-group')) {
+      for (const g of sec.querySelectorAll<HTMLElement>('.set-group')) {
         const all = whole || has(g.querySelector('h4') ?? g);
-        for (const it of g.querySelectorAll<HTMLElement>(':scope > .set-flag, :scope > .set-row')) it.hidden = !all && !has(it);
+        for (const it of items(g)) it.hidden = !all && !has(it);
         g.hidden = !all && !has(g);
       }
-      sec.hidden = words.length ? !whole && !has(sec) : sec.id !== open;
+      sec.hidden = filtering ? !whole && !has(sec) : sec.id !== open;
       any ||= !sec.hidden;
     }
     setFound(any);
-    const list = secs.filter((s) => !words.length || !s.hidden).flatMap((sec) => {
+    const list = secs.filter((s) => !filtering || !s.hidden).flatMap((sec) => {
       const name = sec.querySelector(':scope > h3')?.textContent ?? '';
       if (!name) return [];
-      const subs = (sec.hidden ? [] : [...sec.querySelectorAll<HTMLElement>(':scope > .set-group:not([hidden])')]).map((g) => {
+      const subs = (sec.hidden ? [] : [...sec.querySelectorAll<HTMLElement>('.set-group:not([hidden])')]).map((g) => {
         const n = g.querySelector(':scope > h4')?.textContent ?? '';
         g.id ||= 'set-' + n.toLowerCase().replace(/\W+/g, '-');
         return { id: g.id, name: n, sub: true };
@@ -552,12 +574,12 @@ export function Settings() {
   useEffect(() => void fetchIntegrations().then(setInts, (e) => setErr(e.message)), [intTries]);
 
   return (
-    <div role="main" class="page settings" ref={page}>
+    <div role="main" class={`page settings${changed ? ' changed-only' : ''}${q || changed ? ' filtering' : ''}`} ref={page}>
       <nav class="set-toc" aria-label="Settings sections">
         {toc.map((t) => (
           <button
-            class={`${(q || t.sub ? cur === t.id : t.id === (toc.some((x) => x.id === pane) ? pane : toc[0]?.id)) ? 'on' : ''}${t.sub ? ' sub' : ''}`}
-            onClick={() => (q || t.sub ? document.getElementById(t.id)?.scrollIntoView({ block: 'start' }) : pick(t.id))}
+            class={`${(q || changed || t.sub ? cur === t.id : t.id === (toc.some((x) => x.id === pane) ? pane : toc[0]?.id)) ? 'on' : ''}${t.sub ? ' sub' : ''}`}
+            onClick={() => (q || changed || t.sub ? document.getElementById(t.id)?.scrollIntoView({ block: 'start' }) : pick(t.id))}
           >
             <Octicon name={SECTION_ICON[t.name] ?? 'gear'} /> {t.name}
           </button>
@@ -565,9 +587,12 @@ export function Settings() {
       </nav>
       <div class="bar set-bar">
         <h1>Settings</h1>
-        <input type="search" class="set-search" placeholder="Search settings" value={q} onInput={(e) => setQ(e.currentTarget.value)} aria-label="Search settings" />
+        <button class={changed ? 'set-changed on' : 'set-changed'} aria-pressed={changed} title="Only what's off its default (⌥D)" onClick={() => setChanged(!changed)}>
+          Changed
+        </button>
+        <input type="search" class="set-search" placeholder="Search settings" value={q} onInput={(e) => setQ(e.currentTarget.value)} aria-label="Search settings" title="Search settings (⌘F)" />
       </div>
-      {q && !found && <p class="note">No setting matches “{q}”.</p>}
+      {(q || changed) && !found && <p class="note">{q ? `No${changed ? ' changed' : ''} setting matches “${q}”.` : 'Everything is at its default.'}</p>}
 
       <section>
         <h3>Accounts</h3>
@@ -664,9 +689,11 @@ export function Settings() {
         </label>
         <TimeToReview />
         <Weekend />
-        <Flag k="officeHours" initial={false} label="Count only office hours in response times" hint="Typical response, on your reviews and people's pages, leaves weekends out either way. On: only these hours of a workday count, in the reviewer's time zone (from Slack, else yours)." demo>
+        <div class="live-side"><div>
+        <Flag k="officeHours" initial={false} label="Count only office hours in response times" hint="Typical response, on your reviews and people's pages, leaves weekends out either way. On: only these hours of a workday count, in the reviewer's time zone (from Slack, else yours)." pointed>
           <OfficeHours />
         </Flag>
+        </div><PointedPreview first="officeHours" /></div>
       </section>
 
       <section>
@@ -744,8 +771,10 @@ export function Settings() {
             </Flag>
           </Flag>
         </div>
-        <Flag k="indexRight" initial={false} label={`The ${T.PR}'s index on the right`} hint="Files, reviewers, checks and the rest, beside the diff on the right instead of the left." demo />
-        <Flag k="foldImports" initial={true} label="Fold package and import blocks" hint="Kotlin, Java, TypeScript, JavaScript. New packages are still named." demo />
+        <div class="live-side"><div>
+        <Flag k="indexRight" initial={false} label={`The ${T.PR}'s index on the right`} hint="Files, reviewers, checks and the rest, beside the diff on the right instead of the left." pointed />
+        <Flag k="foldImports" initial={true} label="Fold package and import blocks" hint="Kotlin, Java, TypeScript, JavaScript. New packages are still named." pointed />
+        </div><PointedPreview first="indexRight" /></div>
         {/* What's hidden behind one row: one preview for all of these. */}
         <div class="live-group">
           <div class="live-side">
@@ -758,19 +787,21 @@ export function Settings() {
             <HiddenFilesPreview />
           </div>
         </div>
-        <Flag k="dimMoved" initial={true} label="Fold code moved without changes" hint="One row naming where it went." demo />
-        <Flag k="symbolNav" initial={true} label="Where functions and classes are used" hint={`Point at a function or class the ${T.PR} declares (it underlines), then click it, or press ${keyLabel(readBindings(localStorage.getItem('shortcuts') ?? '{}').usages)}: every line naming it, and a repo search.`} demo />
-        <Flag k="splitDiff" initial={false} label="Show diffs side by side" hint={`Also in the View menu under the ${T.PRs_} title.`}  demo />
-        <Flag k="centerDiff" initial={true} label={`Centre the ${T.PR} at a comfortable width`} hint={`Also in the View menu under the ${T.PRs_} title.`} demo>
+        <div class="live-side"><div>
+        <Flag k="dimMoved" initial={true} label="Fold code moved without changes" hint="One row naming where it went." pointed />
+        <Flag k="symbolNav" initial={true} label="Where functions and classes are used" hint={`Point at a function or class the ${T.PR} declares (it underlines), then click it, or press ${keyLabel(readBindings(localStorage.getItem('shortcuts') ?? '{}').usages)}: every line naming it, and a repo search.`} pointed />
+        <Flag k="splitDiff" initial={false} label="Show diffs side by side" hint={`Also in the View menu under the ${T.PRs_} title.`} pointed />
+        <Flag k="centerDiff" initial={true} label={`Centre the ${T.PR} at a comfortable width`} hint={`Also in the View menu under the ${T.PRs_} title.`} pointed>
           <CenterCols />
-          <Flag k="centerFit" initial={false} label="Fill the window when a line in the diff is wider than that"  demo />
+          <Flag k="centerFit" initial={false} label="Fill the window when a line in the diff is wider than that" pointed />
         </Flag>
-        <Flag k="fileFooter" initial={false} label="Show a bar at the end of each file" hint="Name, Comment and Viewed, as in the header."  demo />
-        <Flag k="richMarkdown" initial={true} label="Show documents, tables, notebooks, diagrams, 3D models and maps rendered" hint="Comment on any block, row, cell or line, or a map feature. <> beside a file shows its source." demo>
-          <Flag k="strikeRemoved" initial={false} label="Strike through removed text"   demo />
+        <Flag k="fileFooter" initial={false} label="Show a bar at the end of each file" hint="Name, Comment and Viewed, as in the header." pointed />
+        <Flag k="richMarkdown" initial={true} label="Show documents, tables, notebooks, diagrams, 3D models and maps rendered" hint="Comment on any block, row, cell or line, or a map feature. <> beside a file shows its source." pointed>
+          <Flag k="strikeRemoved" initial={false} label="Strike through removed text" pointed />
         </Flag>
         <MermaidLayout />
-        <Flag k="previewImages" initial={true} label="Show images and vector drawables as pictures" demo />
+        <Flag k="previewImages" initial={true} label="Show images and vector drawables as pictures" pointed />
+        </div><PointedPreview first="dimMoved" /></div>
       </section>
 
       <section>
@@ -896,11 +927,13 @@ export function Settings() {
 
       <section>
         <h3>Appearance</h3>
-        <Flag k="glass" initial={true} label="Glass" hint="Translucent bars and pop-ups. Off with Reduce transparency."  demo />
+        <div class="live-side"><div>
+        <Flag k="glass" initial={true} label="Glass" hint="Translucent bars and pop-ups. Off with Reduce transparency."  pointed />
         <TagStyle />
-        {hasOsAccent() && <Flag k="osAccent" initial={true} label="macOS's accent colour" hint="For links, focus and what's selected, as System Settings → Appearance has it; darker or lighter where it wouldn't read." demo />}
-        <Flag k="themeColors" initial={true} label="Theme colours for LGTM's marks" hint="Warnings and findings in the theme's colours. Solid badges keep LGTM's." demo />
-        <Flag k="relativeTimes" initial={true} label="Relative times" hint="The exact time shows on hover." demo />
+        {hasOsAccent() && <Flag k="osAccent" initial={true} label="macOS's accent colour" hint="For links, focus and what's selected, as System Settings → Appearance has it; darker or lighter where it wouldn't read." pointed />}
+        <Flag k="themeColors" initial={true} label="Theme colours for LGTM's marks" hint="Warnings and findings in the theme's colours. Solid badges keep LGTM's." pointed />
+        <Flag k="relativeTimes" initial={true} label="Relative times" hint="The exact time shows on hover." pointed />
+        </div><PointedPreview first="glass" /></div>
         <div class="set-row">
           <span>
             Colour theme
@@ -1214,37 +1247,43 @@ function ThemeGallery({ look }: { look: Look }) {
 
 // Viewed marks (each file's eye, the index's ticks and counts, the plan's bars): shown, hidden on small PRs, or hidden.
 // Hidden, nothing is marked or collapsed by them; GitHub keeps what was marked.
+pairs.viewedMarks = function ViewedPair() {
+  const [v, set] = useStoredValue('viewedMarks', 'show');
+  return <DemoPair k="viewedMarks" active={v !== 'show'} pick={(o) => set(o ? 'hide' : 'show')} />;
+};
 function ViewedMarks() {
   const [v, set] = useStoredValue('viewedMarks', 'show');
   return (
-    <div class="set-flag with-demo">
+    <div class="set-flag" data-changed={v !== 'show' || undefined} {...pointable('viewedMarks')}>
       <label class="set-row">
-        <span>Viewed marks</span>
+        <span>Viewed marks{v !== 'show' && <Reset to="Shown" back={() => set('show')} />}</span>
         <Select value={v} onChange={(e) => set(e.currentTarget.value)}>
           <option value="show">Shown</option>
           <option value="small">Hidden on small {T.PRs} (under 10 files on show)</option>
           <option value="hide">Hidden</option>
         </Select>
       </label>
-      <DemoPair k="viewedMarks" active={v !== 'show'} pick={(o) => set(o ? 'hide' : 'show')} />
     </div>
   );
 }
 
 // The centred PR's width, in columns of code.
+pairs.mermaidLayout = function MermaidPair() {
+  const [layout, set] = useStoredValue('mermaidLayout', 'elk');
+  return <DemoPair k="mermaidLayout" active={layout === 'dagre'} pick={(dagre) => set(dagre ? 'dagre' : 'elk')} names={['ELK', 'Dagre']} />;
+};
 function MermaidLayout() {
   const [layout, set] = useStoredValue('mermaidLayout', 'elk');
   return (
-    <div class="set-flag with-demo">
+    <div class="set-flag" data-changed={layout !== 'elk' || undefined} {...pointable('mermaidLayout')}>
       <div class="set-row">
-        <span>Mermaid layout</span>
+        <span>Mermaid layout{layout !== 'elk' && <Reset to="ELK" back={() => set('elk')} />}</span>
         <span class="set-seg" role="radiogroup" aria-label="Mermaid layout">
           {([['elk', 'ELK'], ['dagre', 'Dagre']] as const).map(([v, name]) => (
             <button role="radio" aria-checked={layout === v} class={layout === v ? 'on' : ''} onClick={() => set(v)}>{name}</button>
           ))}
         </span>
       </div>
-      <DemoPair k="mermaidLayout" active={layout === 'dagre'} pick={(dagre) => set(dagre ? 'dagre' : 'elk')} names={['ELK', 'Dagre']} />
     </div>
   );
 }
@@ -2027,6 +2066,7 @@ function LaunchAtLogin() {
   return (
     <div class="set-group">
       <h4>Mac app</h4>
+      <div class="live-side"><div>
       <label class="set-row">
         <input
           type="checkbox"
@@ -2041,17 +2081,17 @@ function LaunchAtLogin() {
           Launch at login
         </span>
       </label>
-      <div class="set-flag with-demo">
+      <div class="set-flag" data-changed={!menuBar || undefined} {...pointable('menuBar')}>
         <label class="set-row">
           <input type="checkbox" checked={menuBar} onChange={toggleMenuBar} />
           <span>
-            Show in the menu bar
+            Show in the menu bar{!menuBar && <Reset to="on" back={toggleMenuBar} />}
             <small>{T.PRs} waiting on you beside the icon; its menu lists them and starts review mode.</small>
           </span>
         </label>
-        <DemoPair k="menuBar" active={menuBar} pick={toggleMenuBar} />
       </div>
-      <Flag k="badgeInbox" initial={false} label="Count your inbox on the Dock badge" hint="Replies and mentions waiting on you join its count." demo />
+      <Flag k="badgeInbox" initial={false} label="Count your inbox on the Dock badge" hint="Replies and mentions waiting on you join its count." pointed />
+      </div><PointedPreview first="menuBar" /></div>
     </div>
   );
 }
