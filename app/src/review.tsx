@@ -950,11 +950,22 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   const [sinceData, setSinceData] = useState<{ status: string; files: File[]; body?: string } | null>(null);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [pending, setPending] = useState<PendingReview | null>(null); // my review in progress on GitHub
-  // An agent's findings put in it while this PR is open (agentreview.ts): shown as they land, so Finish review sends what you see.
+  // An agent's findings put in it while this PR is open (agentreview.ts): shown as they land; and on coming back to lgtm,
+  // asked again (one started on the site or another Mac), its threads loaded again when it changed. So Finish review
+  // sends what you see.
+  const pendingRef = useRef(pending);
+  pendingRef.current = pending;
   useEffect(() => {
-    const landed = (e: Event) => (e as CustomEvent<string>).detail === `${repo}#${n}` && void Promise.all([getThreads(repo, n), getPendingReview(repo, n)]).then(([t, p]) => (setThreads(t), setPending(p)), () => {});
+    const reload = () => void Promise.all([getThreads(repo, n), getPendingReview(repo, n)]).then(([t, p]) => (setThreads(t), setPending(p)), () => {});
+    const landed = (e: Event) => (e as CustomEvent<string>).detail === `${repo}#${n}` && reload();
+    const back = () =>
+      void getPendingReview(repo, n).then((p) => {
+        const was = pendingRef.current;
+        if (p?.id !== was?.id || p?.count !== was?.count) reload();
+      }, () => {});
     addEventListener('lgtm:pending', landed);
-    return () => removeEventListener('lgtm:pending', landed);
+    addEventListener('focus', back);
+    return () => (removeEventListener('lgtm:pending', landed), removeEventListener('focus', back));
   }, [repo, n]);
   const pendingNow = pending; // as this render has it (submit's own copy may be fresher)
   const [discarding, setDiscarding] = useState(false);
