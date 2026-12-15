@@ -1148,9 +1148,7 @@ mark.wd-add { background: var(--wd-add); color: inherit; padding: 0; }
 .set-sources li { margin: 2px 0; }
 .set-pace input[type=range] { width: 220px; }
 .idle.old { color: var(--warnfg); }
-.set-head { display: flex; align-items: center; gap: 12px; max-width: 720px; margin: 30px 0 16px; } /* its title 32px below the bar as every page's (the search beside it is 4px taller) */
-.set-head h2 { margin: 0; flex: 1; }
-.set-search { width: 240px; padding: 4px 10px; }
+.set-bar input.set-search { flex: none; width: 240px; padding: 4px 10px; }
 .settings [hidden] { display: none !important; }
 /* What's new, once after an update */
 .whats-new-back { position: fixed; inset: 0; z-index: 70; display: flex; justify-content: center; align-items: flex-start; padding-top: 10vh; background: rgb(0 0 0 / .3); }
@@ -1259,16 +1257,19 @@ html.own-scrollbar::-webkit-scrollbar { display: none; }
 .scroll-marks .m-await { background: var(--accent); height: 8px; margin-top: -4px; z-index: 1; }
 .scroll-marks .m-draft { background: #d4a72c; z-index: 1; }
 /* Settings: a side panel of its sections, beside them (gone when the window is narrow). */
-.settings { display: grid; grid-template-columns: 176px minmax(0, 960px); column-gap: 28px; max-width: calc(960px + 204px); } /* its section list wide enough for Keyboard shortcuts on one line */
+.settings { display: grid; grid-template-columns: 176px minmax(0, 960px) minmax(0, 1fr); column-gap: 28px; max-width: none; } /* the last column: room for the header to run across */ /* its section list wide enough for Keyboard shortcuts on one line */
 .settings > :not(.set-toc) { grid-column: 2; }
-.set-toc { grid-column: 1; grid-row: 1 / span 100; align-self: start; position: sticky; top: calc(var(--nav) + 16px); display: grid; gap: 1px; padding-top: 16px; } /* its first row level with the title */
+/* Settings' title and search: a header as the PR's (.bar), across the page, staying on top. */
+.settings > .set-bar { grid-column: 1 / -1; grid-row: 1; margin: 0 -16px 16px; }
+.settings .live-preview { top: calc(var(--nav) + var(--bar) + 8px); }
+.set-toc { grid-column: 1; grid-row: 2 / span 100; align-self: start; position: sticky; top: calc(var(--nav) + var(--bar) + 16px); display: grid; gap: 1px; }
 .set-toc button { padding: 5px 10px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: calc(13px * var(--ts)); text-align: left; }
 .set-toc button:hover { color: var(--fg); background: var(--soft); }
 .set-toc button { display: flex; align-items: center; gap: 8px; }
 .set-toc .octicon, .set-toc-glyph { flex: none; width: 16px; text-align: center; opacity: .8; }
 .settings h4 { margin: 16px 0 8px; font-size: calc(13px * var(--ts)); color: var(--fg); }
 .set-toc button.on { color: var(--fg); background: var(--soft); font-weight: 600; }
-.settings > section { scroll-margin-top: calc(var(--nav) + 16px); }
+.settings > section { scroll-margin-top: calc(var(--nav) + var(--bar) + 16px); }
 @media (max-width: 900px) { .settings { display: block; } .set-toc { display: none; } }
 .scroll-marks .m-view { position: absolute; left: 0; right: 0; cursor: grab; min-height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--fg) 26%, transparent); border: 1px solid color-mix(in srgb, var(--fg) 38%, transparent); box-sizing: border-box; }
 .scroll-marks .m-view.glide { transition: top var(--move) var(--ease), height var(--move) var(--ease); }
@@ -1707,7 +1708,7 @@ html.glass .demo-solid .bar button:not(.primary) { background: var(--bg); border
 .preflight ul { margin: 0 0 8px; padding-left: 18px; }
 .preflight .row { display: flex; gap: 6px; justify-content: flex-end; }
 /* Settings → Checks: a platform's subsection, and its entry in the list, indented under Checks */
-.settings .set-group { margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--border); scroll-margin-top: calc(var(--nav) + 16px); }
+.settings .set-group { margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--border); scroll-margin-top: calc(var(--nav) + var(--bar) + 16px); }
 .settings .set-group > h4 { margin: 0 0 8px; display: flex; align-items: center; gap: 6px; }
 .set-toc button.sub { padding-left: 30px; font-size: calc(12px * var(--ts)); }
 .settings .set-group > p, .settings .set-group > .set-row { max-width: 720px; }

@@ -8,6 +8,7 @@ import { composing, faceOf, knownRepos, recentPRs, repoLabel, shownName, teamLab
 import { Octicon } from './tags.tsx';
 import { ACTIONS, keyLabel, readBindings } from './keys.ts';
 import { isPerson, toPerson } from './person.tsx';
+import SETTINGS from 'virtual:settings-index';
 
 // The words of the site on show: GitHub's PRs and teams, or GitLab's MRs and groups (the avatar's menu; switching reloads).
 const T = term();
@@ -75,11 +76,27 @@ function entries(queue: QueueItem[]): Entry[] {
   const home = { kind: 'Action', label: 'Home', sub: '⇧⌘H', run: () => dispatchEvent(new CustomEvent('lgtm:menu', { detail: 'home' })) }; // the start page
   // Settings → Coding agents → Learn your review guide: from your past reviews, at once (it says when it's done).
   const guide = guideOn() ? [{ kind: 'Action', label: 'Learn your review guide from your past reviews', sub: '', run: () => void learnFromHistory().catch((e: Error) => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Couldn't update your review guide: ${e.message}` } }))) }] : [];
-  return [...pushed, ...recent.slice(0, 8), home, ...files, ...index, ...recent.slice(8), ...prs, ...people.values(), ...teams, ...repos, ...actions, ...guide]; // the latest few first, as a browser's box has them
+  // Settings' switches: opens its section at it, flashing.
+  const fill = (s: string) => s.replace(/\$\{T\.(\w+)\}/g, (_, w) => (T as Record<string, string>)[w]);
+  const settings = SETTINGS.map(([k, label, sec]) => ({ kind: 'Setting', label: fill(label), sub: sec ? `Settings → ${fill(sec)}` : 'Settings', run: () => showSetting(k) }));
+  return [...pushed, ...recent.slice(0, 8), home, ...files, ...index, ...recent.slice(8), ...prs, ...people.values(), ...teams, ...repos, ...actions, ...guide, ...settings]; // the latest few first, as a browser's box has them
+}
+
+// Settings at a switch: its section picked (lgtm:settings-show), scrolled to and flashed, once Settings is on show.
+function showSetting(k: string) {
+  location.hash = '/settings';
+  let tries = 0;
+  const go = () => {
+    const el = document.getElementById('flag-' + k);
+    if (!el) return void (tries++ < 40 && setTimeout(go, 50));
+    dispatchEvent(new CustomEvent('lgtm:settings-show', { detail: el }));
+    requestAnimationFrame(() => (el.scrollIntoView({ block: 'center' }), el.classList.remove('flash'), void el.offsetWidth, el.classList.add('flash')));
+  };
+  go();
 }
 
 // A row's kind as an icon (its name on hover): a file, a PR, an action, a section of the index…
-const KIND_ICON: Record<string, string> = { Repo: 'repo', Team: 'people', Group: 'people', Search: 'search', Open_: 'git-pull-request', Draft: 'git-pull-request-draft', Closed: 'git-pull-request-closed', Merged: 'git-merge', File: 'file', Recent: 'history', Action: 'command-palette', Open: 'link-external', Person: 'person', Reviewers: 'person', Assignees: 'person', Conversation: 'comment-discussion', Checks: 'dot-fill', Files: 'file', Labels: 'tag', Milestone: 'milestone', Commits: 'git-commit' };
+const KIND_ICON: Record<string, string> = { Setting: 'gear', Repo: 'repo', Team: 'people', Group: 'people', Search: 'search', Open_: 'git-pull-request', Draft: 'git-pull-request-draft', Closed: 'git-pull-request-closed', Merged: 'git-merge', File: 'file', Recent: 'history', Action: 'command-palette', Open: 'link-external', Person: 'person', Reviewers: 'person', Assignees: 'person', Conversation: 'comment-discussion', Checks: 'dot-fill', Files: 'file', Labels: 'tag', Milestone: 'milestone', Commits: 'git-commit' };
 const kindIcon = (k: string) => KIND_ICON[k] ?? (/^New /.test(k) ? 'plus' : /^(PR|MR)$/.test(k) ? 'git-pull-request' : 'dot-fill');
 
 // Every word of the query, in any order, somewhere in the entry.

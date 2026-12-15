@@ -28,6 +28,19 @@ function hljsLanguages() {
   return `export const alias = ${JSON.stringify(alias)};\nexport const load = {${loaders}};`;
 }
 
+// Settings' switches for ⌘K: [key, label, section], read from settings.tsx (labels keep `${T.PR}` for the page to fill in).
+function settingsIndex() {
+  let sec = '';
+  const out: string[][] = [];
+  for (const l of readFileSync(new URL('./src/settings.tsx', import.meta.url), 'utf8').split('\n')) {
+    sec = l.match(/^ {8}<h3>(.+)<\/h3>/)?.[1].replace('{T.PR}', '${T.PR}') ?? (/^(export )?function /.test(l) ? '' : sec);
+    const f = l.match(/<Flag k="(\w+)"[^>]*? label=(?:"([^"]+)"|\{`([^`]+)`\})/);
+    const label = f && (f[2] ?? f[3]);
+    if (label && !/\$\{(?!T\.)/.test(label)) out.push([f[1], label, sec]);
+  }
+  return `export default ${JSON.stringify(out)};`;
+}
+
 export default defineConfig({
   plugins: [
     // The licenses of everything lgtm includes (scripts/notices.mjs), shipped with the UI: the app and the CLI both carry it.
@@ -42,6 +55,11 @@ export default defineConfig({
       name: 'hljs-languages',
       resolveId: (id) => (id === 'virtual:hljs-languages' ? '\0hljs-languages' : undefined),
       load: (id) => (id === '\0hljs-languages' ? hljsLanguages() : undefined),
+    },
+    {
+      name: 'settings-index',
+      resolveId: (id) => (id === 'virtual:settings-index' ? '\0settings-index' : undefined),
+      load: (id) => (id === '\0settings-index' ? settingsIndex() : undefined),
     },
   ],
   // light-dark() kept as written (the minifier otherwise rewrites it for older browsers, into variables an inline

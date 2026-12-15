@@ -13,7 +13,7 @@ import { slackPresence, type SlackPresence, own, ago, personKey, viewAs, ask, us
 import { StatusSelect } from './merge.tsx';
 import { estimateLabel, STEPS, stepOrder, stepIcon, type StepKey } from './files.ts';
 import { ACTIONS, FIXED, INBOX_ACTIONS, keyLabel, keyOf, readBindings, RESERVED, useBindings, useInboxKeys, type Action } from './keys.ts';
-import { DemoPair, HiddenFilesPreview, LivePreview, NamesPreview, liveArea } from './demos.tsx';
+import { DemoPair, HiddenFilesPreview, LivePreview, NamesPreview, PrListPreview, liveArea } from './demos.tsx';
 import { SlackPreview } from './emojibox.tsx';
 import { highlightCode } from './highlight.ts';
 import { CODE_FONTS, CODE_DEFAULT, CODE_THEMES, TEXT_DEFAULT, useCodeLook, allThemes, saveTheme, setTrial, hasOsAccent } from './look.ts';
@@ -348,7 +348,7 @@ const liveProps = (area?: string) => area ? { onPointerEnter: () => liveArea(are
 function Flag({ k, initial, label, hint, demo, live, children }: { k: string; initial: boolean; label: string; hint?: string; demo?: boolean; live?: string; children?: preact.ComponentChildren }) {
   const [on, toggle] = useStoredFlag(k, initial);
   return (
-    <div class={demo ? 'set-flag with-demo' : 'set-flag'} {...liveProps(live)}>
+    <div id={'flag-' + k} class={demo ? 'set-flag with-demo' : 'set-flag'} {...liveProps(live)}>
       <label class="set-row">
         <input type="checkbox" checked={on} onChange={toggle} />
         <span>
@@ -538,8 +538,8 @@ export function Settings() {
           </button>
         ))}
       </nav>
-      <div class="set-head">
-        <h2>Settings</h2>
+      <div class="bar set-bar">
+        <h1>Settings</h1>
         <input type="search" class="set-search" placeholder="Search settings" value={q} onInput={(e) => setQ(e.currentTarget.value)} aria-label="Search settings" />
       </div>
       {q && !found && <p class="note">No setting matches “{q}”.</p>}
@@ -610,12 +610,15 @@ export function Settings() {
 
       <section>
         <h3>{T.PR} list</h3>
-        <Flag k="sortByPriority" initial={true} label="Most urgent first" hint={`In each group, by the highest priority of a ${T.PR}'s Jira tickets or labels (its own and its issues': P1, priority: high…), then people's before bots', then the longest-waiting. Off: latest activity first.`} demo />
-        <Flag k="reviewAssignedPeople" initial={false} label={`Review the ${T.PRs} people assign to you`} hint={`A bot's ${T.PR} assigned to you is always yours to review and merge. On: someone's too, in Your ${T.PRs}. Off: you've taken it over, so others review it and you merge it.`} demo />
-        <Flag k="showDrafts" initial={false} label={`Show other people's draft ${T.PRs}`} hint="Yours always show."  demo />
-        <Flag k="hideEmptyGroups" initial={true} label="Hide empty groups" hint={`"Needs your review" says when it's clear, and a tab with nothing in it shows no 0.`} demo />
-        <Flag k="gitlabTodoSync" initial={true} label="Mark GitLab to-dos done from the inbox" hint="Done in the inbox clears the to-do on GitLab too." />
-        <Flag k="muteApproved" initial={true} label={`Mute replies and mentions on ${T.PRs} you've approved`} hint="While your latest review is an approval. New commits that dismiss it bring them back." demo />
+        <div class="live-group">
+          <PrListPreview />
+          <Flag k="sortByPriority" initial={true} label="Most urgent first" hint={`In each group, by the highest priority of a ${T.PR}'s Jira tickets or labels (its own and its issues': P1, priority: high…), then people's before bots', then the longest-waiting. Off: latest activity first.`} />
+          <Flag k="reviewAssignedPeople" initial={false} label={`Review the ${T.PRs} people assign to you`} hint={`A bot's ${T.PR} assigned to you is always yours to review and merge. On: someone's too, in Your ${T.PRs}. Off: you've taken it over, so others review it and you merge it.`} />
+          <Flag k="showDrafts" initial={false} label={`Show other people's draft ${T.PRs}`} hint="Yours always show." />
+          <Flag k="hideEmptyGroups" initial={true} label="Hide empty groups" hint={`"Needs your review" says when it's clear, and a tab with nothing in it shows no 0.`} />
+          <Flag k="gitlabTodoSync" initial={true} label="Mark GitLab to-dos done from the inbox" hint="Done in the inbox clears the to-do on GitLab too." />
+          <Flag k="muteApproved" initial={true} label={`Mute replies and mentions on ${T.PRs} you've approved`} hint="While your latest review is an approval. New commits that dismiss it bring them back." />
+        </div>
         <label class="set-row">
           <span>
             {T.Team} to watch
@@ -700,9 +703,9 @@ export function Settings() {
           <Flag k="oldLineNumbers" initial={false} label="Show old line numbers too" live="oldnums" />
           <Flag k="trimIndent" initial={true} label="Leave out the indentation a file's lines share" hint="More room for long lines. Copies and comments keep the real text." live="indent" />
           <Flag k="renderDocs" initial={true} label="Render doc comments" hint="KDoc, Javadoc and JSDoc, like IntelliJ's reader mode." live="docs">
-            <Flag k="renderEditedDocs" initial={true} label="Edited ones too" hint="Changes highlighted."  demo />
-            <Flag k="renderLineComments" initial={true} label="Line comments too" hint="Runs of // or # lines. Commented-out code stays source." demo>
-              <Flag k="renderSingleComments" initial={true} label="Single comment lines too"   demo />
+            <Flag k="renderEditedDocs" initial={true} label="Edited ones too" hint="Changes highlighted." live="edited" />
+            <Flag k="renderLineComments" initial={true} label="Line comments too" hint="Runs of // or # lines. Commented-out code stays source." live="linecomments">
+              <Flag k="renderSingleComments" initial={true} label="Single comment lines too" live="single" />
             </Flag>
           </Flag>
         </div>

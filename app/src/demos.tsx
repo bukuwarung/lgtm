@@ -175,66 +175,6 @@ export const DEMOS: Record<string, Demo> = {
     off: <Diagram layout="elk" />,
     on: <Diagram layout="dagre" />,
   },
-  hideArchivedSpecs: {
-    title: 'Hide archived specs',
-    off: (
-      <>
-        <File path="docs/specs/payment-retries.md" add={24} del={2} />
-        <File path="docs/specs/archive/payment-retries-v1.md" add={180} del={0} />
-      </>
-    ),
-    on: (
-      <>
-        <File path="docs/specs/payment-retries.md" add={24} del={2} />
-        <button class="gen-row">1 archived spec hidden. <span class="gen-show">Show</span></button>
-      </>
-    ),
-  },
-  hideGenerated: {
-    title: 'Hide generated files',
-    off: (
-      <>
-        <File path="OrderRepository.kt" add={42} del={3} />
-        <File path="build/generated/OrderDto.kt" add={380} del={0} />
-        <File path="build/generated/OrderQueries.kt" add={512} del={41} />
-      </>
-    ),
-    on: (
-      <>
-        <File path="OrderRepository.kt" add={42} del={3} />
-        <button class="gen-row">2 generated files hidden. <span class="gen-show">Show</span></button>
-      </>
-    ),
-  },
-  hideNoDiff: {
-    title: 'Hide files moved without changes',
-    off: (
-      <>
-        <File path="orders/OrderRepository.kt" add={42} del={3} />
-        <File path="orders/ui/OrderRow.kt" st="renamed" add={0} del={0} />
-        <File path="orders/ui/OrderList.kt" st="renamed" add={0} del={0} />
-      </>
-    ),
-    on: (
-      <>
-        <File path="orders/OrderRepository.kt" add={42} del={3} />
-        <button class="gen-row">2 files renamed or moved without changes hidden. <span class="gen-show">Show</span></button>
-      </>
-    ),
-  },
-  collapseDeleted: {
-    title: 'Collapse deleted files',
-    off: (
-      <File path="LegacyCheckout.kt" st="removed" add={0} del={120}>
-        <Rows rows={[['-', 1, '', 'class LegacyCheckout {'], ['-', 2, '', '    fun pay(order: Order) {'], ['-', 3, '', '        // …'], ['-', 4, '', '    }']]} />
-      </File>
-    ),
-    on: (
-      <File path="LegacyCheckout.kt" st="removed" add={0} del={120}>
-        <button class="collapsed-row">Deleted. <span class="collapsed-show">Show its 120 lines</span></button>
-      </File>
-    ),
-  },
   dimMoved: {
     title: 'Fold code moved without changes',
     off: (
@@ -400,6 +340,9 @@ export const liveArea = (area: string) => dispatchEvent(new CustomEvent('lgtm:li
 const LIVE_DOC = `/**
  * Tells the owner the order is paid.
  */`;
+const LIVE_RUN = ['// Retried by the queue, so a failure', "// here doesn't lose the order."];
+const LIVE_ONE = '// Only items still in stock';
+const proseCell = (html: string, one = false) => `<div class="doc-render${one ? ' doc-one' : ''}" style="width: calc(100% - 3ch)"><div class="md">${html}</div></div>`;
 export function LivePreview() {
   const [lit, setLit] = useState('');
   useEffect(() => {
@@ -409,6 +352,9 @@ export function LivePreview() {
   }, []);
   const [words] = useStoredFlag('wordDiff', true);
   const [docs] = useStoredFlag('renderDocs', true);
+  const [edited] = useStoredFlag('renderEditedDocs', true);
+  const [lineDocs] = useStoredFlag('renderLineComments', true);
+  const [single] = useStoredFlag('renderSingleComments', true);
   const [oldNums] = useStoredFlag('oldLineNumbers', false);
   const [trim] = useStoredFlag('trimIndent', true);
   const [rb] = useStoredFlag('rainbowBrackets', true);
@@ -419,24 +365,28 @@ export function LivePreview() {
     const h = plain(word && words ? mark(code, word, cls!) : kt(code));
     return rb ? rainbow(h) : h;
   };
-  type L = [k: '+' | '-' | ' ', old: number | '', now: number | '', html: string, area: string];
+  type L = [k: '+' | '-' | ' ' | 'e', old: number | '', now: number | '', html: string, area: string];
+  const src = (l: string) => html(pad + '    ' + l);
   const rows: L[] = [
-    ...(docs
-      ? ([['+', '', 39, `<div class="doc-render" style="width: calc(100% - 3ch)">${docHtml(LIVE_DOC + '\nfun x()')}</div>`, 'lines docs']] as L[])
-      : splitLines(plain(kt(LIVE_DOC))).map((l, i): L => ['+', '', 37 + i, l, 'lines docs'])),
+    // An edited doc comment (one word added), a run of line comments and a single one, as the doc switches draw them.
+    ...(docs && edited
+      ? ([['e', 37, 37, proseCell(`<p>Tells the owner the order <span class="doc-chg">is paid</span>.</p>`), 'lines docs edited']] as L[])
+      : ([[' ', 37, 37, plain(kt('/**')), 'lines docs edited'], ['-', 38, '', plain(kt(' * Tells the owner the order.')), 'lines docs edited'], ['+', '', 38, plain(kt(LIVE_DOC.split('\n')[1])), 'lines docs edited'], [' ', 39, 39, plain(kt(' */')), 'lines docs edited']] as L[])),
     [' ', 40, 40, html(pad + 'if (paid) {'), ''],
     ['-', 41, '', html(pad + '    notify(owner)', 'owner', 'wd-del'), 'lines'],
     ['+', '', 41, html(pad + '    notify(owner, PUSH)', ', PUSH', 'wd-add'), 'lines'],
-    ['+', '', 42, html(pad + '    log(items.count { (it.qty > 0) })'), 'lines brackets'],
-    [' ', 42, 43, html(pad + '}'), ''],
+    ...(docs && lineDocs ? ([['+', '', 42, proseCell(`<p>Retried by the queue, so a failure here doesn't lose the order.</p>`), 'lines docs linecomments']] as L[]) : LIVE_RUN.map((l, i): L => ['+', '', 42 + i, src(l), 'lines docs linecomments'])),
+    ['+', '', 44, docs && lineDocs && single ? proseCell('<p>Only items still in stock</p>', true) : src(LIVE_ONE), 'lines docs single'],
+    ['+', '', 45, src('log(items.count { (it.qty > 0) })'), 'lines brackets'],
+    [' ', 42, 46, html(pad + '}'), ''],
   ];
   return (
     <div class="live-preview" aria-label="Preview" role="img" data-flash={lit || undefined}>
-      <File path="OrderNotifier.kt" add={docs ? 3 : 5} del={1}>
+      <File path="OrderNotifier.kt" add={6} del={2}>
         <table class={oldNums ? 'diff' : 'diff one-num'}>
           <tbody>
             {rows.map(([k, o, n, h, area]) => (
-              <tr class={`ln${k === '+' ? ' a' : k === '-' ? ' d' : ''}`} {...at(area)}>
+              <tr class={`ln${k === '+' ? ' a' : k === '-' ? ' d' : k === 'e' ? ' doc edited' : ''}`} {...at(area)}>
                 <td class="num" {...at('oldnums')}>{o}</td>
                 <td class="num" {...at('oldnums')} data-old={n === '' ? o : undefined}>{n}</td>
                 <td class="code" {...at(k === ' ' ? 'indent' : 'indent signs')} dangerouslySetInnerHTML={{ __html: h }} />
@@ -1214,8 +1164,6 @@ const half = (n: number | '', code: string | null, k: '' | 'a' | 'd') => (
   </>
 );
 const BRACKETS = 'val total = items.filter { (it.qty > 0) }.sumOf { (it.price * it.qty) }';
-const LINE_COMMENT = ['// Retries a failed charge up to three times, waiting', '// longer each time, so a short outage doesn\'t fail the order.', 'suspend fun charge(order: Order) = retry(times = 3) {'];
-const proseRow = (n: number, html: string): Row => ['+', '', n, `<div class="doc-render" style="width: calc(100% - 3ch)"><div class="md">${html}</div></div>`];
 const footer = (name: string) => (
   <footer class="file-f">
     <span class="file-f-name">{name}</span>
@@ -1277,37 +1225,6 @@ Object.assign(DEMOS, {
     off: <File path="Cart.kt" add={1} del={0}><Rows rows={[['+', '', 7, `<span>${kt(BRACKETS).replace(/<span class="rb\d">([^<]*)<\/span>/g, '$1')}</span>`]]} /></File>, // without: the highlighter's own colours
     on: <File path="Cart.kt" add={1} del={0}><Rows rows={[['+', '', 7, `<span>${rainbow(kt(BRACKETS))}</span>`]]} /></File>,
   },
-  renderLineComments: {
-    title: 'Line comments rendered too',
-    off: <File path="Payments.kt" add={3} del={0}><Rows rows={LINE_COMMENT.map((l, i) => ['+', '', 30 + i, l] as Row)} /></File>,
-    on: (
-      <File path="Payments.kt" add={3} del={0}>
-        <Rows rows={[proseRow(30, "<p>Retries a failed charge up to three times, waiting longer each time, so a short outage doesn't fail the order.</p>"), ['+', '', 32, LINE_COMMENT[2]]]} />
-      </File>
-    ),
-  },
-  renderSingleComments: {
-    title: 'Single comment lines too',
-    off: <File path="Payments.kt" add={2} del={0}><Rows rows={[['+', '', 40, '// Gateway limit: 3 calls a second'], ['+', '', 41, 'private val limiter = RateLimiter(3)']]} /></File>,
-    on: (
-      <File path="Payments.kt" add={2} del={0}>
-        <Rows rows={[['+', '', 40, '<div class="doc-render doc-one" style="width: calc(100% - 3ch)"><div class="md"><p>Gateway limit: 3 calls a second</p></div></div>'], ['+', '', 41, 'private val limiter = RateLimiter(3)']]} />
-      </File>
-    ),
-  },
-  renderEditedDocs: {
-    title: 'Edited doc comments rendered too',
-    off: (
-      <File path="Pricing.kt" add={1} del={1}>
-        <Rows rows={[[' ', 20, 20, '/**'], ['-', 21, '', ' * Sums the [Item] prices in the cart.'], ['+', '', 21, ' * Sums the [Item] prices in the cart, after discounts.'], [' ', 22, 22, ' */']]} />
-      </File>
-    ),
-    on: (
-      <File path="Pricing.kt" add={1} del={1}>
-        <table class="diff"><tbody><tr class="ln doc edited"><td class="num">20</td><td class="num">20</td><td class="code"><div class="doc-render" style="width: calc(100% - 3ch)"><div class="md"><p>Sums the <code>Item</code> prices in the cart<span class="doc-chg">, after discounts</span>.</p></div></div></td></tr></tbody></table>
-      </File>
-    ),
-  },
   strikeRemoved: {
     title: 'Strike through removed text',
     off: <div class="demo-nostrike"><File path="docs/rollout.md" add={0} del={1}><div class="md demo-md"><p>Ship behind the <code>orders_v2</code> flag.</p><div class="removed"><pre>Keep the old screen as a fallback.</pre></div></div></File></div>,
@@ -1359,11 +1276,6 @@ const URGENT = {
 };
 // A person's PR assigned to you: taken over (it needs a reviewer), or yours to review first.
 const HANDED = listItem('Retry failed payments with backoff', 'rina', 'acme/shop#412', [['', <Tg i="assigned" t="assigned to you" />]]);
-DEMOS.reviewAssignedPeople = {
-  title: `${T.PRs} people assign to you`,
-  off: <div class="demo-list">{agentGroup('m-nobody', 'Need reviewer', [HANDED])}</div>,
-  on: <div class="demo-list">{agentGroup('m-review', 'Needs your review', [HANDED])}</div>,
-};
 // The PR page's layout: the index (files, reviewers, checks) beside the diff, left or right.
 const LAYOUT = (right: boolean) => (
   <div class={`demo-layout${right ? ' right' : ''}`}>
@@ -1372,12 +1284,22 @@ const LAYOUT = (right: boolean) => (
   </div>
 );
 DEMOS.indexRight = { title: 'Where the index sits', off: LAYOUT(false), on: LAYOUT(true) };
-DEMOS.sortByPriority = {
-  title: 'Most urgent first',
-  off: <div class="demo-list">{agentGroup('needs', 'Needs your review', [URGENT.bump, URGENT.typo, URGENT.crash, URGENT.export])}</div>,
-  on: <div class="demo-list">{agentGroup('needs', 'Needs your review', [URGENT.crash, URGENT.export, URGENT.bump, URGENT.typo])}</div>,
-};
-const LIST_ONE = listItem('Retry failed payments with backoff', 'rina', 'acme/shop#412', [['p-time', <Tg i="⏱" n="~10 min" />]]);
+// Settings → PR list: one list, as its switches draw it.
+export function PrListPreview() {
+  const [urgent] = useStoredFlag('sortByPriority', true);
+  const [assigned] = useStoredFlag('reviewAssignedPeople', false);
+  const [drafts] = useStoredFlag('showDrafts', false);
+  const [hideEmpty] = useStoredFlag('hideEmptyGroups', true);
+  const [mute] = useStoredFlag('muteApproved', true);
+  const u = URGENT;
+  const groups: [string, string, ComponentChildren[]][] = [
+    ['needs', 'Needs your review', [...(urgent ? [u.crash, u.export, u.bump, u.typo] : [u.bump, u.typo, u.crash, u.export]), ...(assigned ? [HANDED] : []), ...(drafts ? [listItem('Try the new checkout layout', 'budi', 'acme/shop#415', [['', <Tg i="draft" t="draft" />]])] : [])]],
+    ['mentioned', 'Mentioned you', []],
+    ['approved', 'You approved', [listItem('Add a CSV export button', 'sari', 'acme/shop#409', [['p-ok', <Tg i="approved" t="approved" />], ...(mute ? [] : [['p-reply', <Tg i="reply" n={2} t="awaiting your reply" />] as [string, ComponentChildren]])])]],
+    ['m-nobody', 'Need reviewer', assigned ? [] : [HANDED]],
+  ];
+  return <div class="live-preview one" aria-label="Preview" role="img"><div class="demo-list">{groups.filter(([, , l]) => l.length || !hideEmpty).map(([g, label, l]) => agentGroup(g, label, l))}</div></div>;
+}
 // Two files read and scrolled past: their Viewed boxes as they're left.
 const SCROLLED = (on: boolean) => (
   <div class="demo-footer">
@@ -1439,11 +1361,6 @@ Object.assign(DEMOS, {
     off: <Stats cols={1} items={[{ n: '17 h', label: 'Typical response', title: 'Friday 5 pm to midnight, Monday to 10 am' }]} />,
     on: <Stats cols={1} items={[{ n: '2 h', label: 'Typical response', title: 'Friday 5–6 pm, Monday 9–10 am' }]} />,
   },
-  muteApproved: {
-    title: `Replies on a ${T.PR} you've approved`,
-    off: <div class="demo-list">{listItem('Retry failed payments with backoff', 'rina', 'acme/shop#412', [['p-ok', <Tg i="approved" t="approved" />], ['p-reply', <Tg i="reply" n={2} t="awaiting your reply" />]])}</div>,
-    on: <div class="demo-list">{listItem('Retry failed payments with backoff', 'rina', 'acme/shop#412', [['p-ok', <Tg i="approved" t="approved" />]])}</div>,
-  },
   agentThreads: {
     title: 'Did they address my comments?',
     off: (
@@ -1498,11 +1415,6 @@ Object.assign(DEMOS, {
         <div class="comment"><b>you</b> 🤖 <b>High: a retried payout reuses an expired key</b><br />Keys expire after 24h, so a retry the next day pays twice.</div>
       </div>
     ),
-  },
-  showDrafts: {
-    title: `Other people's draft ${T.PRs}`,
-    off: <div class="demo-list">{LIST_ONE}</div>,
-    on: <div class="demo-list">{LIST_ONE}{listItem('Try the new checkout layout', 'budi', 'acme/shop#415', [['', <Tg i="draft" t="draft" />]])}</div>,
   },
   centerDiff: {
     title: `Centre the ${T.PR}`,
@@ -1574,23 +1486,6 @@ Object.assign(DEMOS, {
       <div class="demo-list">
         <p class="demo-menu-item"><AgentMark id="claude" /> New Claude Code session</p>
         <p class="note">Opens T3 Code: a draft for Claude Code in the PR's thread, or on its branch. You send it.</p>
-      </div>
-    ),
-  },
-  hideEmptyGroups: {
-    title: 'Hide empty groups',
-    off: (
-      <div>
-        {agentGroup('needs', 'Needs your review', [])}
-        {agentGroup('mentioned', 'Mentioned you', [])}
-        {agentGroup('changes', 'You requested changes', [LIST_ONE])}
-        {agentGroup('commented', 'You commented', [])}
-      </div>
-    ),
-    on: (
-      <div>
-        <p class="g-clear"><Octicon name="check" /> Nothing needs your review</p>
-        {agentGroup('changes', 'You requested changes', [LIST_ONE])}
       </div>
     ),
   },
@@ -1701,16 +1596,6 @@ Object.assign(DEMOS, {
     off: <ThemeMarks on={false} />,
     on: <ThemeMarks on />,
   },
-  realNames: {
-    title: 'Real names',
-    off: <div class="conversation"><div class="comment"><img class="c-avatar" src={face('budi')} alt="" /> <b>budi-s</b> <time>2 hours ago</time><div class="md"><p>Looks good, one question on the retry.</p></div></div></div>,
-    on: <div class="conversation"><div class="comment"><img class="c-avatar" src={face('budi')} alt="" /> <b>Budi Santoso</b> <time>2 hours ago</time><div class="md"><p>Looks good, one question on the retry.</p></div></div></div>,
-  },
-  slackNames: {
-    title: 'Use Slack names',
-    off: <div class="conversation"><div class="comment"><img class="c-avatar" src={face('budi')} alt="" /> <b>budi-s</b> <time>2 hours ago</time><div class="md"><p>Looks good, one question on the retry.</p></div></div></div>,
-    on: <div class="conversation"><div class="comment"><img class="c-avatar" src={face('budi')} alt="" /> <b>Budi Santoso</b> <time>2 hours ago</time><div class="md"><p>Looks good, one question on the retry.</p></div></div></div>,
-  },
   reviewAsk: {
     title: `Ask for review in a channel, on your ${T.PR}`,
     off: <div class="demo-bar"><button>Ask QA</button><button class="primary">Comment</button></div>,
@@ -1811,16 +1696,6 @@ Object.assign(DEMOS, {
     title: "Mark the GitHub app's posts",
     off: <GitHubAppPost mark="" />,
     on: <GitHubAppPost mark="👀" />,
-  },
-  slackFaces: {
-    title: 'Pictures from Slack',
-    off: <div class="conversation"><div class="comment"><img class="c-avatar" src={IDENTICON} alt="" /> <b>budi-s</b> <time>2 hours ago</time><div class="md"><p>Looks good, one question on the retry.</p></div></div></div>,
-    on: <div class="conversation"><div class="comment"><img class="c-avatar" src={face('budi')} alt="" /> <b>budi-s</b> <time>2 hours ago</time><div class="md"><p>Looks good, one question on the retry.</p></div></div></div>,
-  },
-  shortLogins: {
-    title: 'Shorter logins',
-    off: <div class="conversation"><div class="comment"><img class="c-avatar" src={face('budi')} alt="" /> <b>budi-acme</b> <time>2 hours ago</time><div class="md"><p>Looks good, one question on the retry.</p></div></div></div>,
-    on: <div class="conversation"><div class="comment"><img class="c-avatar" src={face('budi')} alt="" /> <b>budi</b> <time>2 hours ago</time><div class="md"><p>Looks good, one question on the retry.</p></div></div></div>,
   },
   relativeTimes: {
     title: 'Relative times',
