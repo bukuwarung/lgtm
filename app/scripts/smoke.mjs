@@ -777,6 +777,9 @@ try {
   await step("LGTM's own controls: a dropdown opens, moves with the keys, picks and gives focus back, Esc closes only its list; a tooltip shows its key and gives its title back", async () => {
     await evaluate(`location.hash = '/settings'`);
     await until('Settings', `document.querySelectorAll('button.select').length > 3`);
+    // Settings shows one section at a time: the dropdown's first.
+    await evaluate(`dispatchEvent(new CustomEvent('lgtm:settings-show', { detail: [...document.querySelectorAll('button.select')].find((x) => /^(Shown|Hidden)/.test(x.textContent.trim())) }))`);
+    await sleep(200);
     const was = await evaluate(`(() => { const b = [...document.querySelectorAll('button.select')].find((x) => /^(Shown|Hidden)/.test(x.textContent.trim())); b.scrollIntoView({ block: 'center' }); b.focus(); window.__sel = b; return b.textContent.trim(); })()`);
     await page.keyboard.press('ArrowDown');
     // Opened within a moment (a busy page may take more than a frame or two): not a fixed wait that sometimes misses it.

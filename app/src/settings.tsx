@@ -291,7 +291,7 @@ function ReviewGuide() {
   const change = useRef<HTMLDetailsElement>(null);
   const diff = useMemo(() => (prev && prev !== text ? lineDiff(prev.split('\n'), text.split('\n')) : null), [prev, text]);
   useEffect(() => {
-    const show = () => change.current && ((change.current.open = true), change.current.scrollIntoView({ block: 'center' }), seenGuideChange());
+    const show = () => change.current && ((change.current.open = true), revealSetting(change.current), seenGuideChange());
     if (showGuideChange) setTimeout(show, 100);
     addEventListener('lgtm:guide-change', show);
     return () => removeEventListener('lgtm:guide-change', show);
@@ -441,6 +441,9 @@ const SECTION_ICON: Record<string, string> = {
   Backup: 'archive',
 };
 
+// Something in Settings shown: its section picked (Settings shows one at a time), then scrolled to.
+const revealSetting = (el: Element | null) => el && (dispatchEvent(new CustomEvent('lgtm:settings-show', { detail: el })), requestAnimationFrame(() => el.scrollIntoView({ block: 'center' })));
+
 export function Settings() {
   const [theme, setTheme] = useTheme();
   const look = useCodeLook();
@@ -452,11 +455,23 @@ export function Settings() {
   // The side panel: every section by its title (the ones search keeps), the one you're in marked.
   const [toc, setToc] = useState<{ id: string; name: string; sub: boolean }[]>([]);
   const [cur, setCur] = useState('');
+  // One section at a time, picked in the side panel, as the Mac's System Settings (a search shows every section's
+  // matches). Kept for the session; something in another section asked for (revealSetting) switches to it.
+  const [pane, setPane] = useState(() => sessionStorage.getItem('settingsPane') ?? '');
+  const pick = (id: string) => (sessionStorage.setItem('settingsPane', id), setPane(id), scrollTo(0, 0));
+  useEffect(() => {
+    const show = (e: Event) => ((s) => s?.id && pick(s.id))((e as CustomEvent<Element>).detail.closest('.settings > section'));
+    addEventListener('lgtm:settings-show', show);
+    return () => removeEventListener('lgtm:settings-show', show);
+  }, []);
   useLayoutEffect(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     const has = (el: Element) => words.every((w) => (el.textContent ?? '').toLowerCase().includes(w));
     let any = false;
-    for (const sec of page.current?.querySelectorAll<HTMLElement>(':scope > section') ?? []) {
+    const secs = [...(page.current?.querySelectorAll<HTMLElement>(':scope > section') ?? [])];
+    for (const sec of secs) sec.id ||= 'set-' + (sec.querySelector(':scope > h3')?.textContent ?? '').toLowerCase().replace(/\W+/g, '-');
+    const open = secs.some((s) => s.id === pane) ? pane : secs[0]?.id;
+    for (const sec of secs) {
       const whole = !words.length || has(sec.querySelector('h3') ?? sec);
       const items = [...sec.querySelectorAll<HTMLElement>(':scope > .set-flag, :scope > .set-row')];
       for (const it of items) it.hidden = !whole && !has(it);
@@ -466,15 +481,14 @@ export function Settings() {
         for (const it of g.querySelectorAll<HTMLElement>(':scope > .set-flag, :scope > .set-row')) it.hidden = !all && !has(it);
         g.hidden = !all && !has(g);
       }
-      sec.hidden = !whole && !has(sec);
+      sec.hidden = words.length ? !whole && !has(sec) : sec.id !== open;
       any ||= !sec.hidden;
     }
     setFound(any);
-    const list = [...(page.current?.querySelectorAll<HTMLElement>(':scope > section:not([hidden])') ?? [])].flatMap((sec) => {
+    const list = secs.filter((s) => !words.length || !s.hidden).flatMap((sec) => {
       const name = sec.querySelector(':scope > h3')?.textContent ?? '';
       if (!name) return [];
-      sec.id ||= 'set-' + name.toLowerCase().replace(/\W+/g, '-');
-      const subs = [...sec.querySelectorAll<HTMLElement>(':scope > .set-group:not([hidden])')].map((g) => {
+      const subs = (sec.hidden ? [] : [...sec.querySelectorAll<HTMLElement>(':scope > .set-group:not([hidden])')]).map((g) => {
         const n = g.querySelector(':scope > h4')?.textContent ?? '';
         g.id ||= 'set-' + n.toLowerCase().replace(/\W+/g, '-');
         return { id: g.id, name: n, sub: true };
@@ -516,7 +530,10 @@ export function Settings() {
     <div role="main" class="page settings" ref={page}>
       <nav class="set-toc" aria-label="Settings sections">
         {toc.map((t) => (
-          <button class={`${cur === t.id ? 'on' : ''}${t.sub ? ' sub' : ''}`} onClick={() => document.getElementById(t.id)?.scrollIntoView({ block: 'start' })}>
+          <button
+            class={`${(q || t.sub ? cur === t.id : t.id === (toc.some((x) => x.id === pane) ? pane : toc[0]?.id)) ? 'on' : ''}${t.sub ? ' sub' : ''}`}
+            onClick={() => (q || t.sub ? document.getElementById(t.id)?.scrollIntoView({ block: 'start' }) : pick(t.id))}
+          >
             <Octicon name={SECTION_ICON[t.name] ?? 'gear'} /> {t.name}
           </button>
         ))}
@@ -1849,7 +1866,7 @@ function SlackPeople({ team }: { team: string }) {
   useEffect(() => {
     if (!focus || !logins || !map || !org || looked.current) return;
     looked.current = true;
-    document.getElementById('slack-' + focus)?.scrollIntoView({ block: 'center' });
+    revealSetting(document.getElementById('slack-' + focus));
     if (!current(focus)) lookUp(focus);
   }, [logins, map, org]);
   const row = (l: string) => {
