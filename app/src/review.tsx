@@ -950,6 +950,12 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   const [sinceData, setSinceData] = useState<{ status: string; files: File[]; body?: string } | null>(null);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [pending, setPending] = useState<PendingReview | null>(null); // my review in progress on GitHub
+  // An agent's findings put in it while this PR is open (agentreview.ts): shown as they land, so Finish review sends what you see.
+  useEffect(() => {
+    const landed = (e: Event) => (e as CustomEvent<string>).detail === `${repo}#${n}` && void Promise.all([getThreads(repo, n), getPendingReview(repo, n)]).then(([t, p]) => (setThreads(t), setPending(p)), () => {});
+    addEventListener('lgtm:pending', landed);
+    return () => removeEventListener('lgtm:pending', landed);
+  }, [repo, n]);
   const pendingNow = pending; // as this render has it (submit's own copy may be fresher)
   const [discarding, setDiscarding] = useState(false);
   // My unsent review on the site, thrown away (Finish review's panel offers it).

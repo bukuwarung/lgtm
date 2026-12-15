@@ -2064,20 +2064,31 @@ export async function postAgentFindings(repo: string, n: number, pr: PR, drafts:
     (await graphql(`mutation($pr:ID!,$c:GitObjectID!,$b:String){addPullRequestReview(input:{pullRequestId:$pr,commitOID:$c,body:$b}){pullRequestReview{id}}}`, { pr: pr.node_id, c: pr.head.sha, b: summary }))
       .addPullRequestReview.pullRequestReview.id;
   for (const x of drafts) await addReviewThread(reviewId, x);
+  dispatchEvent(new CustomEvent('lgtm:pending', { detail: `${repo}#${n}` })); // an open page of it shows them (review.tsx)
 }
 
 // GraphQL rather than REST: only addPullRequestReviewThread supports file-level comments inside a review.
 // `pending`: my review already open on GitHub, to add to and send (never deleted here if something fails).
 export async function submitReview(prId: string, commitOID: string, event: ReviewEvent, body: string, drafts: Draft[], pending?: string, internal = false) {
   if (isLabId(prId)) return lab.submitLabReview(prId, commitOID, event, body, drafts, internal);
-  const reviewId =
-    pending ??
-    (
-      await graphql(
-        `mutation($pr:ID!,$c:GitObjectID!){addPullRequestReview(input:{pullRequestId:$pr,commitOID:$c}){pullRequestReview{id}}}`,
-        { pr: prId, c: commitOID },
-      )
-    ).addPullRequestReview.pullRequestReview.id;
+  // One of mine opened since the page loaded (an agent's findings, a reply, the site): GitHub keeps one pending review
+  // a person and refuses a second. An empty one is sent instead; one with comments you haven't seen here isn't sent
+  // under your name unseen: opening the PR again shows them. Looked for again a moment later, as the refusal can come
+  // while it's still being made.
+  const open = async () => {
+    const q = () => graphql(`query($pr:ID!){node(id:$pr){...on PullRequest{reviews(states:PENDING,first:1){nodes{id comments{totalCount}}}}}}`, { pr: prId }).then((d) => d.node?.reviews?.nodes?.[0] as { id: string; comments: { totalCount: number } } | undefined);
+    const r = (await q()) ?? (await new Promise((w) => setTimeout(w, 1500)), await q());
+    const c = r?.comments.totalCount;
+    if (c) throw new Error(`you have an unsent review on GitHub with ${c} comment${c === 1 ? '' : 's'} not shown here yet (an agent's findings?). Open the PR again to see ${c === 1 ? 'it' : 'them'}; Finish review sends ${c === 1 ? 'it' : 'them'} with yours`);
+    return r?.id;
+  };
+  let reviewId = pending;
+  if (!reviewId)
+    try {
+      reviewId = (await graphql(`mutation($pr:ID!,$c:GitObjectID!){addPullRequestReview(input:{pullRequestId:$pr,commitOID:$c}){pullRequestReview{id}}}`, { pr: prId, c: commitOID })).addPullRequestReview.pullRequestReview.id as string;
+    } catch (e) {
+      if (!/one pending review/i.test((e as Error).message) || !(reviewId = pending = await open())) throw e;
+    }
   const sent: string[] = []; // on a review already on GitHub, these stay there if a later step fails
   try {
     for (const x of drafts) {
