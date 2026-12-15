@@ -366,15 +366,21 @@ export function toggleTask(text: string, nth: number, done: boolean): string | n
   return null;
 }
 
-// A Claude desktop session's link in backticks (GitHub drops claude:// links, so PR descriptions keep it as code):
-// a badge beside the shields.io ones (theirs, kept in public/), opening it in the Claude app (main.tsx). That shape only: other claude:// text
-// could come from anyone's comment.
-export const SESSION_LINK = /^claude:\/\/code\/continue\?session=local_[A-Za-z0-9-]+$/;
+// A coding agent's desktop session link in backticks (GitHub drops links that aren't web links, so PR descriptions keep
+// them as code): a badge beside the shields.io ones (theirs, kept in public/), opening it in its app (main.tsx). Those
+// shapes only: other app links could come from anyone's comment.
+export const SESSION_LINKS: [RegExp, string, string][] = [
+  [/^claude:\/\/code\/continue\?session=local_[A-Za-z0-9-]+$/, 'claude', 'Claude desktop session'],
+  [/^codex:\/\/threads\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, 'codex', 'Codex desktop conversation'],
+  [/^t3code:\/\/threads\/[\w-]{8,64}\/[\w.-]{4,160}$/, 't3', 'T3 Code thread'],
+];
+export const sessionLink = (text: string) => SESSION_LINKS.find(([re]) => re.test(text));
 export function badgeSessionLinks(root: Element) {
   for (const c of root.querySelectorAll('code')) {
-    if (c.closest('pre') || !SESSION_LINK.test(c.textContent ?? '')) continue;
-    const a = Object.assign(document.createElement('a'), { className: 'claude-session', href: c.textContent!, title: 'Continue this Claude session in the Claude app' });
-    a.append(Object.assign(document.createElement('img'), { src: '/claude-session-badge.svg', alt: 'Claude desktop session' }));
+    const hit = !c.closest('pre') && sessionLink(c.textContent ?? '');
+    if (!hit) continue;
+    const a = Object.assign(document.createElement('a'), { className: 'session-link', href: c.textContent!, title: `${hit[2]}: continue it in its app` });
+    a.append(Object.assign(document.createElement('img'), { src: `/${hit[1]}-session-badge.svg`, alt: hit[2] }));
     c.replaceWith(a);
   }
 }

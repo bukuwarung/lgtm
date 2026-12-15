@@ -56,7 +56,7 @@ addEventListener(
     // A link within what it's in (a footnote, a custom anchor, a heading): scrolled to there, never a route change.
     const local = a.getAttribute('href')!;
     if (/^#(?!\/)./.test(local)) return (e.preventDefault(), void anchorTarget(a.closest('.rich') ?? a.closest('.md')!, local)?.scrollIntoView({ block: 'start' }));
-    if (a.classList.contains('claude-session')) return (e.preventDefault(), void openAppLink(a.href)); // markdown.ts
+    if (a.classList.contains('session-link')) return (e.preventDefault(), void openAppLink(a.href)); // markdown.ts
     if (!dispatchEvent(new CustomEvent('lgtm:link', { detail: a.href, cancelable: true }))) return e.preventDefault();
     const gist = /^https:\/\/gist\.github\.com\//.test(a.href) && gistId(a.href);
     if (gist) return (e.preventDefault(), void (location.hash = `/gist/${gist}`));
@@ -111,7 +111,7 @@ const eachMd = (link: (el: Element) => void) => {
   }).observe(document.body, { childList: true, subtree: true });
 };
 fetchIntegrations().then(({ jira }) => jira.site && eachMd((el) => linkJiraKeys(el, jira.site!)), () => {});
-eachMd(badgeSessionLinks); // Claude desktop sessions' links (markdown.ts)
+eachMd(badgeSessionLinks); // coding agents' desktop session links (markdown.ts)
 
 // Text cut off with "…" (titles, paths, branches, excerpts) shows in full on hover: an element cut short and without a
 // tooltip of its own gets its text as one, when the pointer reaches it.
