@@ -13,7 +13,7 @@ import { slackPresence, type SlackPresence, own, ago, personKey, viewAs, ask, us
 import { StatusSelect } from './merge.tsx';
 import { estimateLabel, STEPS, stepOrder, stepIcon, type StepKey } from './files.ts';
 import { ACTIONS, FIXED, INBOX_ACTIONS, keyLabel, keyOf, readBindings, RESERVED, useBindings, useInboxKeys, type Action } from './keys.ts';
-import { DemoPair, HiddenFilesPreview, LivePreview, NamesPreview, PrListPreview, liveArea } from './demos.tsx';
+import { DEMOS, DemoPair, HiddenFilesPreview, LivePreview, NamesPreview, PrListPreview, liveArea } from './demos.tsx';
 import { SlackPreview } from './emojibox.tsx';
 import { highlightCode } from './highlight.ts';
 import { CODE_FONTS, CODE_DEFAULT, CODE_THEMES, TEXT_DEFAULT, useCodeLook, allThemes, saveTheme, setTrial, hasOsAccent } from './look.ts';
@@ -345,8 +345,33 @@ function AgentPost() {
 
 // live: the part of Settings → Diff's shared preview it changes (LivePreview), outlined while it's pointed at or focused.
 const liveProps = (area?: string) => area ? { onPointerEnter: () => liveArea(area), onPointerLeave: () => liveArea(''), onFocusIn: () => liveArea(area), onFocusOut: () => liveArea('') } : {};
-function Flag({ k, initial, label, hint, demo, live, children }: { k: string; initial: boolean; label: string; hint?: string; demo?: boolean; live?: string; children?: preact.ComponentChildren }) {
+// pointed: its off/on pair shows in its section's PointedPreview, beside the switches, while it's the one pointed at or focused last.
+const initials: Record<string, boolean> = {};
+function PointedPreview({ first }: { first: string }) {
+  const [k, setK] = useState(first);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const pick = (e: Event) => {
+      const a = (e as CustomEvent).detail;
+      if (a in initials && document.getElementById('flag-' + a)?.closest('section') === ref.current?.closest('section')) setK(a);
+    };
+    addEventListener('lgtm:live', pick);
+    return () => removeEventListener('lgtm:live', pick);
+  }, []);
+  return (
+    <div ref={ref} class="live-preview one pointed">
+      <div class="pointed-t">{DEMOS[k].title}</div>
+      <PointedPair key={k} k={k} />
+    </div>
+  );
+}
+function PointedPair({ k }: { k: string }) {
+  const [on, toggle] = useStoredFlag(k, initials[k]);
+  return <DemoPair k={k} active={on} pick={toggle} />;
+}
+function Flag({ k, initial, label, hint, demo, live, pointed, children }: { k: string; initial: boolean; label: string; hint?: string; demo?: boolean; live?: string; pointed?: boolean; children?: preact.ComponentChildren }) {
   const [on, toggle] = useStoredFlag(k, initial);
+  if (pointed) (initials[k] = initial), (live = k);
   return (
     <div id={'flag-' + k} class={demo ? 'set-flag with-demo' : 'set-flag'} {...liveProps(live)}>
       <label class="set-row">
@@ -759,35 +784,37 @@ export function Settings() {
       <section>
         <h3>Checks</h3>
         <p class="note">What LGTM points out in a {T.PR}, each a click from a comment. Turn off what's noise.</p>
-        <Flag k="checkSecrets" initial={true} label="Possible secrets" hint="Keys, tokens and literal passwords in added lines. Placeholders and tests don't count."  demo />
-        <Flag k="checkDeps" initial={true} label="Dependency changes" hint="Major jumps and unpinned versions marked."  demo />
-        <Flag k="checkBinaries" initial={true} label="Binary files: what they are" hint="Kind, size and Git LFS; warns over 1 MB outside LFS."  demo />
-        <Flag k="checkSuppressions" initial={true} label="Tests, CI and checks switched off" hint="Skipped tests (@Ignore, .skip…), CI let off (-DskipTests, continue-on-error…), silenced checks (@Suppress, eslint-disable, noqa…)." demo />
-        <Flag k="checkProtections" initial={true} label="Protections switched off" hint="Unminified release builds, debuggable, plain HTTP, user certificates trusted, TLS checks off." demo />
-        <Flag k="flagUntested" initial={true} label="Code changed without test changes" hint="By name: Foo.kt counts as tested if FooTest.kt changes too."  demo />
-        <Flag k="reviewPlan" initial={false} label={`A review plan for big ${T.PRs}`} hint="50 files or more: the reading steps, each with how much is viewed."  demo />
+        <div class="live-side"><div>
+        <Flag k="checkSecrets" initial={true} label="Possible secrets" hint="Keys, tokens and literal passwords in added lines. Placeholders and tests don't count." pointed />
+        <Flag k="checkDeps" initial={true} label="Dependency changes" hint="Major jumps and unpinned versions marked." pointed />
+        <Flag k="checkBinaries" initial={true} label="Binary files: what they are" hint="Kind, size and Git LFS; warns over 1 MB outside LFS." pointed />
+        <Flag k="checkSuppressions" initial={true} label="Tests, CI and checks switched off" hint="Skipped tests (@Ignore, .skip…), CI let off (-DskipTests, continue-on-error…), silenced checks (@Suppress, eslint-disable, noqa…)." pointed />
+        <Flag k="checkProtections" initial={true} label="Protections switched off" hint="Unminified release builds, debuggable, plain HTTP, user certificates trusted, TLS checks off." pointed />
+        <Flag k="flagUntested" initial={true} label="Code changed without test changes" hint="By name: Foo.kt counts as tested if FooTest.kt changes too." pointed />
+        <Flag k="reviewPlan" initial={false} label={`A review plan for big ${T.PRs}`} hint="50 files or more: the reading steps, each with how much is viewed." pointed />
         <div class="set-group">
           <h4>Android</h4>
-        <Flag k="checkHardcoded" initial={true} label="UI text not in strings.xml" hint="android:text, Text(“…”), toasts, dialogs. Tests and previews don't count."  demo />
-        <Flag k="checkRoom" initial={true} label="Room tables changed without a version bump" hint="Installed apps crash on update."  demo />
-        <Flag k="manifestSummary" initial={true} label="What a manifest change means" hint="Permissions and components added, removed or exported."  demo />
-        <Flag k="lintBaselines" initial={true} label="Lint baselines as suppressions" hint="What lint-baseline.xml newly hides, and stops hiding."  demo />
-        <Flag k="stringsView" initial={true} label="strings.xml as names and texts" demo>
-          <Flag k="translationChecks" initial={true} label="Check the other languages" hint="Missing, mismatched placeholders, or left stale in values-xx."  demo />
+        <Flag k="checkHardcoded" initial={true} label="UI text not in strings.xml" hint="android:text, Text(“…”), toasts, dialogs. Tests and previews don't count." pointed />
+        <Flag k="checkRoom" initial={true} label="Room tables changed without a version bump" hint="Installed apps crash on update." pointed />
+        <Flag k="manifestSummary" initial={true} label="What a manifest change means" hint="Permissions and components added, removed or exported." pointed />
+        <Flag k="lintBaselines" initial={true} label="Lint baselines as suppressions" hint="What lint-baseline.xml newly hides, and stops hiding." pointed />
+        <Flag k="stringsView" initial={true} label="strings.xml as names and texts" pointed>
+          <Flag k="translationChecks" initial={true} label="Check the other languages" hint="Missing, mismatched placeholders, or left stale in values-xx." pointed />
         </Flag>
         </div>
         <div class="set-group">
           <h4>Java backend</h4>
-        <Flag k="checkMigrations" initial={true} label="Flyway migrations edited or out of order" hint="An applied one changed, or a new one not newer than the base branch's newest." demo />
-        <Flag k="checkJpa" initial={true} label="JPA entities changed with no migration"  demo />
-        <Flag k="checkTransactional" initial={true} label="@Transactional on a private method" hint="Spring skips it: no transaction." demo />
+        <Flag k="checkMigrations" initial={true} label="Flyway migrations edited or out of order" hint="An applied one changed, or a new one not newer than the base branch's newest." pointed />
+        <Flag k="checkJpa" initial={true} label="JPA entities changed with no migration" pointed />
+        <Flag k="checkTransactional" initial={true} label="@Transactional on a private method" hint="Spring skips it: no transaction." pointed />
         </div>
         <div class="set-group">
           <h4>Web</h4>
-        <Flag k="checkLockfile" initial={true} label="Lockfile not updated" hint="package.json changed but its lockfile didn't: npm ci fails." demo />
-        <Flag k="checkFocused" initial={true} label="Focused tests and debugger left in" hint=".only (CI runs only those) and debugger statements." demo />
-        <Flag k="checkRawHtml" initial={true} label="Raw HTML rendering" hint="v-html, dangerouslySetInnerHTML, innerHTML, document.write." demo />
+        <Flag k="checkLockfile" initial={true} label="Lockfile not updated" hint="package.json changed but its lockfile didn't: npm ci fails." pointed />
+        <Flag k="checkFocused" initial={true} label="Focused tests and debugger left in" hint=".only (CI runs only those) and debugger statements." pointed />
+        <Flag k="checkRawHtml" initial={true} label="Raw HTML rendering" hint="v-html, dangerouslySetInnerHTML, innerHTML, document.write." pointed />
         </div>
+        </div><PointedPreview first="checkSecrets" /></div>
       </section>
 
       <section>
@@ -825,21 +852,23 @@ export function Settings() {
 
       <section>
         <h3>Slack</h3>
-        <Flag k="slackNotify" initial={true} label="Message the author and assignees after a review" hint="Untick it per review."  demo />
-          <Flag k="slackDone" initial={false} label="✅ on review requests" hint={`On the author's channel posts linking a ${T.PR} you approve; on yours when you merge.`} demo />
-          {T.site === 'GitHub' && <Flag k="slackSeen" initial={false} label="Mark the GitHub app's posts" hint={`👀 on its post for a ${T.PR} you open to review, ✅ once you approve, 📝 once you ask for changes; its channels marked read once nothing waits for your review.`} demo />}
-          <Flag k="reviewAsk" initial={false} label="Ask for review in a channel" hint={`A button on your ${T.PRs}. Tags each reviewer asked, by name; you read it first.`} demo>
+        <div class="live-side"><div>
+        <Flag k="slackNotify" initial={true} label="Message the author and assignees after a review" hint="Untick it per review." pointed />
+          <Flag k="slackDone" initial={false} label="✅ on review requests" hint={`On the author's channel posts linking a ${T.PR} you approve; on yours when you merge.`} pointed />
+          {T.site === 'GitHub' && <Flag k="slackSeen" initial={false} label="Mark the GitHub app's posts" hint={`👀 on its post for a ${T.PR} you open to review, ✅ once you approve, 📝 once you ask for changes; its channels marked read once nothing waits for your review.`} pointed />}
+          <Flag k="reviewAsk" initial={false} label="Ask for review in a channel" hint={`A button on your ${T.PRs}. Tags each reviewer asked, by name; you read it first.`} pointed>
             <SlackChannel k="reviewChannel" initial="" label="Review channel" />
           </Flag>
-          <Flag k="reviewReplies" initial={false} label="Replies to your review request" hint={`Beside your ${T.PR}'s title, with how many you haven't opened.`} demo />
-          <Flag k="slackAsked" initial={false} label={`${T.PRs} asked of you on Slack, in Needs your review`} hint="Linked in a DM to you or next to a tag of you, in the last 7 days. Its pill adds you as a reviewer." demo />
-          <Flag k="slackSent" initial={false} label="People you asked on Slack, not as reviewers" hint={`Whoever you DM'd your ${T.PR} to, with a button to ask them.`} demo />
-          <Flag k="closeReply" initial={false} label="Tell your review request when you close" hint="A reply in its thread, tagging the reviewers asked." demo />
-          <Flag k="askThreadReply" initial={false} label="Answer in the thread where you were asked" hint="Your after-review message replies there, not as a DM." demo />
-          <Flag k="againInThread" initial={false} label="Ask again in your review request's thread" hint="Not as a DM" demo />
-          <Flag k="qaRequest" initial={true} label="Ask QA" hint={`A button on your ${T.PRs}. Filled in from the ${T.PR}; you read it first.`} demo>
+          <Flag k="reviewReplies" initial={false} label="Replies to your review request" hint={`Beside your ${T.PR}'s title, with how many you haven't opened.`} pointed />
+          <Flag k="slackAsked" initial={false} label={`${T.PRs} asked of you on Slack, in Needs your review`} hint="Linked in a DM to you or next to a tag of you, in the last 7 days. Its pill adds you as a reviewer." pointed />
+          <Flag k="slackSent" initial={false} label="People you asked on Slack, not as reviewers" hint={`Whoever you DM'd your ${T.PR} to, with a button to ask them.`} pointed />
+          <Flag k="closeReply" initial={false} label="Tell your review request when you close" hint="A reply in its thread, tagging the reviewers asked." pointed />
+          <Flag k="askThreadReply" initial={false} label="Answer in the thread where you were asked" hint="Your after-review message replies there, not as a DM." pointed />
+          <Flag k="againInThread" initial={false} label="Ask again in your review request's thread" hint="Not as a DM" pointed />
+          <Flag k="qaRequest" initial={true} label="Ask QA" hint={`A button on your ${T.PRs}. Filled in from the ${T.PR}; you read it first.`} pointed>
             <SlackChannel k="qaChannel" initial={QA_CHANNEL} label="QA channel" />
           </Flag>
+        </div><PointedPreview first="slackNotify" /></div>
         {ints?.slack.ok && <SlackPeople team={team} />}
         <SlackMessages />
       </section>
