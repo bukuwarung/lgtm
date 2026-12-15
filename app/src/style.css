@@ -988,12 +988,7 @@ button.link { border: none; background: none; padding: 0 4px; color: var(--accen
 .live-side { display: flex; align-items: flex-start; gap: 16px; }
 .live-side > :first-child { flex: 1; min-width: 0; }
 .live-side > .live-preview { flex: 0 0 340px; }
-.live-preview.pointed { pointer-events: auto; } /* its pair picks off or on */
-.live-preview.pointed .demo-pair { grid-template-columns: 1fr; margin: 0; }
 .set-row > span:has(+ input[type="text"]) { flex: none; } /* a field's name keeps its width; the field takes the rest */
-.pointed-t { font: 600 calc(12px * var(--ts)) var(--sans); color: var(--muted); }
-/* Narrow: under the switches, held at the bottom of the window while they scroll, off and on side by side. */
-@container (max-width: 680px) { .live-side > .live-preview.pointed { position: sticky; top: auto; bottom: 8px; margin: 10px 0 0; } .live-preview.pointed .demo-pair { grid-template-columns: 1fr 1fr; } }
 .settings > section { container-type: inline-size; } /* a narrow section stacks them */
 @container (max-width: 680px) { .live-side { display: block; } .live-side > .live-preview { position: static; margin-bottom: 10px; } }
 .live-preview .file-h { position: static; } /* the preview floats already: its headers stay on their files */
