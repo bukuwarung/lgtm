@@ -1416,7 +1416,7 @@ pub async fn session_here(agent: String, id: String) -> Value {
         let s = find(&home().join("Library/Application Support/Claude/claude-code-sessions"), 3, &|n| n == name).and_then(|f| serde_json::from_str::<Value>(&std::fs::read_to_string(f).ok()?).ok());
         return s.map_or(Value::Null, |s| {
             let at = s["lastActivityAt"].as_str().and_then(|v| v.parse::<f64>().ok()).or(s["lastActivityAt"].as_f64()).unwrap_or(0.0);
-            json!({ "title": s["title"].as_str().unwrap_or(""), "at": at })
+            json!({ "title": s["title"].as_str().unwrap_or(""), "at": at, "archived": s["isArchived"] == json!(true) })
         });
     }
     if agent != "codex" || !re(r"(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$").is_match(&id) {
@@ -1431,7 +1431,7 @@ pub async fn session_here(agent: String, id: String) -> Value {
     for d in ["sessions", "archived_sessions"] {
         if let Some(f) = find(&codex_home().join(d), 4, &|n| n.ends_with(&end)) {
             let at = std::fs::metadata(f).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
-            return json!({ "title": "", "at": at });
+            return json!({ "title": "", "at": at, "archived": d == "archived_sessions" });
         }
     }
     Value::Null

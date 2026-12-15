@@ -1335,9 +1335,11 @@ export function linkSession(repo: string, n: number, id: string, agent?: AgentId
   } catch {}
   dispatchEvent(new Event('lgtm:session-link')); // ✳ Claude buttons show it
 }
-export function unlinkSession(repo: string, n: number) {
+// `kept`: you unlinked it (Unlink its session): remembered, so the description's session link doesn't link it again.
+export function unlinkSession(repo: string, n: number, kept = false) {
   try {
-    localStorage.removeItem(own(`claudeFrom:${repo}#${n}`));
+    if (kept) localStorage.setItem(own(`claudeFrom:${repo}#${n}`), JSON.stringify({ unlinked: true }));
+    else localStorage.removeItem(own(`claudeFrom:${repo}#${n}`));
   } catch {}
   dispatchEvent(new Event('lgtm:session-link'));
 }
@@ -1625,7 +1627,7 @@ export async function openAppLink(url: string) {
 
 // Whether a desktop session a PR links is on this Mac (markdown.ts badgeSessionLinks): its title and last activity, or
 // null. Claude's and Codex's only.
-export type SessionHere = { title: string; at: number } | null;
+export type SessionHere = { title: string; at: number; archived?: boolean } | null;
 export const sessionHere = (agent: 'claude' | 'codex', id: string): Promise<SessionHere> =>
   (isDesktop ? command<SessionHere>('session_here', { agent, id }) : fetch(`/session-here?agent=${agent}&id=${encodeURIComponent(id)}`).then((r) => (r.ok ? r.json() : null))).catch(() => null);
 

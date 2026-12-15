@@ -3,7 +3,7 @@ import MarkdownIt from 'markdown-it';
 import footnote from 'markdown-it-footnote';
 import { emojiMap } from './emoji.ts';
 import { highlightCode, languageFor, splitLines } from './highlight.ts';
-import { copyText, sessionHere, since } from './platform.ts';
+import { copyText, linkSession, own, sessionHere, since } from './platform.ts';
 import { OCTICONS } from './octicons.ts';
 
 // A fence's language; an unmarked one takes the caller's guess (the commented file's, or the PR's main language).
@@ -389,5 +389,17 @@ export function badgeSessionLinks(root: Element) {
         if (s) a.title = `${s.title ? `“${s.title}”, on this Mac` : 'On this Mac'}${s.at ? `, active ${since(s.at)} ago` : ''}: continue it in the ${app} app`;
         else (a.classList.add('elsewhere'), (a.title = `Not on this Mac: this ${hit[2].replace(/^\S+ /, '')} ran on someone else's, so only they can open it`));
       });
+  }
+}
+// A PR's session from its description: the last Claude or Codex link in it (a session that pushes later adds its links
+// at the end) that's on this Mac and not archived, linked as the PR's session (its Agents menu, replies sent back to it)
+// unless one is linked already, or you unlinked one.
+export async function linkFromDescription(repo: string, n: number, body: string) {
+  if (localStorage.getItem(own(`claudeFrom:${repo}#${n}`))) return;
+  const links = [...body.matchAll(/`([a-z0-9]+:\/\/[^`\s]+)`/g)].map((m) => [m[1], sessionLink(m[1])?.[1]] as const).filter(([, a]) => a === 'claude' || a === 'codex').reverse();
+  for (const [link, agent] of links) {
+    const id = agent === 'claude' ? link.split('session=')[1] : link.split('threads/')[1];
+    const s = await sessionHere(agent as 'claude' | 'codex', id);
+    if (s && !s.archived) return linkSession(repo, n, id, agent as 'claude' | 'codex');
   }
 }

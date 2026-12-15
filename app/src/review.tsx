@@ -19,7 +19,7 @@ import {
   ticketPRs, linkedIssues, prDeployments, stopEnvironment, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, treeWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, getRendered, reopenPR, convertToDraft, setMaintainerEdits, archivePR, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
 import { highlightBlocks, highlightCode, highlightHunks, languageFor, majorityLanguage, splitLines } from './highlight.ts';
 import { loadLanguages } from './languages.ts';
-import { attrChanges, isMarkdown, md, onDocClick, renderChunks, richKind, tidyDoc, toggleTask } from './markdown.ts';
+import { attrChanges, isMarkdown, md, onDocClick, renderChunks, richKind, tidyDoc, toggleTask, linkFromDescription } from './markdown.ts';
 import { changePosted, CommentMenu, Edited, ReactPick, Reactions, editUnderMouse, loadSocial, postedNow, menuUnderMouse, commentUnderMouse, reactUnderMouse, useSocial } from './social.tsx';
 import { renderMermaid } from './mermaid.ts';
 import { renderMath } from './math.ts';
@@ -1078,6 +1078,8 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   const [reverting, setReverting] = useState(false);
   // A revert (its "Reverts …#n" line): how it compares with undoing that PR exactly (github.ts revertGaps).
   const undoes = data ? revertOf(data.pr.body, repo) : null;
+  // The session its description's badge row names, when it's on this Mac: the PR's own (markdown.ts).
+  useEffect(() => void (data?.pr.body && linkFromDescription(repo, n, data.pr.body)), [data?.pr.body]);
   const [gaps, setGaps] = useState<ReturnType<typeof revertGaps> | null>(null);
   useEffect(() => {
     setGaps(null);
@@ -7031,9 +7033,13 @@ function AgentsMenu(props: { prompt: string; repo: string; prUrl: string; label?
   const [note, setNote] = useState('');
   const [menu, setMenu] = useState(false);
   const [sub, setSub] = useState<AgentId | null>(null); // the agent whose actions show beside the menu
+  const pr = parsePrUrl(prUrl) ?? { repo: '', n: 0 };
+  const from = linkedSession(pr.repo, pr.n);
+  const linkAgent: AgentId = from?.agent ?? 'claude'; // whose session it is
   const { on: agents } = useAgents();
   useEffect(() => {
-    if (!menu) return setSub(from && agents.includes(linkAgent) ? linkAgent : null);
+    if (!menu) return;
+    setSub(from && agents.includes(linkAgent) ? linkAgent : null); // the linked session's agent's actions, open
     const away = (e: Event) => !(e.target as Element).closest?.('.agents-menu') && setMenu(false);
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && setMenu(false);
     addEventListener('pointerdown', away);
@@ -7047,9 +7053,6 @@ function AgentsMenu(props: { prompt: string; repo: string; prUrl: string; label?
   const [session, setSession] = useState<SessionState>(null);
   const title = session?.title ?? '';
   const [, setTick] = useState(0);
-  const pr = parsePrUrl(prUrl) ?? { repo: '', n: 0 };
-  const from = linkedSession(pr.repo, pr.n);
-  const linkAgent: AgentId = from?.agent ?? 'claude'; // whose session it is
   // A comment's button: the linked session's agent, else the first one on's new session.
   const sessAgent: AgentId | null = from && agents.includes(linkAgent) ? linkAgent : agents[0] ?? null;
   useEffect(() => {
@@ -7123,7 +7126,7 @@ function AgentsMenu(props: { prompt: string; repo: string; prUrl: string; label?
       ),
       // Linked by mistake (a link clicked in a session that isn't working on it): let it go.
       mine && (
-        <button key="unlink" role="menuitem" title={`This ${pageTerm().PR} stops coming back to that ${place(a)}`} onClick={() => (setMenu(false), unlinkSession(pr.repo, pr.n), setSession(null), setTick((x) => x + 1))}>
+        <button key="unlink" role="menuitem" title={`This ${pageTerm().PR} stops coming back to that ${place(a)}`} onClick={() => (setMenu(false), unlinkSession(pr.repo, pr.n, true), setSession(null), setTick((x) => x + 1))}>
           <Octicon name="x" /> Unlink its {place(a)}
         </button>
       ),

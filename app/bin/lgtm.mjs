@@ -1554,7 +1554,7 @@ async function sessionHere(agent, id) {
   if (agent === 'claude' && /^local_[A-Za-z0-9-]{1,64}$/.test(id)) {
     const f = await find(CLAUDE_SESSIONS, 3, (n) => n === `${id}.json`);
     const s = f && (await readFile(f, 'utf8').then(JSON.parse).catch(() => null));
-    return s ? { title: String(s.title ?? ''), at: Number(s.lastActivityAt) || 0 } : null;
+    return s ? { title: String(s.title ?? ''), at: Number(s.lastActivityAt) || 0, ...(s.isArchived ? { archived: true } : {}) } : null;
   }
   if (agent !== 'codex' || !CODEX_THREAD.test(id)) return null;
   const home = process.env.CODEX_HOME || join(homedir(), '.codex');
@@ -1563,7 +1563,7 @@ async function sessionHere(agent, id) {
   if (t?.id === id) return { title: String(t.thread_name ?? ''), at: Date.parse(t.updated_at) || 0 };
   for (const d of ['sessions', 'archived_sessions']) {
     const f = await find(join(home, d), 4, (n) => n.endsWith(`-${id}.jsonl`));
-    if (f) return { title: '', at: (await stat(f)).mtimeMs };
+    if (f) return { title: '', at: (await stat(f)).mtimeMs, ...(d === 'archived_sessions' ? { archived: true } : {}) };
   }
   return null;
 }
