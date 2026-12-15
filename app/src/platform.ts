@@ -1205,6 +1205,18 @@ export async function initDesktop(go: (route: string) => void) {
     },
     true,
   );
+  // A middle-click on a link: WebKit would open it in lgtm's own window, in place of lgtm. A web link opens in the
+  // browser instead, as a new tab would; lgtm's own links stay put.
+  addEventListener(
+    'auxclick',
+    (e) => {
+      const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (e.button !== 1 || !a) return;
+      e.preventDefault();
+      if (/^(https?|mailto):/i.test(a.href)) void openUrl(a.href);
+    },
+    true,
+  );
   // Right-clicking a link: WebKit's own menu (Open Link, Open Link in New Window, Download Linked File) does nothing in
   // the app, so a web link gets Open in Browser and Copy Link instead, and lgtm's own links none. (Selected text inside a
   // link copies with ⌘C: a right-click selects the word under it, so a selection can't tell what you meant.)
