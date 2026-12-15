@@ -6506,7 +6506,7 @@ function ThreadView({ t, ctx }: { t: Thread; ctx: Ctx }) {
           {c.state === 'PENDING' && <span class="badge"> · pending</span>}
           {c.state === 'SENDING' && <span class="badge"> · sending…</span>}
           <AgentsMenu repo={ctx.repo} prUrl={ctx.pr.html_url} prompt={commentPrompt({ author: c.author?.login ?? 'ghost', text: c.bodyText, url: c.url }, ctx.pr, ctx.repo, { path: t.path, line: t.line })} />
-          {c.state !== 'PENDING' && <><ReactPick id={c.id} /><CommentMenu id={c.id} toIssue={() => dispatchEvent(new CustomEvent('lgtm:new-issue', { detail: { text: c.body ?? c.bodyText, url: c.url, thread: isLab(ctx.repo) && !t.isResolved ? t.id : undefined } }))} onEdit={c.body != null ? () => setEditingC(c.databaseId) : undefined} onDelete={c.id ? () => delC(c.id!) : undefined} /></>}
+          {c.state !== 'PENDING' && <><ReactPick id={c.id} /><CommentMenu id={c.id} url={c.url} toIssue={() => dispatchEvent(new CustomEvent('lgtm:new-issue', { detail: { text: c.body ?? c.bodyText, url: c.url, thread: isLab(ctx.repo) && !t.isResolved ? t.id : undefined } }))} onEdit={c.body != null ? () => setEditingC(c.databaseId) : undefined} onDelete={c.id ? () => delC(c.id!) : undefined} /></>}
           {c.state === 'PENDING' && c.id ? (
             <PendingComment c={c} ctx={ctx} path={t.path} t={t} />
           ) : editingC === c.databaseId && c.id ? (
@@ -7589,6 +7589,7 @@ function Conversation({ pr, items, lang, repo, me, mentions, folded, ix, threads
             <ReactPick id={c.node} />
             <CommentMenu
               id={c.node}
+              url={c.url}
               toIssue={() => dispatchEvent(new CustomEvent('lgtm:new-issue', { detail: { text: c.body ?? '', url: c.url } }))}
               review={canDismiss && (c.state === 'APPROVED' || c.state === 'CHANGES_REQUESTED') ? { who: c.author } : undefined}
               onEdit={c.body || c.id.startsWith('c') || c.onCommit ? () => setEditingItem(c.id) : undefined}

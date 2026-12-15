@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { dismissReview, editHistory, getPageSocial, hideComment, isLab, setReaction, type Edit, type Social } from './github.ts';
 import { lineDiff } from './diff.ts';
-import { ask, askText, shownName } from './platform.ts';
+import { ask, askText, openExternal, shownName } from './platform.ts';
 import { Octicon, Time } from './tags.tsx';
 
 export const EMOJI: [string, string][] = [['THUMBS_UP', '👍'], ['THUMBS_DOWN', '👎'], ['LAUGH', '😄'], ['HOORAY', '🎉'], ['CONFUSED', '😕'], ['HEART', '❤️'], ['ROCKET', '🚀'], ['EYES', '👀']];
@@ -170,13 +170,14 @@ export function Edited({ id }: { id?: string }) {
 
 // ⋯ on a comment or review: hide it (with GitHub's reasons) or show it again, and dismiss a review that counts.
 // onEdit, onDelete: where the comment can be (its own page's editor; deleting asks first). toIssue: a new issue or Jira
-// ticket from it (GitHub's "Reference in new issue"), for anyone.
-export function CommentMenu({ id, review, onEdit, onDelete, toIssue }: { id?: string; review?: { who: string }; onEdit?: () => void; onDelete?: () => void; toIssue?: () => void }) {
+// ticket from it (GitHub's "Reference in new issue"), for anyone. url: its page, where the site's own ⋯ reports it (GitHub's
+// Report content, GitLab's Report abuse: neither has an API, nor a documented form address for one comment).
+export function CommentMenu({ id, url, review, onEdit, onDelete, toIssue }: { id?: string; url?: string; review?: { who: string }; onEdit?: () => void; onDelete?: () => void; toIssue?: () => void }) {
   const of = useSocial();
   const s = of(id);
   const ref = useRef<HTMLDetailsElement>(null);
   const edit = !!s?.canEdit && !!onEdit, del = !!s?.canDelete && !!onDelete;
-  if (!id || !s || !(s.canHide || (s.hidden && s.canUnhide) || review || edit || del || toIssue)) return null;
+  if (!id || !s || !(s.canHide || (s.hidden && s.canUnhide) || review || edit || del || toIssue || url)) return null;
   const close = () => ref.current && (ref.current.open = false);
   return (
     <details class="comment-menu" ref={ref} data-comment-menu>
@@ -186,6 +187,11 @@ export function CommentMenu({ id, review, onEdit, onDelete, toIssue }: { id?: st
         {toIssue && <button role="menuitem" onClick={() => (close(), toIssue())}>New issue or ticket…</button>}
         {del && <button role="menuitem" onClick={async () => (close(), (await ask("Delete this comment? It can't be undone.", 'Delete', true)) && onDelete!())}>Delete…</button>}
         {review && <button role="menuitem" onClick={() => (close(), void dismiss(id, review.who))}>Dismiss review…</button>}
+        {url && (
+          <button role="menuitem" title={`Opens it there: its ⋯ has ${/github\.com/.test(url) ? 'Report content' : 'Report abuse'}`} onClick={() => (close(), void openExternal(url))}>
+            Report on {/github\.com/.test(url) ? 'GitHub' : 'GitLab'}…
+          </button>
+        )}
         {s.hidden && s.canUnhide && <button role="menuitem" onClick={() => (close(), void hide(id, null))}>Unhide</button>}
         {!s.hidden && s.canHide && (
           <>
