@@ -4160,6 +4160,7 @@ function FileSection({ file, ctx, threads: all, drafts, viewed, collapsed, onTog
   }, [file.patch, ctx.ignoreWs, threads.length, drafts.length]);
   const path = file.filename;
   const mod = ctx.modules?.get(path) ?? '';
+  const [lfs, setLfs] = useState(false); // in Git LFS (BinaryInfo finds out): a tag in the header
   const folder = rest(mod ? dir(below(path, mod === '.' ? '' : mod)) : dir(path), path);
   const t = ctx.target;
   const body: BodyProps = { file, hunks, ctx, threads: threads.filter((x) => !isFileLevel(x)), drafts: drafts.filter((d) => d.line) };
@@ -4216,6 +4217,7 @@ function FileSection({ file, ctx, threads: all, drafts, viewed, collapsed, onTog
                 <ModuleIcon /> <span class="file-mod-name">{mod === '.' ? ':' : moduleName(mod)}</span>
               </span>
             )}
+            {lfs && <span class="lfs-tag" title="Stored in Git LFS: Git holds a small pointer to it">LFS</span>}
             {folder && (
               <span class="file-dir">
                 <bdi>
@@ -4273,11 +4275,11 @@ function FileSection({ file, ctx, threads: all, drafts, viewed, collapsed, onTog
         <ImagePreview file={file} ctx={ctx} onFail={() => (setCanPreview(false), setPreview(false))} />
       ) : PDF.test(path) && !file.patch && file.status !== 'renamed' && (near || ctx.renderAll) ? (
         <>
-          {checkBinaries && <BinaryInfo file={file} ctx={ctx} />}
+          {checkBinaries && <BinaryInfo file={file} ctx={ctx} onLfs={setLfs} />}
           <PdfPreview file={file} ctx={ctx} />
         </>
       ) : checkBinaries && !file.patch && !file.additions && !file.deletions && file.status !== 'renamed' && (near || ctx.renderAll) ? (
-        <BinaryInfo file={file} ctx={ctx} />
+        <BinaryInfo file={file} ctx={ctx} onLfs={setLfs} />
       ) : !file.patch ? (
         <p class="note pad">
           {!file.additions && !file.deletions && ['added', 'removed'].includes(file.status) && !!languageFor(file.filename) ? `An empty file, ${file.status === 'added' ? 'added' : 'deleted'}.` : 'No diff to show (binary, too large, or renamed without changes).'}{' '}
@@ -4500,7 +4502,7 @@ function PdfPreview({ file, ctx }: { file: File; ctx: Ctx }) {
   );
 }
 
-function BinaryInfo({ file, ctx }: { file: File; ctx: Ctx }) {
+function BinaryInfo({ file, ctx, onLfs }: { file: File; ctx: Ctx; onLfs: (on: boolean) => void }) {
   const path = file.filename;
   const [info, setInfo] = useState<{ was?: { size: number; lfs: boolean } | null; now?: { size: number; lfs: boolean } | null } | null>(null);
   useEffect(() => {
@@ -4508,7 +4510,7 @@ function BinaryInfo({ file, ctx }: { file: File; ctx: Ctx }) {
     Promise.all([
       file.status === 'added' ? null : getBlobInfo(repo, file.previous_filename ?? path, ctx.pr.base.sha).catch(() => null),
       file.status === 'removed' ? null : getBlobInfo(ctx.headRepo, path, ctx.pr.head.sha).catch(() => null),
-    ]).then(([was, now]) => setInfo({ was, now }));
+    ]).then(([was, now]) => (setInfo({ was, now }), onLfs(!!(now ?? was)?.lfs)));
   }, [file.sha]);
   const kind = BINARY_KINDS.find(([re]) => re.test(path))?.[1];
   const ships = path.match(/(?:^|\/)src\/(\w+)\/(?:assets|res\/raw)\//)?.[1]; // Android: packed into the app as is
@@ -4523,7 +4525,6 @@ function BinaryInfo({ file, ctx }: { file: File; ctx: Ctx }) {
           <>
             {' · '}
             {was && now ? <>{bytes(was.size)} → <b>{bytes(now.size)}</b></> : now ? <b>{bytes(now.size)}</b> : was ? <>{bytes(was.size)}, deleted</> : null}
-            {(now ?? was)?.lfs && <> <span class="lfs-tag" title="Stored in Git LFS: Git holds a small pointer to it">LFS</span></>}
           </>
         ) : (
           ' · …'
