@@ -1357,7 +1357,8 @@ export async function getBlobInfo(repo: string, path: string, ref: string): Prom
   const res = await gh(`/repos/${repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${ref}`, atCommit(ref));
   if (res.status === 404) return null;
   const j = (await (await ok(res)).json()) as { size: number; encoding?: string; content?: string };
-  const text = j.size < 400 && j.encoding === 'base64' ? atob((j.content ?? '').replace(/\n/g, '')) : '';
+  // By its content, not its size: GitHub reports an LFS file's real size here now, its pointer still the content.
+  const text = j.encoding === 'base64' && (j.content?.length ?? 0) < 600 ? atob((j.content ?? '').replace(/\n/g, '')) : '';
   const lfs = text.startsWith('version https://git-lfs');
   return { size: lfs ? Number(text.match(/\nsize (\d+)/)?.[1] ?? j.size) : j.size, lfs };
 }
