@@ -283,7 +283,8 @@ async function ok(res: Response) {
   // GitHub's reason, and for a 422 the particulars it lists ("Review cannot be requested from pull request author").
   const body = await res.json().catch(() => null);
   const why = (body?.errors ?? []).map((e: string | { message?: string; code?: string; field?: string }) => (typeof e === 'string' ? e : e.message ?? [e.field, e.code].filter(Boolean).join(' '))).filter(Boolean);
-  const msg: string | undefined = body?.message && (why.length ? `${body.message}: ${why.join('; ')}` : body.message);
+  const said = body?.message ?? body?.details?.message; // the async merge's refusals: { status: 'failed', details: { message } }
+  const msg: string | undefined = said && (why.length ? `${said}: ${why.join('; ')}` : said);
   const path = new URL(res.url).pathname;
   // A secondary limit without a time to retry: GitHub's advice is a minute.
   if ((res.status === 403 || res.status === 429) && /secondary rate limit/i.test(msg ?? '') && !((limited.get(bucketOf(path))?.until ?? 0) > Date.now()))
@@ -1735,7 +1736,7 @@ export const rerunFailedJobs = async (repo: string, runId: string, debug = false
   isLab(repo) ? lab.retryLabPipeline(repo, runId) : void (await ok(await gh(`/repos/${repo}/actions/runs/${runId}/rerun-failed-jobs`, rerunInit(debug))));
 // A whole run: every job again, or stopped while it runs (GitHub Actions; a GitLab pipeline retried or cancelled).
 export const rerunRun = async (repo: string, runId: string, debug = false) => (isLab(repo) ? lab.retryLabPipeline(repo, runId) : void (await ok(await gh(`/repos/${repo}/actions/runs/${runId}/rerun`, rerunInit(debug)))));
-export const setMergeAfter = (repo: string, n: number, at: string | null) => lab.setLabMergeAfter(repo, n, at);
+export const setMergeAfter = (repo: string, n: number, at: string | null, before?: string | null) => lab.setLabMergeAfter(repo, n, at, before);
 export const runPipeline = (repo: string, n: number) => lab.runLabPipeline(repo, n);
 export const cancelRun = async (repo: string, runId: string) => (isLab(repo) ? lab.cancelLabPipeline(repo, runId) : void (await ok(await gh(`/repos/${repo}/actions/runs/${runId}/cancel`, { method: 'POST' }))));
 // Runs on the PR's head waiting on a person (GitHub only): a first-time or fork contributor's, to approve before they
@@ -2165,6 +2166,7 @@ export type MergeState = {
   headRefOid: string;
   mergedBy: { login: string } | null;
   autoMergeRequest: { mergeMethod: MergeMethod; enabledBy: { login: string } | null } | null;
+  at?: { repo: string; n: number }; // GitHub's: where it is, for its async merge (a stacked PR)
   stack?: { id: string } | null; // in one of GitHub's stacks, where auto-merge is refused ("not supported for stacked pull requests")
   viewerCanMergeAsAdmin: boolean;
   viewerCanEnableAutoMerge: boolean;
@@ -2182,6 +2184,7 @@ export type MergeState = {
   message: Record<MergeMethod, { title: string; body: string }>; // GitHub's default commit message per method
   holds: string[]; // what says not to merge it yet (holdSigns)
   mergeAfter?: string | null; // GitLab's merge schedule: not merged before then
+  mergeBefore?: string | null; // and, for its Between, not after this
   canSchedule?: boolean; // may set it (GitLab; GitHub has none)
   reasons?: { id: string; text: string }[]; // GitLab's own word on what blocks it (its failed merge checks)
   rules?: { name: string; required: number; approvedBy: string[]; eligible: string[] }[]; // GitLab's approval rules still unmet
@@ -2448,6 +2451,7 @@ export async function getMergeState(repo: string, n: number): Promise<MergeState
   return {
     ...pr,
     viewerCanEnableAutoMerge: pr.viewerCanEnableAutoMerge && !pr.stack, // GitHub says yes, then refuses a stacked PR
+    at: { repo, n },
     deleteBranchOnMerge: r.deleteBranchOnMerge,
     holds: holdSigns(title, labels.nodes.map((l: { name: string }) => l.name), commits.nodes[0]?.commit.messageHeadline ?? ''),
     methods: allowed.sort((a, b) => +(b === r.viewerDefaultMergeMethod) - +(a === r.viewerDefaultMergeMethod)),
@@ -2509,8 +2513,18 @@ export const isStalePush = (m?: string) => !!m?.startsWith(STALE_PUSH);
 const staleMerge = (term: string) => (e: Error) => {
   throw /Head branch was modified|head ref was modified|SHA does not match HEAD|expected head/i.test(e.message) ? new Error(`${STALE_PUSH} ${term}: not merged.`) : e;
 };
+// A PR in one of GitHub's stacks merges only through its async merge API (with the open PRs below it): asked, then
+// its answer looked for each second until merged or failed (a minute at most; it keeps the answer a day).
+async function mergeStacked(s: MergeState, method: MergeMethod, title: string, body: string) {
+  const at = `/repos/${s.at!.repo}/pulls/${s.at!.n}/merge-async`;
+  const direct = method === 'REBASE' ? {} : { commit_title: title, commit_message: body };
+  let r = await json(at, { method: 'PUT', body: JSON.stringify({ merge_method: method.toLowerCase(), merge_action: 'direct_merge', sha: s.headRefOid, ...direct }) });
+  for (let i = 0; r.status === 'pending' && i < 60; i++) r = await new Promise((ok) => setTimeout(ok, 1000)).then(() => json(`${at}/${r.details.uuid}`));
+  if (r.status === 'failed') throw new Error(r.details?.message || "GitHub couldn't merge it");
+  if (r.status === 'pending') throw new Error('GitHub is still merging it: look again in a minute');
+}
 export const mergePR = (s: MergeState, method: MergeMethod, title: string, body: string, auto: boolean) =>
-  (isLabId(s.id) ? lab.mergeLab(s, method, title, body, auto) : graphql(
+  (isLabId(s.id) ? lab.mergeLab(s, method, title, body, auto) : s.stack && s.at && !auto ? mergeStacked(s, method, title, body) : graphql(
     auto
       ? `mutation($id:ID!,$m:PullRequestMergeMethod,$t:String,$b:String,$oid:GitObjectID){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:$m,commitHeadline:$t,commitBody:$b,expectedHeadOid:$oid}){clientMutationId}}`
       : `mutation($id:ID!,$m:PullRequestMergeMethod,$t:String,$b:String,$oid:GitObjectID){mergePullRequest(input:{pullRequestId:$id,mergeMethod:$m,commitHeadline:$t,commitBody:$b,expectedHeadOid:$oid}){clientMutationId}}`,
@@ -2523,7 +2537,7 @@ export async function mergeLayer(repo: string, n: number, next?: number) {
   const s = await getMergeState(repo, n);
   const m = s.methods[0];
   await mergePR(s, m, s.message[m].title, s.message[m].body, false);
-  if (next) await json(`/repos/${repo}/pulls/${next}`, { method: 'PATCH', body: JSON.stringify({ base: s.baseRefName }) });
+  if (next && !s.stack) await json(`/repos/${repo}/pulls/${next}`, { method: 'PATCH', body: JSON.stringify({ base: s.baseRefName }) }); // GitHub's own stacks retarget themselves
   if (!s.deleteBranchOnMerge && !s.isCrossRepository) await deleteBranch(repo, s);
 }
 

@@ -169,15 +169,18 @@ export function MergeBox({ title = '', hidden, repo, n, revert, asked = [], url,
     : ready ? (s.mergeStateStatus === 'UNSTABLE' ? (checks?.some((c) => c.state === 'failure' && c.required) ? 'Can merge, but some checks are failing' : 'Can merge: only optional checks are failing') : 'Ready to merge')
     : 'Not ready to merge';
 
-  // GitLab's merge schedule: no earlier than a time (with auto-merge on, it merges then).
+  // GitLab's merge schedule: no earlier than a time (with auto-merge on, it merges then), or Between: only in a window.
   async function schedule() {
-    const now = s!.mergeAfter ? new Date(s!.mergeAfter).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
-    const a = await askText(`Merge no earlier than${now ? ` (now ${now})` : ''}:`, 'Set', 'YYYY-MM-DD HH:MM, your time (empty clears it)');
+    const fmt = (t: string) => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    const now = s!.mergeAfter ? fmt(s!.mergeAfter) + (s!.mergeBefore ? ` to ${fmt(s!.mergeBefore)}` : '') : '';
+    const a = await askText(`Merge no earlier than${now ? ` (now ${now})` : ''}:`, 'Set', 'YYYY-MM-DD HH:MM, or … to YYYY-MM-DD HH:MM for a window; your time (empty clears it)');
     if (!a) return;
-    const v = a.text.trim();
-    const at = v ? new Date(v.replace(' ', 'T')) : null;
-    if (at && (!/^\d{4}-\d{2}-\d{2}( \d{1,2}:\d{2})?$/.test(v) || isNaN(+at))) return setErr(`${v} isn't YYYY-MM-DD HH:MM`);
-    run('schedule', () => setMergeAfter(repo, n, at ? at.toISOString() : null));
+    const [from, to] = a.text.trim().split(/\s+to\s+/i).map((v) => v.trim());
+    const date = (v: string) => (/^\d{4}-\d{2}-\d{2}( \d{1,2}:\d{2})?$/.test(v) && !isNaN(+new Date(v.replace(' ', 'T'))) ? new Date(v.replace(' ', 'T')).toISOString() : null);
+    const bad = [from, to].find((v) => v && !date(v));
+    if (bad) return setErr(`${bad} isn't YYYY-MM-DD HH:MM`);
+    // A window, or clearing one: GraphQL; plain After: as before.
+    run('schedule', () => setMergeAfter(repo, n, from ? date(from) : null, to ? date(to) : s!.mergeBefore ? null : undefined));
   }
   scheduleRef = s.canSchedule ? schedule : null;
   async function run(label: string, f: () => Promise<unknown>) {
@@ -317,6 +320,7 @@ export function MergeBox({ title = '', hidden, repo, n, revert, asked = [], url,
       {confirm && (
         <div class="merge-confirm">
           {s.holds.length > 0 && <p class="warn">Marked not to merge. Merge anyway?</p>}
+          {s.stack && confirm !== 'auto' && <p class="warn">It's in a stack: GitHub merges the open pull requests below it too.</p>}
           {m !== 'REBASE' && (
             <>
               <input value={msg.title} onInput={(e) => setMsg({ ...msg, title: e.currentTarget.value })} aria-label="Commit title" />

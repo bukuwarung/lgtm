@@ -580,8 +580,15 @@ export const searchLabBranches = async (repo: string, q: string) =>
     .sort((a, b) => (b.commit?.committed_date ?? '').localeCompare(a.commit?.committed_date ?? ''))
     .map((b) => b.name);
 export const changeLabBase = (repo: string, n: number, base: string) => (forget(repo, n), send(split(repo).host, `/projects/${pid(repo)}/merge_requests/${n}`, 'PUT', { target_branch: base }));
-// Its merge schedule (the MR's Merge schedule → After): not merged before then; null clears it.
-export const setLabMergeAfter = (repo: string, n: number, at: string | null) => (forget(repo, n), send(split(repo).host, `/projects/${pid(repo)}/merge_requests/${n}`, 'PUT', { merge_after: at }));
+// Its merge schedule (the MR's Merge schedule): After, not merged before then; null clears it. With `before`, GitLab
+// 19.6's Between: merged only in that window (GraphQL alone sets it; null there clears a window).
+export const setLabMergeAfter = (repo: string, n: number, at: string | null, before?: string | null) => (
+  forget(repo, n),
+  before === undefined
+    ? send(split(repo).host, `/projects/${pid(repo)}/merge_requests/${n}`, 'PUT', { merge_after: at })
+    : gql(split(repo).host, `mutation($p:ID!,$i:String!,$a:Time,$b:Time){mergeRequestUpdate(input:{projectPath:$p,iid:$i,mergeAfter:$a,mergeBefore:$b}){errors}}`, { p: split(repo).path, i: String(n), a: at, b: before })
+        .then((r: any) => { if (r.mergeRequestUpdate?.errors?.length) throw new Error(r.mergeRequestUpdate.errors.join('; ')); })
+);
 export const reopenLab = (repo: string, n: number) => send(split(repo).host, `/projects/${pid(repo)}/merge_requests/${n}`, 'PUT', { state_event: 'reopen' });
 // What you may do to an MR (github.ts prRights): GitLab's update right covers closing, reopening and drafts.
 export async function labPrRights(repo: string, n: number) {
@@ -887,9 +894,12 @@ const CHECK_TEXT: Record<string, string> = {
 // mergeabilityChecks before the rest: like detailedMergeStatus, it reads wrong after diffStatsSummary.
 const MERGE_FIELDS = `mergeabilityChecks{identifier status} approvalState{rules{name approved approvalsRequired approvedBy{nodes{username}} eligibleApprovers{username}}} ${MR} autoMergeEnabled availableAutoMergeStrategies shouldRemoveSourceBranch forceRemoveSourceBranch sourceBranchExists
   defaultMergeCommitMessage defaultSquashCommitMessage commits(first:1){nodes{title}} mergeAfter userPermissions{canMerge pushToSourceBranch removeSourceBranch updateMergeRequest}`;
+const when = (t: string) => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 export async function getLabMergeState(repo: string, n: number, holdSigns: Holds): Promise<MergeState> {
   const { host } = split(repo);
   const [m, proj] = await Promise.all([getMR(repo, n, MERGE_FIELDS), json(host, `/projects/${pid(repo)}`)]);
+  // The end of its merge window (GitLab 19.6; asked apart, so an older GitLab's refusal costs nothing else).
+  const before: string | null = m.mergeAfter ? await getMR(repo, n, 'mergeBefore').then((x: any) => x.mergeBefore ?? null, () => null) : null;
   const squash = proj.squash_option as string;
   // The project's merge method decides how it lands: a fast-forward one ("ff") makes no merge commit, so it's offered as
   // rebase (lgtm's name for that), next to squashing as the project allows.
@@ -922,8 +932,9 @@ export async function getLabMergeState(repo: string, n: number, holdSigns: Holds
     message: { MERGE: msg(m.defaultMergeCommitMessage), SQUASH: msg(m.defaultSquashCommitMessage ?? m.title), REBASE: { title: '', body: '' } },
     holds: holdSigns(m.title, m.labels.nodes.map((l: any) => l.title), m.commits?.nodes[0]?.title ?? ''),
     mergeAfter: m.mergeAfter ?? null,
+    mergeBefore: before,
     canSchedule: state === 'OPEN' && !!m.userPermissions?.updateMergeRequest,
-    reasons: state === 'OPEN' ? (m.mergeabilityChecks ?? []).filter((c: any) => c.status === 'FAILED').map((c: any) => ({ id: c.identifier, text: c.identifier === 'MERGE_TIME' && m.mergeAfter ? `Not before ${new Date(m.mergeAfter).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}, its merge schedule` : CHECK_TEXT[c.identifier] ?? c.identifier.toLowerCase().replace(/_/g, ' ') })) : [],
+    reasons: state === 'OPEN' ? (m.mergeabilityChecks ?? []).filter((c: any) => c.status === 'FAILED').map((c: any) => ({ id: c.identifier, text: c.identifier === 'MERGE_TIME' && m.mergeAfter ? `${before ? 'Only between' : 'Not before'} ${when(m.mergeAfter)}${before ? ` and ${when(before)}` : ''}, its merge schedule` : CHECK_TEXT[c.identifier] ?? c.identifier.toLowerCase().replace(/_/g, ' ') })) : [],
     rules: (m.approvalState?.rules ?? [])
       .filter((r: any) => !r.approved && r.approvalsRequired > 0)
       .map((r: any) => ({ name: r.name, required: r.approvalsRequired, approvedBy: r.approvedBy.nodes.map((u: any) => u.username), eligible: (r.eligibleApprovers ?? []).map((u: any) => u.username) })),
@@ -949,9 +960,11 @@ export async function mergeLab(s: MergeState, method: MergeMethod, title: string
     ...(auto ? { auto_merge: true, merge_when_pipeline_succeeds: true } : {}),
   }); }
 }
+// GitLab 19.5's cancel_auto_merge (it takes the MR off a merge train too); an older GitLab's (404 there) otherwise.
 export const cancelLabAutoMerge = (id: string) => {
   const { repo, n } = mrOf(id);
-  return send(split(repo).host, `/projects/${pid(repo)}/merge_requests/${n}/cancel_merge_when_pipeline_succeeds`, 'POST');
+  const at = (end: string) => send(split(repo).host, `/projects/${pid(repo)}/merge_requests/${n}/${end}`, 'POST');
+  return at('cancel_auto_merge').catch((e: Error) => (/\b404\b/.test(e.message) ? at('cancel_merge_when_pipeline_succeeds') : Promise.reject(e)));
 };
 export const rebaseLab = (id: string) => {
   const { repo, n } = mrOf(id);
