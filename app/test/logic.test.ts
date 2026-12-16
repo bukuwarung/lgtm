@@ -1953,3 +1953,13 @@ test("macOS's icon style picks the Dock preview's picture", async () => {
   assert.equal(iconLook('ClearAutomatic', false), 'clear-light');
   assert.equal(iconLook('TintedDark', false), 'tinted-dark');
 });
+
+test("every app command is listed in build.rs and allowed in the app's capabilities", async () => {
+  const { readFileSync } = await import('node:fs');
+  const at = (f: string) => readFileSync(new URL(`../../desktop/src-tauri/${f}`, import.meta.url), 'utf8');
+  const lib = at('src/lib.rs');
+  const cmds = [...lib.slice(lib.indexOf('generate_handler')).matchAll(/commands::(\w+),/g)].map((m) => m[1]);
+  const built = at('build.rs'), caps = at('capabilities/default.json');
+  assert.ok(cmds.length > 50);
+  assert.deepEqual(cmds.filter((c) => !built.includes(`"${c}"`) || !caps.includes(`"allow-${c.replaceAll('_', '-')}"`)), []); // else the app refuses it
+});

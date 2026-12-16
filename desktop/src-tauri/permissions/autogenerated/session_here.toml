@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-session-here"
+description = "Enables the session_here command without any pre-configured scope."
+commands.allow = ["session_here"]
+
+[[permission]]
+identifier = "deny-session-here"
+description = "Denies the session_here command without any pre-configured scope."
+commands.deny = ["session_here"]

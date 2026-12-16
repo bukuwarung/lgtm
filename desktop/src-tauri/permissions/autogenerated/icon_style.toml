@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-icon-style"
+description = "Enables the icon_style command without any pre-configured scope."
+commands.allow = ["icon_style"]
+
+[[permission]]
+identifier = "deny-icon-style"
+description = "Denies the icon_style command without any pre-configured scope."
+commands.deny = ["icon_style"]

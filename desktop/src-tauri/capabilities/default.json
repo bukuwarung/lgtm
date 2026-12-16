@@ -62,6 +62,8 @@
     "allow-cli-install",
     "allow-cli-login",
     "allow-search-path",
+    "allow-session-here",
+    "allow-agent-usage",
     "allow-icon-style",
     "allow-claude-session",
     "core:window:allow-set-badge-count",

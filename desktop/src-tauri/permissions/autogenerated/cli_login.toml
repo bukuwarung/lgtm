@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cli-login"
+description = "Enables the cli_login command without any pre-configured scope."
+commands.allow = ["cli_login"]
+
+[[permission]]
+identifier = "deny-cli-login"
+description = "Denies the cli_login command without any pre-configured scope."
+commands.deny = ["cli_login"]
