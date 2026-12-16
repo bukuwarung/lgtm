@@ -9,15 +9,17 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 /// Apps started from Finder or the Dock get a bare PATH without Homebrew, so `gh`, `slackcli` and `acli` aren't
-/// found. Take the PATH of the user's login shell (where Homebrew is set up), falling back to Homebrew's usual
-/// directories if the shell is slow or fails. Asking the shell takes 100ms or more at every launch, so the answer is
-/// kept (~/Library/Caches/com.bukuwarung.lgtm/login-path): later launches use it at once and ask again in the
+/// found. Take the PATH the user's terminal has: an interactive login shell's, so ~/.zshrc counts (where Claude Code's
+/// installer puts ~/.local/bin, and nvm its Node), its own output before ours skipped. Falling back to Homebrew's usual
+/// directories and ~/.local/bin if the shell is slow or fails. Asking the shell takes 100ms or more at every launch, so the answer is
+/// kept (~/Library/Caches/com.bukuwarung.lgtm/login-path-i): later launches use it at once and ask again in the
 /// background for the next one (a PATH changed since applies from then).
 fn adopt_login_path() {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
     let ask = move || -> Option<String> {
-        let o = Command::new(&shell).args(["-lc", "printf %s \"$PATH\""]).output().ok()?;
-        (o.status.success() && !o.stdout.is_empty()).then(|| String::from_utf8_lossy(&o.stdout).into_owned())
+        let o = Command::new(&shell).args(["-ilc", "printf '\\n@lgtm-path@%s' \"$PATH\""]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()?;
+        let out = String::from_utf8_lossy(&o.stdout);
+        out.rsplit_once("@lgtm-path@").map(|(_, p)| p.trim().to_string()).filter(|p| o.status.success() && !p.is_empty())
     };
     let keep = |path: &str| {
         if let Some(k) = kept_file() {
@@ -31,16 +33,18 @@ fn adopt_login_path() {
     }
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let _ = tx.send(ask());
+        let p = ask();
+        p.as_deref().map(keep); // kept even when it came too late for this launch: the next one has it
+        let _ = tx.send(p);
     });
     let path = match rx.recv_timeout(Duration::from_secs(3)) {
-        Ok(Some(p)) => (keep(&p), p).1,
-        _ => format!("/opt/homebrew/bin:/usr/local/bin:{}", std::env::var("PATH").unwrap_or_default()),
+        Ok(Some(p)) => p,
+        _ => format!("/opt/homebrew/bin:/usr/local/bin:{}/.local/bin:{}", std::env::var("HOME").unwrap_or_default(), std::env::var("PATH").unwrap_or_default()),
     };
     std::env::set_var("PATH", path);
 }
 fn kept_file() -> Option<std::path::PathBuf> {
-    Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join("Library/Caches/com.bukuwarung.lgtm/login-path"))
+    Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join("Library/Caches/com.bukuwarung.lgtm/login-path-i")) // -i: a new name, so a PATH kept from a login shell alone isn't used
 }
 
 /// The GitHub CLI's token, read on every call so `gh auth login` / `gh auth switch` apply on reload; `user`, the
