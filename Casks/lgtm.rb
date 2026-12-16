@@ -1,6 +1,6 @@
 cask "lgtm" do
-  version "0.22.0"
-  sha256 "b5e5cb5d81e246849d50c8f34e0694c70dcf25aa21f57072168f25e301eb67f8"
+  version "0.23.0"
+  sha256 "d894838f0f6dbc315d3bdf4366fe90fc928f0fb481ae3b850682c580d1f9bec2"
 
   url "https://github.com/bukuwarung/lgtm/releases/download/v#{version}/lgtm-#{version}.zip"
   name "lgtm"
