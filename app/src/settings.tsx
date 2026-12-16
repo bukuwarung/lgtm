@@ -610,12 +610,12 @@ export function Settings() {
         <Status ok={ints ? ints.slack.ok : err ? false : null}>
           <b>Slack</b> (review DMs){' '}
           {!ints ? (err ? "couldn't be checked" : 'checking…') : ints.slack.ok ? <>signed in{ints.slack.who && <> as <code>{ints.slack.who}</code></>} through slackcli</> : <>not available: {ints.slack.error}</>}
-          {ints && !ints.slack.ok && <div class="cli-fix"><pre>brew install shaharia-lab/tap/slackcli{'\n'}slackcli auth login-auto</pre>{/not installed/.test(ints.slack.error ?? '') && <Install tool="slackcli" done={recheckInts} />}</div>}
+          {ints && !ints.slack.ok && <div class="cli-fix"><pre>brew install shaharia-lab/tap/slackcli{'\n'}slackcli auth login-auto</pre><Install tool="slackcli" login={!/not installed/.test(ints.slack.error ?? '')} done={recheckInts} /></div>}
         </Status>
         <Status ok={ints ? ints.jira.ok : err ? false : null}>
           <b>Jira</b> (ticket summaries){' '}
           {!ints ? (err ? "couldn't be checked" : 'checking…') : ints.jira.ok ? <>signed in{ints.jira.site && <> to <code>{ints.jira.site}</code></>} through the Atlassian CLI</> : <>not available: {ints.jira.error}</>}
-          {ints && !ints.jira.ok && <div class="cli-fix"><pre>brew install atlassian/homebrew-acli/acli{'\n'}acli jira auth login --web</pre>{/not installed/.test(ints.jira.error ?? '') && <Install tool="acli" done={recheckInts} />}</div>}
+          {ints && !ints.jira.ok && <div class="cli-fix"><pre>brew install atlassian/homebrew-acli/acli{'\n'}acli jira auth login --web</pre><Install tool="acli" login={!/not installed/.test(ints.jira.error ?? '')} done={recheckInts} /></div>}
         </Status>
         {err && <p class="error">Couldn't check Slack and Jira: {err} <Retry onClick={() => (setErr(''), setInts(null), setIntTries((t) => t + 1))} /></p>}
         <div class="set-group">

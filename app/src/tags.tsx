@@ -3,7 +3,7 @@ import { AGENTS, type AgentId } from './agents.ts';
 
 import { OCTICONS } from './octicons.ts';
 import { useAppDark } from './mdthemes.ts';
-import { ago, copyText, installCli, useStoredFlag, faceOf, pictureOf, shownName } from './platform.ts';
+import { ago, copyText, installCli, loginCli, useStoredFlag, faceOf, pictureOf, shownName } from './platform.ts';
 import { useState } from 'preact/hooks';
 import type { Thread } from './github.ts';
 import { commonIndent, parsePatch, type Line } from './diff.ts';
@@ -210,13 +210,16 @@ export const AppIcon = ({ size, alt = '' }: { size?: number; alt?: string }) => 
 );
 
 // Beside a CLI's install command (still shown, to run yourself): runs it here, then `done` (look for the tool again).
-export function Install({ tool, done }: { tool: string; done: () => unknown }) {
+// `login`: installed, so its sign-in instead (Slack's and Jira's, in the browser).
+export function Install({ tool, done, login }: { tool: string; done: () => unknown; login?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const go = () => (setBusy(true), setErr(''), installCli(tool).then(done, (e: Error) => setErr(e.message)).finally(() => setBusy(false)));
+  const go = () => (setBusy(true), setErr(''), (login ? loginCli : installCli)(tool).then(done, (e: Error) => setErr(e.message)).finally(() => setBusy(false)));
   return (
     <span class="install">
-      <button type="button" disabled={busy} onClick={go} title="Runs the command shown, here">{busy ? 'Installing…' : 'Install'}</button>
+      <button type="button" disabled={busy} onClick={go} title={login ? 'Signs in, in your browser: it waits for you there' : 'Runs the command shown, here'}>
+        {busy ? (login ? 'Waiting for the browser…' : 'Installing…') : login ? 'Sign in' : 'Install'}
+      </button>
       {err && <span class="error">{err}</span>}
     </span>
   );

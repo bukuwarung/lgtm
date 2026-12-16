@@ -1457,6 +1457,12 @@ export function knownUpdate(): string | null {
 }
 // A CLI lgtm works through, installed by its own command (Homebrew's, or its maker's script): the app's cli_install,
 // the server's /cli-install. `tool`: gh, glab, slackcli, acli, or an agent's id.
+// Slack's or Jira's sign-in (slackcli, acli), in the browser; it waits for you there: the app's cli_login, the server's /cli-login.
+export async function loginCli(tool: string): Promise<void> {
+  if (isDesktop) return command<void>('cli_login', { tool });
+  const res = await fetch('/cli-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool }) });
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? "Couldn't sign in");
+}
 export async function installCli(tool: string): Promise<void> {
   if (isDesktop) return command<void>('cli_install', { tool });
   const res = await fetch('/cli-install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool }) });
@@ -1584,6 +1590,14 @@ export async function copyDiagnostics(): Promise<void> {
 // What used GitHub's limits this hour (github.ts sets it; it imports this file, not the other way).
 let usage: () => string[] = () => [];
 export const reportUsage = (f: () => string[]) => void (usage = f);
+// Each coding agent's CLI, found (its version, signed in or not) or not, and the folders looked in, your home as ~.
+async function agentLines(): Promise<string[]> {
+  const { AGENTS, detectAgents } = await import('./agents.ts'); // agents.ts uses this file: loaded when asked
+  const found = await detectAgents().catch(() => []);
+  const path = await (isDesktop ? command<string>('search_path') : fetch('/search-path').then((r) => r.json()).then((j) => j.path as string)).catch(() => '?');
+  const each = found.map((d) => `${AGENTS[d.id]?.name ?? d.id} ${d.version ? `${d.version}${d.auth ? (d.auth.ok ? ', signed in' : ', not signed in') : ''}` : 'not found'}`);
+  return [`Coding agents: ${each.join('; ') || 'not checked'}`, `PATH: ${path}`];
+}
 export async function diagnostics(): Promise<string> {
   const i = await fetchIntegrations().catch((e) => e.message as string);
   const line = (name: string, s: { ok: boolean; error?: string }) => `${name}: ${s.ok ? 'ok' : `not working (${s.error ?? 'unknown'})`}`;
@@ -1591,6 +1605,7 @@ export async function diagnostics(): Promise<string> {
     `lgtm ${__APP_VERSION__}${__DEV_BUILD__ ? ` dev ${__COMMIT__}` : ''} (${isDesktop ? 'macOS app' : 'browser version'})`,
     navigator.userAgent,
     ...(typeof i === 'string' ? [`Integrations: ${i}`] : [line('Slack', i.slack), line('Jira', i.jira)]),
+    ...(await agentLines()),
     ...usage(),
     `Recent errors:${errors.length ? '' : ' none'}`,
     ...errors.map((e) => `  ${e}`),

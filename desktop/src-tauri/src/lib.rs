@@ -347,6 +347,8 @@ pub fn run() {
             commands::archive_session,
             commands::agent_update,
             commands::cli_install,
+            commands::cli_login,
+            commands::search_path,
             commands::claude_session,
             commands::notify,
         ])

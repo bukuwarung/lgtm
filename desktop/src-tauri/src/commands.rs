@@ -2527,6 +2527,27 @@ pub async fn cli_install(tool: String) -> Result<(), String> {
     }
     if o.ok { Ok(()) } else { Err(last_line(&plain(if o.stderr.trim().is_empty() { &o.stdout } else { &o.stderr }))) }
 }
+/// Signs a CLI in from Settings or the Welcome dialog, where its sign-in happens in the browser (Slack's, Jira's): each
+/// one's own command, fixed here; it waits for you there. The server's /cli-login.
+#[tauri::command]
+pub async fn cli_login(tool: String) -> Result<(), String> {
+    let cmd: &[&str] = match tool.as_str() {
+        "slackcli" => &["slackcli", "auth", "login-auto"],
+        "acli" => &["acli", "jira", "auth", "login", "--web"],
+        _ => return Err("Bad request: no such tool".into()),
+    };
+    let o = run(cmd[0], &cmd[1..], None, std::time::Duration::from_secs(360));
+    if o.missing {
+        return Err(format!("{} isn't installed", cmd[0]));
+    }
+    if o.ok { Ok(()) } else { Err(last_line(&plain(if o.stderr.trim().is_empty() { &o.stdout } else { &o.stderr }))) }
+}
+/// The folders lgtm looks for CLIs in (its PATH), your home folder as ~: Copy Diagnostics' "PATH" line.
+#[tauri::command]
+pub fn search_path() -> String {
+    let (p, h) = (std::env::var("PATH").unwrap_or_default(), std::env::var("HOME").unwrap_or_default());
+    if h.is_empty() { p } else { p.replace(&h, "~") }
+}
 fn cap(s: &str) -> String {
     let mut c = s.chars();
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()

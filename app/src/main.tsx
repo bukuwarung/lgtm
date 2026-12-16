@@ -1187,8 +1187,8 @@ function SetupCheck() {
         <p class="note">Uses these tools' sign-ins, stores no tokens. GitHub or GitLab is required; the rest is optional.</p>
         {row(hub, 'GitHub', 'PRs, reviews and comments, through the GitHub CLI.', <div class="cli-fix"><pre>brew install gh && gh auth login</pre><Install tool="gh" done={check} /></div>)}
         {row(labs == null ? null : labs.length > 0, 'GitLab', labs?.length ? `MRs, reviews and comments, through the GitLab CLI (${labs.map((a) => a.host).join(', ')}).` : 'MRs, reviews and comments, through the GitLab CLI, on gitlab.com or your own GitLab.', <div class="cli-fix"><pre>brew install glab && glab auth login</pre><Install tool="glab" done={check} /></div>)}
-        {row(ints ? ints.slack.ok : null, 'Slack', '(optional) DM the author when you finish a review.', <div class="cli-fix"><pre>brew install shaharia-lab/tap/slackcli && slackcli auth login-auto</pre>{/not installed/.test(ints?.slack.error ?? '') && <Install tool="slackcli" done={check} />}</div>)}
-        {row(ints ? ints.jira.ok : null, 'Jira', `(optional) The ${T.PRs_} ticket above its files.`, <div class="cli-fix"><pre>brew install atlassian/homebrew-acli/acli && acli jira auth login --web</pre>{/not installed/.test(ints?.jira.error ?? '') && <Install tool="acli" done={check} />}</div>)}
+        {row(ints ? ints.slack.ok : null, 'Slack', '(optional) DM the author when you finish a review.', <div class="cli-fix"><pre>brew install shaharia-lab/tap/slackcli && slackcli auth login-auto</pre><Install tool="slackcli" login={!/not installed/.test(ints?.slack.error ?? '')} done={check} /></div>)}
+        {row(ints ? ints.jira.ok : null, 'Jira', `(optional) The ${T.PRs_} ticket above its files.`, <div class="cli-fix"><pre>brew install atlassian/homebrew-acli/acli && acli jira auth login --web</pre><Install tool="acli" login={!/not installed/.test(ints?.jira.error ?? '')} done={check} /></div>)}
         {row(
           found && found.length > 0,
           'Coding agents',

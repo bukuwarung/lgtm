@@ -1581,6 +1581,7 @@ const CODEX_HOME = () => process.env.CODEX_HOME || join(homedir(), '.codex');
 // lists them), where its lgtm-review skill goes (app/<id>-skill.md), whether its lgtm-links mod is on, how a kept
 // session resumes (in its app, else Terminal), and archiving a session. A new agent: an entry here and in commands.rs.
 // Each CLI's install command (Settings, the Welcome dialog, the sign-in page: an Install button beside the command shown).
+const CLI_LOGIN = { slackcli: ['slackcli', 'auth', 'login-auto'], acli: ['acli', 'jira', 'auth', 'login', '--web'] };
 const CLI_INSTALL = {
   gh: ['brew', 'install', 'gh'],
   glab: ['brew', 'install', 'glab'],
@@ -1873,6 +1874,18 @@ const server = createServer(async (req, res) => {
   }
   // A session archived once its PR is approved, or back (undo): an agent's whose CLI can (AGENT_CLIS[agent].archive).
   // An agent's CLI updated by its own update command (Settings → Coding agents → Update).
+  // Slack's and Jira's sign-in, in the browser: each one's own command, fixed here; as the app's cli_login.
+  if (path === '/cli-login' && req.method === 'POST')
+    return readJson(req)
+      .then((b) => {
+        const cmd = Object.hasOwn(CLI_LOGIN, b?.tool ?? '') ? CLI_LOGIN[b.tool] : null;
+        if (!cmd) throw new Error('Bad request: no such tool');
+        return new Promise((ok, no) => execFile(cmd[0], cmd.slice(1), { timeout: 360000 }, (e, out, err) =>
+          e?.code === 'ENOENT' ? no(new Error(`${cmd[0]} isn't installed`)) : e ? no(new Error((err || out).trim().split('\n').at(-1) || `${cmd.join(' ')} failed`)) : ok({})));
+      })
+      .then((r) => json(res, 200, r), (e) => json(res, 500, { error: e.message }));
+  // The folders it looks for CLIs in, your home folder as ~ (Copy Diagnostics); as the app's search_path.
+  if (path === '/search-path') return json(res, 200, { path: (process.env.PATH ?? '').replaceAll(homedir(), '~') });
   // A CLI lgtm works through, installed by its own command, fixed here (the page names the tool); as the app's cli_install.
   if (path === '/cli-install' && req.method === 'POST')
     return readJson(req)
