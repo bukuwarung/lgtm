@@ -227,6 +227,9 @@ const invoke = async <T>(cmd: string, args?: Record<string, unknown>): Promise<T
 export const menuKeys = (items: { id: string; key: string | null; on: boolean }[]) => (isDesktop ? command('menu_keys', { items }).catch(() => {}) : Promise.resolve());
 export const command = <T>(cmd: string, args?: Record<string, unknown>): Promise<T> =>
   invoke<T>(cmd, args).catch((e) => {
+    // Tauri's refusal of a command missing from build.rs or the capabilities: callers that read any failure as "no"
+    // would hide it, so it goes to the error log (Copy Diagnostics).
+    if (/^(Command )?\S+ not (allowed|found)\b/.test(String(e))) recordError(`refused: ${e}`);
     throw e instanceof Error ? e : new Error(String(e));
   });
 
