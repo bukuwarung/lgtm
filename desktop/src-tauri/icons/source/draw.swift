@@ -1,7 +1,8 @@
 // lgtm's app icon: a diff (a removed line, two added) stamped LGTM.
 //   swift draw.swift icon out.png      the whole icon on macOS's tile (824pt on the 1024pt canvas), light: icon.icns
 //   swift draw.swift layers <dir>      the parts for ../AppIcon.icon (macOS 26's light, dark and tinted icon), 1024² each,
-//                                      without the tile (macOS draws it): diff-{light,dark}.png, stamp-{light,dark}.png
+//                                      without the tile (macOS draws it): diff-{light,dark,mono}.png, stamp-{light,dark,mono}.png
+//                                      (mono: Clear and Tinted, white only: no line colours, no worn specks)
 import AppKit
 let args = CommandLine.arguments
 func c(_ h: Int, _ a: CGFloat = 1) -> NSColor { NSColor(srgbRed: CGFloat(h >> 16 & 255) / 255, green: CGFloat(h >> 8 & 255) / 255, blue: CGFloat(h & 255) / 255, alpha: a) }
@@ -82,12 +83,37 @@ func stamp(dark: Bool, _ ctx: CGContext) {
   ctx.endTransparencyLayer()
   ctx.restoreGState()
 }
+// Clear and Tinted draw an icon in one colour, by how light each part is: the line colours' bands came out as one bright
+// slab and the worn specks as glitter. So for them, white only: the lines (the unchanged ones faint) and their − and +,
+// none under the stamp, and the stamp clean.
+func diffMono(_ ctx: CGContext) {
+  let rows: [(Int, [CGFloat])] = [(0, [120, 260]), (1, [180, 300]), (2, [180, 210, 90]), (2, [90, 150]), (0, [210]), (0, [150, 120])]
+  for (i, (k, ws)) in rows.enumerated() {
+    let h: CGFloat = 92, y = 130 + CGFloat(i) * h, ink = NSColor(white: 1, alpha: k == 0 ? 0.4 : 1)
+    if k > 0 { box(64, y + h / 2 - 7, 40, 14, 7, ink); if k == 2 { box(77, y + h / 2 - 20, 14, 40, 7, ink) } }
+    var x: CGFloat = 140
+    for w in ws { box(x, y + h / 2 - 16, w, 32, 16, ink); x += w + 24 }
+  }
+  ctx.setBlendMode(.destinationOut); NSColor.black.setFill()
+  let gap = stampR + 28
+  NSBezierPath(ovalIn: NSRect(x: stampAt.x - gap, y: S - stampAt.y - gap, width: 2 * gap, height: 2 * gap)).fill()
+}
+func stampMono(_ ctx: CGContext) {
+  ctx.saveGState(); ctx.translateBy(x: stampAt.x, y: S - stampAt.y)
+  NSColor.white.setStroke()
+  let ring = NSBezierPath(ovalIn: NSRect(x: -stampR, y: -stampR, width: 2 * stampR, height: 2 * stampR)); ring.lineWidth = 34; ring.stroke()
+  let inner = NSBezierPath(ovalIn: NSRect(x: -165, y: -165, width: 330, height: 330)); inner.lineWidth = 10; inner.stroke()
+  ctx.translateBy(x: inkShift.x, y: inkShift.y); letters(ctx, .white)
+  ctx.restoreGState()
+}
 if args[1] == "layers" {
   for dark in [false, true] {
     let m = dark ? "dark" : "light"
     canvas("\(args[2])/diff-\(m).png") { ctx in ctx.scaleBy(x: 1024 / S, y: 1024 / S); diff(dark: dark) }
     canvas("\(args[2])/stamp-\(m).png") { ctx in ctx.scaleBy(x: 1024 / S, y: 1024 / S); stamp(dark: dark, ctx) }
   }
+  canvas("\(args[2])/diff-mono.png") { ctx in ctx.scaleBy(x: 1024 / S, y: 1024 / S); diffMono(ctx) }
+  canvas("\(args[2])/stamp-mono.png") { ctx in ctx.scaleBy(x: 1024 / S, y: 1024 / S); stampMono(ctx) }
 } else { // icon (light) or icondark: the whole icon on its tile, as the app shows it in Settings and on the sign-in page
   let dark = args[1] == "icondark"
   canvas(args[2]) { ctx in

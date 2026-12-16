@@ -96,7 +96,57 @@
         "value": 0.5
       },
       "specular": true,
-      "lighting": "individual"
+      "lighting": "individual",
+      "opacity-specializations": [
+        {
+          "value": 1
+        },
+        {
+          "appearance": "tinted",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Stamp (mono)",
+      "layers": [
+        {
+          "glass": true,
+          "hidden": false,
+          "image-name": "stamp-mono.png",
+          "name": "Stamp (mono)",
+          "position": {
+            "scale": 1,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.35
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      },
+      "specular": true,
+      "lighting": "individual",
+      "opacity-specializations": [
+        {
+          "value": 0
+        },
+        {
+          "appearance": "dark",
+          "value": 0
+        },
+        {
+          "appearance": "tinted",
+          "value": 1
+        }
+      ]
     },
     {
       "name": "Diff",
@@ -155,7 +205,57 @@
         "value": 0.3
       },
       "specular": true,
-      "lighting": "individual"
+      "lighting": "individual",
+      "opacity-specializations": [
+        {
+          "value": 1
+        },
+        {
+          "appearance": "tinted",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "name": "Diff (mono)",
+      "layers": [
+        {
+          "glass": true,
+          "hidden": false,
+          "image-name": "diff-mono.png",
+          "name": "Diff (mono)",
+          "position": {
+            "scale": 1,
+            "translation-in-points": [
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.3
+      },
+      "specular": true,
+      "lighting": "individual",
+      "opacity-specializations": [
+        {
+          "value": 0
+        },
+        {
+          "appearance": "dark",
+          "value": 0
+        },
+        {
+          "appearance": "tinted",
+          "value": 1
+        }
+      ]
     }
   ],
   "supported-platforms": {
