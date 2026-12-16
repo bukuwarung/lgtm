@@ -6,8 +6,10 @@
 // @match        https://github.com/*
 // @grant        none
 // @run-at       document-idle
-// @downloadURL  https://raw.githubusercontent.com/bukuwarung/lgtm/main/userscripts/open-in-lgtm.user.js
-// @updateURL    https://raw.githubusercontent.com/bukuwarung/lgtm/main/userscripts/open-in-lgtm.user.js
+// @license      MIT
+// @homepageURL  https://greasyfork.org/scripts/611162-open-in-lgtm
+// @downloadURL  https://update.greasyfork.org/scripts/611162/Open%20in%20LGTM.user.js
+// @updateURL    https://update.greasyfork.org/scripts/611162/Open%20in%20LGTM.meta.js
 // ==/UserScript==
 // GitHub swaps pages without reloading, so the button is put back whenever a PR's header is drawn again.
 (() => {
