@@ -40,9 +40,9 @@ jobs:
           swift draw.swift "$RUNNER_TEMP/Icon.app" out light
       - name: Draw each look (Default, Dark, Clear and Tinted, light and dark), as the Dock shows them
         run: |
-          t=$(find /Applications/Xcode_26*.app /Applications/Xcode.app -name ictool -type f 2>/dev/null | sort | tail -1)
+          t=$(find /Applications/Xcode_26*.app/Contents/Applications /Applications/Xcode.app/Contents/Applications -path '*Icon Composer.app*' -name ictool -type f 2>/dev/null | sort | tail -1)
           echo "ictool: $t"
-          "$t" --help 2>&1 | head -60 || true
+          "$t" 2>&1 | head -60 || true
           for r in Default Dark ClearLight ClearDark TintedLight TintedDark; do
             "$t" desktop/src-tauri/icons/AppIcon.icon --export-image --output-file "out/look-$r.png" --platform macOS --rendition "$r" --width 512 --height 512 --scale 1 || echo "no $r"
           done
