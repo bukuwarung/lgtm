@@ -1483,6 +1483,7 @@ html.tags-icons .ti:not(:has(+ .tn)) { margin-right: 0; }
 .file-h a.file-name { flex-wrap: wrap; row-gap: 2px; }
 .file-name > b { flex: 0 1 auto; min-width: auto; }
 .file-name .file-mod { flex-shrink: 0; }
+.file-name .file-mod, .file-name .lfs-tag { align-self: center; } /* chips on the row's middle (the module's icon threw its baseline off) */
 .file-name .file-dir { flex: 1 1000 0; }
 .file-mod-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ticket-wait { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 6px 12px; color: var(--muted); font-size: calc(13px * var(--ts)); }
@@ -2190,7 +2191,7 @@ dialog.ask.new-pr .new-pr-into input { flex: 1; width: auto; font-family: var(--
 .commit-place { color: var(--muted); } .commit-place code { font-size: .92em; }
 button.link.commit-reply { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 0; }
 .ix-report :is(h1, h2, h3, h4, h5, h6) { font-size: 1em; margin: 8px 0 4px; }
-.lfs-tag { flex: none; padding: 0 6px; border: 1px solid var(--border); border-radius: 10px; font: calc(11px * var(--ts)) var(--mono); color: var(--muted); }
+.lfs-tag { flex: none; display: inline-flex; align-items: center; padding: 0 6px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--border); font-size: calc(11px * var(--ts)); color: var(--muted); } /* as .file-mod, outlined (no border: the same height as it) */
 .internal-tag { display: inline-flex; align-items: center; gap: 3px; margin-right: 4px; padding: 0 6px; border-radius: 10px; font-size: calc(11px * var(--ts)); color: light-dark(#9a6700, #d29922); background: light-dark(#fff8c5, #3b2e0a); }
 .set-office > span { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .set-office input[type="time"] { width: auto; display: inline-block; margin: 0; }
