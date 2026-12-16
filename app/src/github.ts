@@ -15,6 +15,7 @@ export type PR = {
   body_html?: string; // GitHub-rendered and sanitized (full+json media type)
   html_url: string;
   node_id: string;
+  stack?: { number: number; size: number; position: number } | null; // in one of GitHub's stacks (getStack)
   user: { login: string; type: string; avatar_url?: string };
   assignees: { login: string; type: string }[];
   requested_reviewers?: { login: string; type?: string }[];
@@ -1891,10 +1892,17 @@ export async function getStackStatus(repo: string, numbers: number[]): Promise<M
   );
 }
 
-// The whole stack around a PR, bottom → top: follow base branches down to PRs whose head is our base, and
-// head branches up to the single PR based on our head. Stops at forks, branching stacks, or 10 layers.
+// The whole stack around a PR, bottom → top. One of GitHub's stacks (the PR's `stack`): its own list, in one query,
+// merged layers too. Else one made by hand: follow base branches down to PRs whose head is our base, and head
+// branches up to the single PR based on our head; stops at forks, branching stacks, or 10 layers.
 export async function getStack(repo: string, pr: PR): Promise<StackLayer[]> {
   if (isLab(repo)) return lab.getLabStack(repo, pr);
+  if (pr.stack) {
+    const [o, r] = repo.split('/');
+    const d = await graphql(`query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){stack{entries(first:50){nodes{position pullRequest{number title}}}}}}}`, { o, r, n: pr.number });
+    const rows: { position: number; pullRequest: { number: number; title: string } }[] = d.repository.pullRequest?.stack?.entries.nodes ?? [];
+    return rows.length > 1 ? rows.sort((a, b) => a.position - b.position).map((e) => ({ number: e.pullRequest.number, title: e.pullRequest.title })) : [];
+  }
   const owner = repo.split('/')[0];
   if (pr.head.repo?.full_name !== repo) return [];
   const open = (q: string) => json(`/repos/${repo}/pulls?state=open&per_page=10&${q}`) as Promise<PR[]>;
