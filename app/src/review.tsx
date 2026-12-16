@@ -4523,7 +4523,7 @@ function BinaryInfo({ file, ctx }: { file: File; ctx: Ctx }) {
           <>
             {' · '}
             {was && now ? <>{bytes(was.size)} → <b>{bytes(now.size)}</b></> : now ? <b>{bytes(now.size)}</b> : was ? <>{bytes(was.size)}, deleted</> : null}
-            {(now ?? was)?.lfs && ' · in Git LFS'}
+            {(now ?? was)?.lfs && <> <span class="lfs-tag" title="Stored in Git LFS: Git holds a small pointer to it">LFS</span></>}
           </>
         ) : (
           ' · …'
