@@ -1944,3 +1944,12 @@ test('automatic reviews fall back down the agents list', async () => {
   assert.equal(pickAgent([...order], [], none, 0, full), 'codex'); // over its daily limit: skipped
   assert.equal(pickAgent(['claude'], [], none, 0, full), null); // the only one, over its limit: none (it waits)
 });
+
+test("macOS's icon style picks the Dock preview's picture", async () => {
+  const { iconLook } = await import('../src/platform.ts');
+  assert.equal(iconLook('', true), ''); // not set: Default
+  assert.equal(iconLook('RegularDark', false), 'dark');
+  assert.equal(iconLook('RegularAutomatic', true), 'dark');
+  assert.equal(iconLook('ClearAutomatic', false), 'clear-light');
+  assert.equal(iconLook('TintedDark', false), 'tinted-dark');
+});

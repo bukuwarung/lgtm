@@ -62,6 +62,7 @@
     "allow-cli-install",
     "allow-cli-login",
     "allow-search-path",
+    "allow-icon-style",
     "allow-claude-session",
     "core:window:allow-set-badge-count",
     "core:window:allow-start-dragging",

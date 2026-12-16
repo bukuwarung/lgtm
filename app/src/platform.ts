@@ -1458,6 +1458,16 @@ export function knownUpdate(): string | null {
 // A CLI lgtm works through, installed by its own command (Homebrew's, or its maker's script): the app's cli_install,
 // the server's /cli-install. `tool`: gh, glab, slackcli, acli, or an agent's id.
 // Slack's or Jira's sign-in (slackcli, acli), in the browser; it waits for you there: the app's cli_login, the server's /cli-login.
+// macOS's icon style as its Dock draws LGTM: '' (Default), 'dark', 'clear-light', 'clear-dark', 'tinted-light' or
+// 'tinted-dark' (public/app-icon-<look>.png); Automatic follows dark mode. From icon_style's AppleIconAppearanceTheme.
+export const iconLook = (theme: string, dark: boolean): string => {
+  const m = theme.match(/^(Regular|Clear|Tinted)(Light|Dark|Automatic)$/);
+  if (!m) return '';
+  const d = m[2] === 'Dark' || (m[2] === 'Automatic' && dark);
+  return m[1] === 'Regular' ? (d ? 'dark' : '') : `${m[1].toLowerCase()}-${d ? 'dark' : 'light'}`;
+};
+export const iconStyle = (): Promise<string> =>
+  isDesktop ? command<[string, boolean]>('icon_style').then(([t, d]) => iconLook(t, d), () => '') : Promise.resolve('');
 export async function loginCli(tool: string): Promise<void> {
   if (isDesktop) return command<void>('cli_login', { tool });
   const res = await fetch('/cli-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool }) });

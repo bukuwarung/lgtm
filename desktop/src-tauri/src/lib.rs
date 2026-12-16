@@ -349,6 +349,7 @@ pub fn run() {
             commands::cli_install,
             commands::cli_login,
             commands::search_path,
+            commands::icon_style,
             commands::claude_session,
             commands::notify,
         ])

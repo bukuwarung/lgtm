@@ -2542,6 +2542,13 @@ pub async fn cli_login(tool: String) -> Result<(), String> {
     }
     if o.ok { Ok(()) } else { Err(last_line(&plain(if o.stderr.trim().is_empty() { &o.stdout } else { &o.stderr }))) }
 }
+/// macOS's icon style (System Settings → Appearance → Icon & widget style: "ClearDark", "TintedAutomatic"…; "" for
+/// Default) and whether macOS is in dark mode: the Dock badge's preview draws LGTM's icon as the Dock does.
+#[tauri::command]
+pub fn icon_style() -> (String, bool) {
+    let read = |k: &str| std::process::Command::new("defaults").args(["read", "-g", k]).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    (read("AppleIconAppearanceTheme"), read("AppleInterfaceStyle") == "Dark")
+}
 /// The folders lgtm looks for CLIs in (its PATH), your home folder as ~: Copy Diagnostics' "PATH" line.
 #[tauri::command]
 pub fn search_path() -> String {

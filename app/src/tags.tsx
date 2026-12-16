@@ -3,8 +3,8 @@ import { AGENTS, type AgentId } from './agents.ts';
 
 import { OCTICONS } from './octicons.ts';
 import { useAppDark } from './mdthemes.ts';
-import { ago, copyText, installCli, loginCli, useStoredFlag, faceOf, pictureOf, shownName } from './platform.ts';
-import { useState } from 'preact/hooks';
+import { ago, copyText, iconStyle, installCli, isDesktop, loginCli, useStoredFlag, faceOf, pictureOf, shownName } from './platform.ts';
+import { useEffect, useState } from 'preact/hooks';
 import type { Thread } from './github.ts';
 import { commonIndent, parsePatch, type Line } from './diff.ts';
 import { highlightCode, languageFor, splitLines } from './highlight.ts';
@@ -208,6 +208,16 @@ export const Stats = ({ items, cols = 3 }: { items: Stat[]; cols?: number }) => 
 export const AppIcon = ({ size, alt = '' }: { size?: number; alt?: string }) => (
   <img src={useAppDark() ? '/app-icon-dark.png' : '/app-icon.png'} alt={alt} width={size} height={size} />
 );
+
+// LGTM's icon as the Dock draws it, in macOS's icon style (Default, Dark, Clear or Tinted): the Dock badge's preview.
+// ponytail: Tinted is drawn in Icon Composer's default tint, not your tint colour; render each tint if it matters.
+export function DockIcon({ alt = '' }: { alt?: string }) {
+  const dark = useAppDark(); // the browser version: as the app is now
+  const [look, setLook] = useState<string | null>(null);
+  useEffect(() => void iconStyle().then(setLook), []);
+  if (look === null) return null;
+  return <img src={isDesktop ? `/app-icon${look && '-' + look}.png` : dark ? '/app-icon-dark.png' : '/app-icon.png'} alt={alt} />;
+}
 
 // Beside a CLI's install command (still shown, to run yourself): runs it here, then `done` (look for the tool again).
 // `login`: installed, so its sign-in instead (Slack's and Jira's, in the browser).
