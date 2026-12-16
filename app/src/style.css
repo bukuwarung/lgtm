@@ -1196,7 +1196,7 @@ mark.wd-add { background: var(--wd-add); color: inherit; padding: 0; }
 .demo-theme { padding: 8px 12px; border-radius: 8px; background: var(--bg); color: var(--fg); }
 .demo-theme p { margin: 6px 0; }
 :root, .lgtm-colors { --pill-ok: light-dark(#1a7f37, #7fc27a); --pill-bad: light-dark(#cf222e, #f08a84); --pill-warn: light-dark(#865a00, #e8a95c); --pill-info: light-dark(#0860c8, #79b4ff); }
-.pill { color: color-mix(in srgb, var(--fg) 88%, var(--bg)); background: var(--soft); border-color: var(--border); }
+.pill { color: var(--pill-fg, color-mix(in srgb, var(--fg) 88%, var(--bg))); background: var(--soft); border-color: var(--border); }
 .pill.p-ok, .pill.p-agent { color: var(--pill-ok); }
 .pill.p-bad { color: var(--pill-bad); }
 .pill.p-warn, .pill.p-session-wait { color: var(--pill-warn); }

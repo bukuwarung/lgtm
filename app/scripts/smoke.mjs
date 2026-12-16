@@ -41,6 +41,8 @@ const files = [
   { filename: 'gradle/libs.versions.toml', status: 'modified', additions: 1, deletions: 1, changes: 2, sha: 'f3', blob_url: 'https://github.com/acme/shop/blob/x/gradle/libs.versions.toml', patch: '@@ -4,1 +4,1 @@\n-firebase-crashlytics-buildtools = { module = "com.google.firebase.crashlytics:firebase-crashlytics-buildtools-gradle-plugin-extended", version = "2.9.9" }\n+firebase-crashlytics-buildtools = { module = "com.google.firebase.crashlytics:firebase-crashlytics-buildtools-gradle-plugin-extended", version = "3.0.2" }' },
   // A deleted file: collapsed (Settings → Diff), so marked viewed at once.
   { filename: 'src/OldPay.kt', status: 'removed', additions: 0, deletions: 2, changes: 2, sha: 'f4', blob_url: 'https://github.com/acme/shop/blob/x/src/OldPay.kt', patch: '@@ -1,2 +0,0 @@\n-class OldPay\n-// gone' },
+  // A model in Git LFS, in the app module: its header carries both chips (:app, LFS), on the name's middle.
+  { filename: 'app/src/main/assets/fraud.tflite', status: 'added', additions: 0, deletions: 0, changes: 0, sha: 'f5', blob_url: 'https://github.com/acme/shop/blob/x/app/src/main/assets/fraud.tflite' },
 ];
 const empty = { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] };
 // acme/shop#9, big: 300 Kotlin files of 50 new lines each (15,000 lines), for the speed check.
@@ -101,6 +103,11 @@ function rest(path, request) {
   if (path === '/repos/acme/shop/contents/.github/CODEOWNERS') return [200, '*  @rina\nsrc/  @bayu @dewi @fajar\n'];
   if (path === '/repos/acme/shop/pulls/2/comments/21/replies') return sent.push('reply'), [201, { id: 99 }];
   if (path === '/repos/acme/shop/pulls/1') return [200, pr];
+  if (path === '/repos/acme/shop/contents/.gitattributes') return [200, '*.tflite filter=lfs diff=lfs merge=lfs -text\n'];
+  if (path === '/repos/acme/shop/contents/app/src/main/assets/fraud.tflite') {
+    const ptr = 'version https://git-lfs.github.com/spec/v1\noid sha256:' + 'c'.repeat(64) + '\nsize 2481152\n';
+    return [200, { type: 'file', encoding: 'base64', size: 2481152, content: Buffer.from(ptr).toString('base64') }];
+  }
   if (path.startsWith('/repos/acme/shop/pulls/1/files')) return [200, files];
   if (path === '/repos/acme/shop/pulls/9') return [200, { ...pr, number: 9, node_id: 'PR_9', title: 'A big change', html_url: 'https://github.com/acme/shop/pull/9', additions: 15000, deletions: 0, changed_files: 300 }];
   if (path.startsWith('/repos/acme/shop/pulls/9/files')) return [200, bigFiles];
@@ -328,13 +335,13 @@ try {
     const d = Math.max(Math.abs(i.top + i.height / 2 - r.top - r.height / 2), Math.abs(i.left + i.width / 2 - r.left - r.width / 2));
     return r.width && i.width && d > 1 ? [${JSON.stringify(where)} + ': ' + (b.getAttribute('aria-label') || b.title || b.className) + ' ' + d.toFixed(1) + 'px off'] : [];
   })`);
-  // Every row that lines things up (the top bar, the title bar, the pill bar, file headers, the PR list's pills): the
+  // Every row that lines things up (the top bar, the title bar, the pill bar, file headers and the name's chips in them (not its folder: smaller words on the name's baseline), the PR list's pills): the
   // items on each line of it centred on one another, within a pixel. Lines found by where items sit (the pill bar wraps).
   const rows = (where) => evaluate(`(() => {
     const out = [];
-    for (const row of document.querySelectorAll('.top, .bar, .pr-status, .file-h, .pr-item .pills, .pr-item .pr-meta')) {
+    for (const row of document.querySelectorAll('.top, .bar, .pr-status, .file-h, .file-h .file-name, .pr-item .pills, .pr-item .pr-meta')) {
       if (!row.offsetParent && getComputedStyle(row).position !== 'fixed') continue;
-      const items = [...row.children].filter((c) => { const st = getComputedStyle(c), r = c.getBoundingClientRect(); return r.width > 1 && r.height > 1 && !['absolute', 'fixed'].includes(st.position) && st.visibility !== 'hidden'; })
+      const items = [...row.children].filter((c) => { const st = getComputedStyle(c), r = c.getBoundingClientRect(); return !c.matches('.file-dir') && r.width > 1 && r.height > 1 && !['absolute', 'fixed'].includes(st.position) && st.visibility !== 'hidden'; })
         .map((c) => { const b = c.getBoundingClientRect(), st = getComputedStyle(c); return { c, r: { top: b.top + parseFloat(st.paddingTop), bottom: b.bottom - parseFloat(st.paddingBottom), get height() { return this.bottom - this.top; } } }; }); // content, not padding: room left for a badge isn't misalignment
       const lines = [];
       for (const it of items.sort((a, b) => a.r.top - b.r.top)) {
@@ -616,6 +623,9 @@ try {
   await step('layout in WebKit: icon buttons centred, checkboxes lgtm\'s own and on their words, nothing sideways, no text cut off without its …, previews\' pills in place', async () => {
     await evaluate(`location.hash = '/acme/shop/pull/1'`);
     await until('the diff', `!!document.querySelector('[id="f-src/Pay.kt"] tr.ln.a')`);
+    // The LFS file's header in view, its chips drawn (its tag waits for the file's size): rows() measures them.
+    await evaluate(`document.getElementById('f-app/src/main/assets/fraud.tflite').scrollIntoView()`);
+    await until('the LFS tag beside the module', `!!document.querySelector('[id="f-app/src/main/assets/fraud.tflite"] .file-name .file-mod + .lfs-tag')`, 5000);
     const off = await icons('the PR');
     const misaligned = [...(await rows('the PR')), ...(await textRows('the PR'))];
     const unboxed = [...(await offWords('the PR')), ...(await offWords('the end of the PR'))];
