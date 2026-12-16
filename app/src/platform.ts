@@ -1572,7 +1572,8 @@ if (typeof window !== 'undefined') {
   // Not "ResizeObserver loop…": a notice, not a failure (the sizes it held back arrive the next frame), raised when keeping
   // your place as files draw above it (review.tsx) draws more of them in the same frame.
   addEventListener('error', (e) => !/^ResizeObserver loop/.test(e.message ?? '') && recordError(`error: ${e.message}`));
-  addEventListener('unhandledrejection', (e) => recordError(`unhandled: ${e.reason?.message ?? e.reason}`));
+  // Not GitHub out of reach (offline, a blip): no fault, and lgtm tries again by itself.
+  addEventListener('unhandledrejection', (e) => !/^Couldn't reach GitHub/.test(e.reason?.message ?? '') && recordError(`unhandled: ${e.reason?.message ?? e.reason}`));
 }
 
 // Copies text. The app's web view refuses clipboard writes made after an await (the click's permission is gone), so the

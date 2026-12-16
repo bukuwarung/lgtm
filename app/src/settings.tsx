@@ -963,6 +963,15 @@ export function Settings() {
       <section>
         <h3>App</h3>
         {isDesktop && <LaunchAtLogin />}
+        {isDesktop && (
+          <div class="set-row">
+            <span>
+              Open in LGTM button
+              <small>On GitHub pull requests and GitLab merge requests in your browser (⌥L too): a userscript, for Tampermonkey, Violentmonkey or Userscripts.</small>
+            </span>
+            <a href="https://greasyfork.org/scripts/611162-open-in-lgtm" target="_blank" rel="noopener">Get it on Greasy Fork</a>
+          </div>
+        )}
         <Shortcuts />
         <BackupSection />
         <About />

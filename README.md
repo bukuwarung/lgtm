@@ -298,6 +298,7 @@ Each with a switch and a preview in Settings, on unless it says otherwise:
 
 - A menu bar item and Dock badge with what needs your review.
 - `lgtm <PR link>` in Terminal opens it in the app; so do `lgtm://` links, and LGTM offers to open a PR link you copy.
+- An Open in LGTM button on GitHub pull requests and GitLab merge requests in your browser: [the userscript](https://greasyfork.org/scripts/611162-open-in-lgtm), for Tampermonkey, Violentmonkey or Userscripts.
 - Several GitHub accounts, Launch at login, and updates through Homebrew.
 - A narrow window keeps the diff readable: the index, then the PR list, open over it from their buttons.
 - Reduce motion and Increase contrast in macOS's Accessibility settings are followed.

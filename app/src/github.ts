@@ -288,7 +288,8 @@ async function ok(res: Response) {
   // A secondary limit without a time to retry: GitHub's advice is a minute.
   if ((res.status === 403 || res.status === 429) && /secondary rate limit/i.test(msg ?? '') && !((limited.get(bucketOf(path))?.until ?? 0) > Date.now()))
     limited.set(bucketOf(path), { until: Date.now() + 60_000, slow: true });
-  recordError(`GitHub ${res.status} ${path}: ${msg ?? res.statusText}`);
+  // Not a reply refused for my review in progress: reply() puts it in that review (and logs it if that fails too).
+  if (!(/\/replies$/.test(path) && /one pending review/.test(msg ?? ''))) recordError(`GitHub ${res.status} ${path}: ${msg ?? res.statusText}`);
   // The answer that used a limit up says so as every later request will: which limit, and until when.
   const bucket = res.headers.get('x-ratelimit-resource') ?? bucketOf(path);
   if ((res.status === 403 || res.status === 429) && (limited.get(bucket)?.until ?? 0) > Date.now()) throw limitError(bucket);
