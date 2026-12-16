@@ -4,7 +4,7 @@ import { browseOrgs, getMyTeams, gistId, numRef, prWebUrl, pushedNow, searchPRs 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { fileLabel } from './files.ts';
 import type { QueueItem } from './github.ts';
-import { composing, faceOf, knownRepos, recentPRs, repoLabel, shownName, teamLabel, term, useRecentPRs, viewAs } from './platform.ts';
+import { composing, faceOf, knownRepos, knownUpdate, offerUpdate, recentPRs, repoLabel, shownName, teamLabel, term, useRecentPRs, viewAs } from './platform.ts';
 import { Octicon } from './tags.tsx';
 import { ACTIONS, keyLabel, readBindings } from './keys.ts';
 import { isPerson, toPerson } from './person.tsx';
@@ -74,12 +74,14 @@ function entries(queue: QueueItem[]): Entry[] {
     run: () => dispatchEvent(onPR ? new CustomEvent('lgtm:act', { detail: a }) : new Event('lgtm:browse')),
   }));
   const home = { kind: 'Action', label: 'Home', sub: '⇧⌘H', run: () => dispatchEvent(new CustomEvent('lgtm:menu', { detail: 'home' })) }; // the start page
+  const v = knownUpdate(); // a newer LGTM: the top bar's Update, here too
+  const update = v ? [{ kind: 'Action', label: `Update LGTM to ${v}`, sub: '', run: () => offerUpdate(v) }] : [];
   // Settings → Coding agents → Learn your review guide: from your past reviews, at once (it says when it's done).
   const guide = guideOn() ? [{ kind: 'Action', label: 'Learn your review guide from your past reviews', sub: '', run: () => void learnFromHistory().catch((e: Error) => dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Couldn't update your review guide: ${e.message}` } }))) }] : [];
   // Settings' switches: opens its section at it, flashing.
   const fill = (s: string) => s.replace(/\$\{T\.(\w+)\}/g, (_, w) => (T as Record<string, string>)[w]);
   const settings = SETTINGS.map(([k, label, sec]) => ({ kind: 'Setting', label: fill(label), sub: sec ? `Settings → ${fill(sec)}` : 'Settings', run: () => showSetting(k) }));
-  return [...pushed, ...recent.slice(0, 8), home, ...files, ...index, ...recent.slice(8), ...prs, ...people.values(), ...teams, ...repos, ...actions, ...guide, ...settings]; // the latest few first, as a browser's box has them
+  return [...pushed, ...recent.slice(0, 8), home, ...update, ...files, ...index, ...recent.slice(8), ...prs, ...people.values(), ...teams, ...repos, ...actions, ...guide, ...settings]; // the latest few first, as a browser's box has them
 }
 
 // Settings at a switch: its section picked (lgtm:settings-show), scrolled to and flashed, once Settings is on show.

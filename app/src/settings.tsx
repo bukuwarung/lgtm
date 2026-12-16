@@ -6,7 +6,7 @@ import { Select } from './select.tsx';
 import { labMe, syncSavedReplies } from './gitlab.ts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { budgets, commitEmails, tokenScopes, getBudgets, getEmojis, getPeople, getRaw, getReviewQueue, getTeamMembers, getTeams, getGitHubViewer, githubReplies, listDir, spentThisHour } from './github.ts';
-import { AgentMark, CheckMark, Octicon, Tg, Who, Lines, Retry } from './tags.tsx';
+import { AgentMark, CheckMark, Install, Octicon, Tg, Who, Lines, Retry } from './tags.tsx';
 import { agentUsage, usageText, usedUpUntil, type Usage, autoAgents, updateAgent, updateFor, detectedAt, t3Installed, AGENTS, AGENT_IDS, EFFORT_NAME, place, effortsOf, modelsOf, agentEffort, agentModel, agentOn, detectAgents, setAgentEffort, setAgentModel, setAgentOn, useAgents, type AgentId } from './agents.ts';
 import { slackPresence, type SlackPresence, own, ago, personKey, viewAs, ask, useJiraStatuses, notify as sendNotification, ghAccount, getGhAccounts, getSlackEmoji, type GhAccount, askNotifications, agentSkill, type SkillStatus, useSavedReplies, type SavedReply, availableUpdate, copyDiagnostics, forgetKept, diagnostics, selfUpdate, UPGRADE, fetchIntegrations, restoreBackup, saveBackup, findSlackPeople, isDesktop, peopleSeen, launchAtLogin, setLaunchAtLogin, getSlackPeople, saveSlackPeople, useBots, useStoredFlag, useStoredValue, agentMod, copyText, SLACK_CHANNEL, checkSlackChannel, type ChannelCheck, type Integrations, type SlackMatch, type SlackPeople, glabAccounts, type GlabAccount, term, teamLabel, loginEnding } from './platform.ts';
 
@@ -544,6 +544,7 @@ export function Settings() {
   }, []);
   const [intTries, setIntTries] = useState(0);
   useEffect(() => void fetchIntegrations().then(setInts, (e) => setErr(e.message)), [intTries]);
+  const recheckInts = () => (setErr(''), setInts(null), setIntTries((t) => t + 1));
 
   return (
     <div role="main" class={`page settings${changed ? ' changed-only' : ''}${q || changed ? ' filtering' : ''}`} ref={page}>
@@ -603,18 +604,18 @@ export function Settings() {
         <Status ok={glab == null ? null : glab.length > 0}>
           <b>GitLab</b> (merge requests){' '}
           {!glab ? 'checking…' : glab.length ? <>signed in through the GitLab CLI as {glab.map((a, k) => <>{k ? ', ' : ''}<code>@{a.login}</code> on {a.host}</>)}</> : 'not signed in'}
-          {glab && !glab.length && <pre>brew install glab{'\n'}glab auth login</pre>}
+          {glab && !glab.length && <div class="cli-fix"><pre>brew install glab{'\n'}glab auth login</pre><Install tool="glab" done={() => glabAccounts(true).then(setGlab)} /></div>}
           <small>Optional. Another host: <code>glab auth login --hostname gitlab.example.com</code>.</small>
         </Status>
         <Status ok={ints ? ints.slack.ok : err ? false : null}>
           <b>Slack</b> (review DMs){' '}
           {!ints ? (err ? "couldn't be checked" : 'checking…') : ints.slack.ok ? <>signed in{ints.slack.who && <> as <code>{ints.slack.who}</code></>} through slackcli</> : <>not available: {ints.slack.error}</>}
-          {ints && !ints.slack.ok && <pre>brew install shaharia-lab/tap/slackcli{'\n'}slackcli auth login-auto</pre>}
+          {ints && !ints.slack.ok && <div class="cli-fix"><pre>brew install shaharia-lab/tap/slackcli{'\n'}slackcli auth login-auto</pre>{/not installed/.test(ints.slack.error ?? '') && <Install tool="slackcli" done={recheckInts} />}</div>}
         </Status>
         <Status ok={ints ? ints.jira.ok : err ? false : null}>
           <b>Jira</b> (ticket summaries){' '}
           {!ints ? (err ? "couldn't be checked" : 'checking…') : ints.jira.ok ? <>signed in{ints.jira.site && <> to <code>{ints.jira.site}</code></>} through the Atlassian CLI</> : <>not available: {ints.jira.error}</>}
-          {ints && !ints.jira.ok && <pre>brew install atlassian/homebrew-acli/acli{'\n'}acli jira auth login --web</pre>}
+          {ints && !ints.jira.ok && <div class="cli-fix"><pre>brew install atlassian/homebrew-acli/acli{'\n'}acli jira auth login --web</pre>{/not installed/.test(ints.jira.error ?? '') && <Install tool="acli" done={recheckInts} />}</div>}
         </Status>
         {err && <p class="error">Couldn't check Slack and Jira: {err} <Retry onClick={() => (setErr(''), setInts(null), setIntTries((t) => t + 1))} /></p>}
         <div class="set-group">
@@ -2131,13 +2132,13 @@ function AgentRow({ id, open, toggle }: { id: AgentId; open: boolean; toggle: ()
   const models = modelsOf(id), model = agentModel(id);
   // As T3 Code shows its providers: installed or not, signed in or not, and on what plan.
   const status = !detected ? 'Looking for it…'
-    : !version ? <>Not installed. From a terminal: <code>{a.install}</code></>
+    : !version ? <>Not installed. From a terminal: <code>{a.install}</code> <Install tool={id} done={() => detectAgents(true).then(() => dispatchEvent(new Event('lgtm:agents-set')))} /></>
     : d?.auth?.ok ? [a.ready?.[0] ?? 'Signed in', d.auth.plan].filter(Boolean).join(' · ')
     : a.ready ? a.ready[1]
     : <>Not signed in. From a terminal: <code>{a.login}</code></>;
   return (
     <div class={`agent-card${open && version ? ' open' : ''}${version ? '' : ' missing'}`}>
-      <div class="agent-head" onClick={(e) => version && !(e.target as HTMLElement).closest('.switch, code') && toggle()}>
+      <div class="agent-head" onClick={(e) => version && !(e.target as HTMLElement).closest('.switch, code, .install') && toggle()}>
         <AgentMark id={id} />
         <span class="agent-what">
           <button type="button" class="agent-name" aria-expanded={open} disabled={!version}>

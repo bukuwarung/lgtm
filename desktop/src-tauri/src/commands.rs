@@ -2498,6 +2498,35 @@ pub async fn agent_update(agent: String) -> Result<Value, String> {
     let o = run(cmd[0], &cmd[1..], None, std::time::Duration::from_secs(300));
     if o.ok { Ok(json!({})) } else { Err(last_line(if o.stderr.trim().is_empty() { &o.stdout } else { &o.stderr })) }
 }
+/// Installs a CLI lgtm works through (Settings, the Welcome dialog, the sign-in page): each one's own install command,
+/// fixed here (the page names the tool, never the command). The server's /cli-install.
+#[tauri::command]
+pub async fn cli_install(tool: String) -> Result<(), String> {
+    let cmd: &[&str] = match tool.as_str() {
+        "gh" => &["brew", "install", "gh"],
+        "glab" => &["brew", "install", "glab"],
+        "slackcli" => &["brew", "install", "shaharia-lab/tap/slackcli"],
+        "acli" => &["brew", "install", "atlassian/homebrew-acli/acli"],
+        "claude" => &["/bin/bash", "-c", "curl -fsSL https://claude.ai/install.sh | bash"],
+        "codex" => &["brew", "install", "codex"],
+        "antigravity" => &["brew", "install", "--cask", "antigravity-cli"],
+        "opencode" => &["brew", "install", "opencode"],
+        "grok" => &["brew", "install", "--cask", "grok-build"],
+        "kiro" => &["brew", "install", "--cask", "kiro-cli"],
+        "hermes" => &["/bin/bash", "-c", "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash"],
+        "t3" => &["npm", "install", "-g", "t3"],
+        _ => return Err("Bad request: no such tool".into()),
+    };
+    // Shown whenever they're not signed in (an installed CLI looks the same from here): say so rather than reinstall.
+    if matches!(tool.as_str(), "gh" | "glab") && run(&tool, &["--version"], None, SECONDS_30).ok {
+        return Err(format!("{tool} is installed already: sign in with the command shown"));
+    }
+    let o = run(cmd[0], &cmd[1..], None, std::time::Duration::from_secs(900));
+    if o.missing {
+        return Err(if cmd[0] == "brew" { "Homebrew isn't installed: get it at brew.sh, then try again".into() } else { format!("{} isn't installed", cmd[0]) });
+    }
+    if o.ok { Ok(()) } else { Err(last_line(&plain(if o.stderr.trim().is_empty() { &o.stdout } else { &o.stderr }))) }
+}
 fn cap(s: &str) -> String {
     let mut c = s.chars();
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()

@@ -11,7 +11,7 @@ use std::time::Duration;
 /// Apps started from Finder or the Dock get a bare PATH without Homebrew, so `gh`, `slackcli` and `acli` aren't
 /// found. Take the PATH the user's terminal has: an interactive login shell's, so ~/.zshrc counts (where Claude Code's
 /// installer puts ~/.local/bin, and nvm its Node), its own output before ours skipped. Falling back to Homebrew's usual
-/// directories and ~/.local/bin if the shell is slow or fails. Asking the shell takes 100ms or more at every launch, so the answer is
+/// directories if the shell is slow or fails. Asking the shell takes 100ms or more at every launch, so the answer is
 /// kept (~/Library/Caches/com.bukuwarung.lgtm/login-path-i): later launches use it at once and ask again in the
 /// background for the next one (a PATH changed since applies from then).
 fn adopt_login_path() {
@@ -27,7 +27,7 @@ fn adopt_login_path() {
         }
     };
     if let Some(path) = kept_file().and_then(|k| std::fs::read_to_string(k).ok()).filter(|p| !p.trim().is_empty()) {
-        std::env::set_var("PATH", path);
+        std::env::set_var("PATH", with_local_bin(path));
         std::thread::spawn(move || ask().map(|p| keep(&p)));
         return;
     }
@@ -39,9 +39,15 @@ fn adopt_login_path() {
     });
     let path = match rx.recv_timeout(Duration::from_secs(3)) {
         Ok(Some(p)) => p,
-        _ => format!("/opt/homebrew/bin:/usr/local/bin:{}/.local/bin:{}", std::env::var("HOME").unwrap_or_default(), std::env::var("PATH").unwrap_or_default()),
+        _ => format!("/opt/homebrew/bin:/usr/local/bin:{}", std::env::var("PATH").unwrap_or_default()),
     };
-    std::env::set_var("PATH", path);
+    std::env::set_var("PATH", with_local_bin(path));
+}
+/// ~/.local/bin on the PATH whatever the shell says: Claude Code's installer puts `claude` there (lgtm's Install button
+/// too) and leaves the PATH to you.
+fn with_local_bin(path: String) -> String {
+    let local = format!("{}/.local/bin", std::env::var("HOME").unwrap_or_default());
+    if path.split(':').any(|d| d == local) { path } else { format!("{path}:{local}") }
 }
 fn kept_file() -> Option<std::path::PathBuf> {
     Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join("Library/Caches/com.bukuwarung.lgtm/login-path-i")) // -i: a new name, so a PATH kept from a login shell alone isn't used
@@ -340,6 +346,7 @@ pub fn run() {
             commands::agent_outbox,
             commands::archive_session,
             commands::agent_update,
+            commands::cli_install,
             commands::claude_session,
             commands::notify,
         ])

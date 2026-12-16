@@ -3,7 +3,7 @@ import { AGENTS, type AgentId } from './agents.ts';
 
 import { OCTICONS } from './octicons.ts';
 import { useAppDark } from './mdthemes.ts';
-import { ago, copyText, useStoredFlag, faceOf, pictureOf, shownName } from './platform.ts';
+import { ago, copyText, installCli, useStoredFlag, faceOf, pictureOf, shownName } from './platform.ts';
 import { useState } from 'preact/hooks';
 import type { Thread } from './github.ts';
 import { commonIndent, parsePatch, type Line } from './diff.ts';
@@ -208,6 +208,19 @@ export const Stats = ({ items, cols = 3 }: { items: Stat[]; cols?: number }) => 
 export const AppIcon = ({ size, alt = '' }: { size?: number; alt?: string }) => (
   <img src={useAppDark() ? '/app-icon-dark.png' : '/app-icon.png'} alt={alt} width={size} height={size} />
 );
+
+// Beside a CLI's install command (still shown, to run yourself): runs it here, then `done` (look for the tool again).
+export function Install({ tool, done }: { tool: string; done: () => unknown }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const go = () => (setBusy(true), setErr(''), installCli(tool).then(done, (e: Error) => setErr(e.message)).finally(() => setBusy(false)));
+  return (
+    <span class="install">
+      <button type="button" disabled={busy} onClick={go} title="Runs the command shown, here">{busy ? 'Installing…' : 'Install'}</button>
+      {err && <span class="error">{err}</span>}
+    </span>
+  );
+}
 
 // After "Couldn't load …": fetch just that part again.
 export const Retry = ({ onClick }: { onClick: () => void }) => (

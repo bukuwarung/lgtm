@@ -16,11 +16,11 @@ import { anchorTarget, badgeSessionLinks } from './markdown.ts';
 import { NoticeText, Review, linkLater, swapReviewer } from './review.tsx';
 import { jumpTo, showReviewers } from './shortcuts.tsx';
 import { awayWhere, isAway, statusText } from './slackmsg.ts';
-import { AgentMark, Branch, CheckMark, DECISION, Octicon, Tg, Who, Time, exactTime, Lines, num, CopyCode, Fold, Retry, Empty, errorAction, AppIcon, Stats, type Stat } from './tags.tsx';
+import { AgentMark, Branch, CheckMark, DECISION, Octicon, Tg, Who, Time, exactTime, Lines, num, CopyCode, Fold, Retry, Empty, errorAction, AppIcon, Stats, Install, type Stat } from './tags.tsx';
 import { setRainbow } from './highlight.ts';
 import { findStacks } from './stacks.ts';
 import { estimateLabel } from './files.ts';
-import { openAppLink, menuKeys, slackChannelsRead, setResign, claudeFolder, duration, moving, setPageName, setTitleCount, ask, closeOnBackdrop, reportError, selfUpdate, composing, readSaved, readTime, addNotice, dropNotices, useRecentPRs, type RecentPR, qaSeen, qaThreads, notices, type Notice, copyText, lastLogin, usePresence, ago, since, askNotifications, slackStatus, availableUpdate, getGhAccounts, own, setAccount, type GhAccount, claudeSessionState, agentSkill, fetchIntegrations, linkSession, linkedSession, newer, type Integrations, type SkillStatus, clipboardPR, copyDiagnostics, initDesktop, isDesktop, notify as notifyNative, notifySlack, openExternal, prCache, readBots, setBadge, setTray, slackEscape, useStoredFlag, useStoredValue, useDismiss, repoLabel, knowRepos, offerUndo, putBackNotices, useMedia, faceOf, glabAccounts, viewAs, personKey, type GlabAccount, term, teamLabel, shownName, shownAt, ticketsToReview, againInThread, slackAsks, knownRepos, peopleSeen, jiraPriority, loadJiraPriorities } from './platform.ts';
+import { openAppLink, menuKeys, slackChannelsRead, setResign, claudeFolder, duration, moving, setPageName, setTitleCount, ask, closeOnBackdrop, reportError, offerUpdate, composing, readSaved, readTime, addNotice, dropNotices, useRecentPRs, type RecentPR, qaSeen, qaThreads, notices, type Notice, copyText, lastLogin, usePresence, ago, since, askNotifications, slackStatus, availableUpdate, getGhAccounts, own, setAccount, type GhAccount, claudeSessionState, agentSkill, fetchIntegrations, linkSession, linkedSession, newer, type Integrations, type SkillStatus, clipboardPR, copyDiagnostics, initDesktop, isDesktop, notify as notifyNative, notifySlack, openExternal, prCache, readBots, setBadge, setTray, slackEscape, useStoredFlag, useStoredValue, useDismiss, repoLabel, knowRepos, offerUndo, putBackNotices, useMedia, faceOf, glabAccounts, viewAs, personKey, type GlabAccount, term, teamLabel, shownName, shownAt, ticketsToReview, againInThread, slackAsks, knownRepos, peopleSeen, jiraPriority, loadJiraPriorities } from './platform.ts';
 import { backToSession, keepSkillCurrent, linkT3Thread, startSession } from './sessions.ts';
 import { openAgentSession, AGENTS, AGENT_IDS, agentIdOf, detectAgents, askAgent, place, useAgents, type AgentId } from './agents.ts';
 import { unblockPrompt } from './prompts.ts';
@@ -1029,19 +1029,11 @@ function App() {
           // The app updates itself from here (Homebrew), after asking; the browser version (from source) shows how.
           <a
             href="#/settings"
-            class="nav-btn nav-update"
-            title={isDesktop ? `lgtm ${update} is out: click to update` : `lgtm ${update} is out: how to update, in Settings`}
-            onClick={(e) => {
-              if (!isDesktop) return void setTimeout(() => document.querySelector('.set-version')?.scrollIntoView({ block: 'center' }), 300);
-              e.preventDefault();
-              void ask(`Update LGTM to ${update}? It restarts when it's done.`, 'Update').then((ok) => {
-                if (!ok) return;
-                dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Updating to LGTM ${update}… it restarts when it's done.`, ms: 60000 } }));
-                selfUpdate().catch((err) => reportError(`Couldn't update: ${err.message ?? err}`));
-              });
-            }}
+            class="nav-btn nav-update primary" /* primary: the glass look leaves its colour alone */
+            title={isDesktop ? `LGTM ${update} is out: update and restart (asks first; ⌘K: Update)` : `LGTM ${update} is out: how to update, in Settings`}
+            onClick={(e) => (e.preventDefault(), offerUpdate(update))}
           >
-            <Octicon name="arrow-up" /> {update}
+            <Octicon name="arrow-up" /> {isDesktop ? `Update to ${update}` : `${update} is out`}
           </a>
         )}
         <DisplayMenu shortcuts={shortcuts} />
@@ -1193,17 +1185,17 @@ function SetupCheck() {
         </header>
         <div class="welcome-body">
         <p class="note">Uses these tools' sign-ins, stores no tokens. GitHub or GitLab is required; the rest is optional.</p>
-        {row(hub, 'GitHub', 'PRs, reviews and comments, through the GitHub CLI.', <pre>brew install gh && gh auth login</pre>)}
-        {row(labs == null ? null : labs.length > 0, 'GitLab', labs?.length ? `MRs, reviews and comments, through the GitLab CLI (${labs.map((a) => a.host).join(', ')}).` : 'MRs, reviews and comments, through the GitLab CLI, on gitlab.com or your own GitLab.', <pre>brew install glab && glab auth login</pre>)}
-        {row(ints ? ints.slack.ok : null, 'Slack', '(optional) DM the author when you finish a review.', <pre>brew install shaharia-lab/tap/slackcli && slackcli auth login-auto</pre>)}
-        {row(ints ? ints.jira.ok : null, 'Jira', `(optional) The ${T.PRs_} ticket above its files.`, <pre>brew install atlassian/homebrew-acli/acli && acli jira auth login --web</pre>)}
+        {row(hub, 'GitHub', 'PRs, reviews and comments, through the GitHub CLI.', <div class="cli-fix"><pre>brew install gh && gh auth login</pre><Install tool="gh" done={check} /></div>)}
+        {row(labs == null ? null : labs.length > 0, 'GitLab', labs?.length ? `MRs, reviews and comments, through the GitLab CLI (${labs.map((a) => a.host).join(', ')}).` : 'MRs, reviews and comments, through the GitLab CLI, on gitlab.com or your own GitLab.', <div class="cli-fix"><pre>brew install glab && glab auth login</pre><Install tool="glab" done={check} /></div>)}
+        {row(ints ? ints.slack.ok : null, 'Slack', '(optional) DM the author when you finish a review.', <div class="cli-fix"><pre>brew install shaharia-lab/tap/slackcli && slackcli auth login-auto</pre>{/not installed/.test(ints?.slack.error ?? '') && <Install tool="slackcli" done={check} />}</div>)}
+        {row(ints ? ints.jira.ok : null, 'Jira', `(optional) The ${T.PRs_} ticket above its files.`, <div class="cli-fix"><pre>brew install atlassian/homebrew-acli/acli && acli jira auth login --web</pre>{/not installed/.test(ints?.jira.error ?? '') && <Install tool="acli" done={check} />}</div>)}
         {row(
           found && found.length > 0,
           'Coding agents',
           found?.length
             ? `(optional) ${found.map((a) => AGENTS[a].name).join(' and ')}: agent reviews, questions and fixes, through ${found.length > 1 ? 'their CLIs' : 'its CLI'}.`
             : `(optional) ${AGENT_IDS.map((a) => AGENTS[a].name).join(' or ')}: agent reviews, questions and fixes, through their CLIs.`,
-          <pre>{AGENT_IDS.map((a) => `${AGENTS[a].install}   # ${AGENTS[a].name}`).join('\n')}</pre>,
+          <>{AGENT_IDS.map((a) => <div class="cli-fix"><pre>{`${AGENTS[a].install}   # ${AGENTS[a].name}`}</pre><Install tool={a} done={check} /></div>)}</>,
         )}
         {found?.filter((a) => skills[a] && !skills[a]!.current).map((a) => (
           <div class="setup-fix setup-skill">

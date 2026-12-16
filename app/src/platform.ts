@@ -1437,6 +1437,31 @@ export async function agentMod(agent: AgentId = 'claude'): Promise<{ installed: 
 
 // The app: upgrade through Homebrew and restart (resolves only on failure: success restarts the app).
 export const selfUpdate = () => command<void>('self_update');
+// The top bar's Update button and ⌘K's: asks, then updates (Homebrew) and restarts; the browser version shows how, in Settings.
+export function offerUpdate(v: string) {
+  if (!isDesktop) return void ((location.hash = '/settings'), setTimeout(() => document.querySelector('.set-version')?.scrollIntoView({ block: 'center' }), 300));
+  void ask(`Update LGTM to ${v}? It restarts when it's done.`, 'Update').then((ok) => {
+    if (!ok) return;
+    dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Updating to LGTM ${v}… it restarts when it's done.`, ms: 60000 } }));
+    selfUpdate().catch((err) => reportError(`Couldn't update: ${err.message ?? err}`));
+  });
+}
+// The update last found (availableUpdate's, kept a day), without asking GitHub: ⌘K lists it.
+export function knownUpdate(): string | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem('updateCheck') ?? 'null');
+    return saved && newer(saved.latest, __APP_VERSION__) ? saved.latest.replace(/^v/, '') : null;
+  } catch {
+    return null;
+  }
+}
+// A CLI lgtm works through, installed by its own command (Homebrew's, or its maker's script): the app's cli_install,
+// the server's /cli-install. `tool`: gh, glab, slackcli, acli, or an agent's id.
+export async function installCli(tool: string): Promise<void> {
+  if (isDesktop) return command<void>('cli_install', { tool });
+  const res = await fetch('/cli-install', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool }) });
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? "Couldn't install it");
+}
 export const UPGRADE = isDesktop ? 'brew upgrade --cask lgtm' : 'git pull && npm run build'; // the browser version: development only, from source
 
 // --- Diagnostics (Help → Copy Diagnostics, Settings): what a bug report needs, with no tokens or PR text ---

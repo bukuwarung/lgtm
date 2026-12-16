@@ -1101,7 +1101,9 @@ mark.wd-add { background: var(--wd-add); color: inherit; padding: 0; }
 .pal-none { color: var(--muted); cursor: default; }
 /* Bottom message: copied diagnostics, a PR link on the clipboard */
 .toast { position: fixed; left: 50%; bottom: 20px; z-index: 40; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; background: var(--bg); border: 1px solid var(--accent); border-radius: 10px; box-shadow: 0 8px 24px var(--shadow); font-size: calc(13px * var(--ts)); }
-.nav-update { border-color: var(--accent); color: var(--accent); }
+.top .nav-update { background: var(--primary); border-color: var(--primary); color: var(--on-primary); font-weight: 600; } /* a call to act, not a label (.top: over .top a's colour) */
+.glass .top .nav-update { border-radius: 999px; } /* round as the glass top bar's others */
+.top .nav-update:hover { background: color-mix(in srgb, #000 10%, var(--primary)); border-color: color-mix(in srgb, #000 10%, var(--primary)); color: var(--on-primary); }
 .pill-btn { cursor: pointer; background: none; font: inherit; font-size: calc(11px * var(--ts)); line-height: inherit; }
 .pill-btn:hover { border-color: var(--accent); color: var(--accent); }
 .signin pre { padding: 8px 12px; background: var(--soft); border-radius: 6px; }
@@ -2371,3 +2373,9 @@ p.note .agents-checked:hover { color: var(--fg); }
 .auto-agents .set-steps li .auto-agent-name > small { margin-left: 0; }
 /* A desktop session link whose session isn't on this Mac (markdown.ts): it opens nothing here. */
 .md a.session-link.elsewhere { opacity: .45; cursor: default; }
+/* A CLI's install command, still shown to run yourself, with an Install button beside it; an error under both. */
+.cli-fix { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
+.cli-fix + .cli-fix { margin-top: 4px; }
+.cli-fix > pre { flex: 1; min-width: 0; }
+.install { display: contents; }
+.cli-fix .install .error { flex-basis: 100%; }

@@ -1580,6 +1580,21 @@ const CODEX_HOME = () => process.env.CODEX_HOME || join(homedir(), '.codex');
 // Each coding agent's CLI (app/src/agents.ts AGENTS): its binary, how it runs a prompt (text), its models (when its CLI
 // lists them), where its lgtm-review skill goes (app/<id>-skill.md), whether its lgtm-links mod is on, how a kept
 // session resumes (in its app, else Terminal), and archiving a session. A new agent: an entry here and in commands.rs.
+// Each CLI's install command (Settings, the Welcome dialog, the sign-in page: an Install button beside the command shown).
+const CLI_INSTALL = {
+  gh: ['brew', 'install', 'gh'],
+  glab: ['brew', 'install', 'glab'],
+  slackcli: ['brew', 'install', 'shaharia-lab/tap/slackcli'],
+  acli: ['brew', 'install', 'atlassian/homebrew-acli/acli'],
+  claude: ['/bin/bash', '-c', 'curl -fsSL https://claude.ai/install.sh | bash'],
+  codex: ['brew', 'install', 'codex'],
+  antigravity: ['brew', 'install', '--cask', 'antigravity-cli'],
+  opencode: ['brew', 'install', 'opencode'],
+  grok: ['brew', 'install', '--cask', 'grok-build'],
+  kiro: ['brew', 'install', '--cask', 'kiro-cli'],
+  hermes: ['/bin/bash', '-c', 'curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash'],
+  t3: ['npm', 'install', '-g', 't3'],
+};
 const AGENT_CLIS = {
   claude: {
     bin: 'claude',
@@ -1858,6 +1873,26 @@ const server = createServer(async (req, res) => {
   }
   // A session archived once its PR is approved, or back (undo): an agent's whose CLI can (AGENT_CLIS[agent].archive).
   // An agent's CLI updated by its own update command (Settings → Coding agents → Update).
+  // A CLI lgtm works through, installed by its own command, fixed here (the page names the tool); as the app's cli_install.
+  if (path === '/cli-install' && req.method === 'POST')
+    return readJson(req)
+      .then((b) => {
+        const cmd = Object.hasOwn(CLI_INSTALL, b?.tool ?? '') ? CLI_INSTALL[b.tool] : null;
+        if (!cmd) throw new Error('Bad request: no such tool');
+        // Shown whenever they're not signed in (an installed CLI looks the same from here): say so rather than reinstall.
+        if (['gh', 'glab'].includes(b.tool)) {
+          try {
+            execFileSync(b.tool, ['--version'], { stdio: 'ignore', timeout: 30000 });
+            throw new Error(`${b.tool} is installed already: sign in with the command shown`);
+          } catch (e) {
+            if (/installed already/.test(e.message)) throw e;
+          }
+        }
+        return new Promise((ok, no) => execFile(cmd[0], cmd.slice(1), { timeout: 900000 }, (e, out, err) =>
+          e?.code === 'ENOENT' ? no(new Error(cmd[0] === 'brew' ? "Homebrew isn't installed: get it at brew.sh, then try again" : `${cmd[0]} isn't installed`))
+          : e ? no(new Error((err || out).trim().split('\n').at(-1) || `${cmd.join(' ')} failed`)) : ok({})));
+      })
+      .then((r) => json(res, 200, r), (e) => json(res, 500, { error: e.message }));
   if (path === '/agent-update' && req.method === 'POST')
     return readJson(req)
       .then((b) => {
