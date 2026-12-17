@@ -197,7 +197,7 @@ function AgentLimit({ agent }: { agent: AgentId }) {
 // others slide out of its way, and it settles into its slot when let go; only then is the order saved. Pointer events,
 // not HTML drag and drop: the Mac app's web view takes drags as file drops.
 function AutoAgent() {
-  const { on } = useAgents();
+  const { on, detected } = useAgents();
   const [order, setOrder] = useStoredValue('agentReviewOrder', '');
   const list = useRef<HTMLOListElement>(null);
   // After a drop is saved and the rows are in their new order: their slides undone at once, before it's painted.
@@ -211,7 +211,7 @@ function AutoAgent() {
       el.style.transition = '';
     }
   }, [order]);
-  if (!on.length) return <p class="note">No coding agent is on: install Claude Code or Codex, or switch one on under Coding agents.</p>;
+  if (!on.length) return detected && <p class="note">No coding agent is on: install Claude Code or Codex, or switch one on under Coding agents.</p>;
   const used = autoAgents();
   const rest = on.filter((a) => !used.includes(a));
   const save = (ids: AgentId[]) => setOrder(ids.join(','));

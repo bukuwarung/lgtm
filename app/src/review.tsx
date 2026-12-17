@@ -7061,7 +7061,7 @@ function AgentsMenu(props: { prompt: string; repo: string; prUrl: string; label?
   const pr = parsePrUrl(prUrl) ?? { repo: '', n: 0 };
   const from = linkedSession(pr.repo, pr.n);
   const linkAgent: AgentId = from?.agent ?? 'claude'; // whose session it is
-  const { on: agents } = useAgents();
+  const { on: agents, detected } = useAgents();
   useEffect(() => {
     if (!menu) return;
     setSub(from && agents.includes(linkAgent) ? linkAgent : null); // the linked session's agent's actions, open
@@ -7197,7 +7197,7 @@ function AgentsMenu(props: { prompt: string; repo: string; prUrl: string; label?
                   )}
                 </div>
               ))}
-          {!agents.length && <p class="note">No coding agent is on. Install {AGENT_IDS.map((x) => AGENTS[x].name).join(' or ')}, or switch one on in Settings → Coding agents.</p>}
+          {detected && !agents.length && <p class="note">No coding agent is on. Install {AGENT_IDS.map((x) => AGENTS[x].name).join(' or ')}, or switch one on in Settings → Coding agents.</p>}
         </div>
       )}
       {note && <span class="agents-note">{note}</span>}

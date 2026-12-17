@@ -234,7 +234,7 @@ export function useAgents() {
     addEventListener('lgtm:agents-set', t);
     return () => removeEventListener('lgtm:agents-set', t);
   }, []);
-  return { on: enabledAgents(), detected: known };
+  return { on: enabledAgents(), detected: known }; // detected null: still looking (none counts as on until then)
 }
 
 // A prompt through an agent's CLI, its model and effort as Settings has them: the answer's text. `onText`: the answer so
