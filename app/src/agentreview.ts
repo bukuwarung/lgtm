@@ -8,7 +8,7 @@
 // (agents.ts runAgent). Its findings are checked against the diff: a line it names that the diff doesn't have goes on the
 // file instead. One run per PR and head commit, two at a time; the list shows the PRs being reviewed above "Needs your
 // review" (main.tsx), and each run is remembered per account (platform.ts own).
-import { prWebUrl, postAgentFindings, changesSince, getRaw, getReviewGuides, guideDir, repoPath, loadPR, type Draft, type PRFile, type QueueItem } from './github.ts';
+import { getViewer, prWebUrl, postAgentFindings, changesSince, getRaw, getReviewGuides, guideDir, repoPath, loadPR, type Draft, type PRFile, type QueueItem } from './github.ts';
 import { claudeFolder, linkedSession, notifyAgentDone, own, term } from './platform.ts';
 import { backToSession, startSession } from './sessions.ts';
 import { type AgentSession, AGENTS, agentIdOf, agentUsage, autoAgent, autoAgents, detectAgents, place, runAgent, usedUpUntil, type AgentId } from './agents.ts';
@@ -334,7 +334,8 @@ async function review(i: Target & { agent: AgentId; since?: string }, onText?: (
     const range = fix && start < f.line! ? { startLine: start } : {};
     return [{ id: `agent-${k}`, path: f.path, side: f.side === 'LEFT' ? 'LEFT' : 'RIGHT', ...(ok ? { line: f.line } : {}), ...range, body: `🤖 **${sev}${f.title}**${where}\n\n${f.body}${fix ? `\n\n${fix}` : ''}` }];
   });
-  const mode = postMode();
+  // On my own PR, posted at once: no one else is waiting on a pending review of mine there.
+  const mode = pr.user.login === (await getViewer(i.repo).catch(() => '')) ? 'comment' : postMode();
   const summary = `🤖 ${since ? `Re-review of the changes since ${since.slice(0, 7)}` : 'Adversarial review'} by ${AGENTS[i.agent].name} (from lgtm): ${drafts.length ? `${drafts.length} finding${drafts.length > 1 ? 's' : ''}` : 'nothing found'}.${parsed.summary ? `\n\n${parsed.summary}` : ''}`;
   if (drafts.length) await postAgentFindings(i.repo, i.number, pr, drafts, summary, mode);
   return { findings: drafts.length, posted: mode, read: opened, session, tokens };

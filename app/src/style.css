@@ -2387,3 +2387,4 @@ p.note .agents-checked:hover { color: var(--fg); }
 .owner-shield { display: inline-flex; color: var(--muted); } .owner-shield.mine { color: var(--accent); }
 /* A commit whose signature GitHub couldn't verify, as its Commits tab marks it. */
 .unverified { padding: 0 6px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--warnfg); font-size: calc(11px * var(--ts)); color: var(--warnfg); white-space: nowrap; } /* outlined, as .lfs-tag */
+.gh-account { display: block; margin-top: 4px; } /* Settings → Accounts: its own line under the sign-in */

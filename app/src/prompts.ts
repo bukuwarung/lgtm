@@ -1,6 +1,8 @@
 // Handing a PR or a comment to Claude Code (the Claude desktop app). Its claude:// links: /code/new takes a prompt
 // (q, at most 2592 characters) and an optional working folder; /code/continue reopens a session but takes no prompt,
 // so for that one the prompt goes to the clipboard.
+import { ghAccount } from './platform.ts';
+
 const MAX = 2592;
 
 export function claudeNewLink(prompt: string, folder?: string): string {
@@ -70,12 +72,18 @@ export function prFields(pr: { html_url: string; title: string; number?: number 
   };
 }
 
+// The agent's gh acts as LGTM's GitHub account, not gh's active one (another account signed in to gh, say).
+const asMe = (url: string) => {
+  const a = !isMr(url) && ghAccount();
+  return a ? `Run each \`gh\` command as @${a}, the account LGTM uses: put \`GH_TOKEN=$(gh auth token --user ${a})\` in front of it.` : '';
+};
+
 type PrLike = { html_url: string; number: number; title: string; base: { ref: string }; head: { ref: string } };
 export function prPrompt(pr: PrLike, repo: string): string {
   const read = gitlab(repo)
     ? `\`glab mr view ${pr.number} -R https://${repo} --comments\` and \`glab mr diff ${pr.number} -R https://${repo}\``
     : `\`gh pr view ${pr.number} --repo ${repo} --comments\` and \`gh pr diff ${pr.number} --repo ${repo}\``;
-  return fillPrompt(promptTemplate('pr'), { ...prFields(pr, repo), branch: pr.head.ref, base: pr.base.ref, read });
+  return [fillPrompt(promptTemplate('pr'), { ...prFields(pr, repo), branch: pr.head.ref, base: pr.base.ref, read }), asMe(pr.html_url)].filter(Boolean).join('\n');
 }
 
 // A comment to address: the PR as "Claude Code session" puts it, then the comment.
@@ -125,6 +133,7 @@ export function reviewDonePrompt(
     body.trim() && `My summary:\n${quote(body, 1500)}`,
     list.length && `My comments (${list.length}):\n${list.join('\n')}`,
     list.length || event === 'REQUEST_CHANGES' ? 'Please address them, then tell me what changed.' : '',
+    asMe(pr.html_url),
   ].filter(Boolean).join('\n\n');
   return text.length > 8000 ? text.slice(0, 7999) + '…' : text;
 }
@@ -135,7 +144,8 @@ export function newReviewsPrompt(pr: { html_url: string; title: string; number: 
   return [
     `New on ${pr.html_url} (${prFields(pr).ref} ${pr.title}): ${what.join('; ')}.`,
     "Read the new reviews and review comments, then without waiting for me: fix what they ask on the branch and push; reply in each thread with what you changed, or why you didn't; resolve the threads you addressed. Ask me only where a comment needs my decision.",
-  ].join('\n\n');
+    asMe(pr.html_url),
+  ].filter(Boolean).join('\n\n');
 }
 
 // My PR held up (the list's To fix), handed back to the session that wrote it: what's in the way, each with its
@@ -145,6 +155,7 @@ export function unblockPrompt(pr: { html_url: string; title: string; number?: nu
     `My pull request ${pr.html_url} (${prFields(pr).ref} ${pr.title}) can't merge yet. lgtm shows it held up by:`,
     blockers.map((b) => `- ${b}`).join('\n'),
     "Fix what's yours to fix on its branch and push. If something isn't fixable from the code (a reviewer's call, a check that shouldn't run here), say so instead. Then tell me what changed.",
-  ].join('\n\n');
+    asMe(pr.html_url),
+  ].filter(Boolean).join('\n\n');
   return text.length > 12000 ? text.slice(0, 11999) + '…' : text;
 }

@@ -333,7 +333,7 @@ function AgentPost() {
     <div class="set-choices">
       <label class="set-row">
         <input type="radio" name="agentReviewPost" checked={mode !== 'comment'} onChange={() => setMode('pending')} />
-        <span>As your pending review<small>Drafts you edit or drop; Finish review sends them.</small></span>
+        <span>As your pending review<small>Drafts you edit or drop; Finish review sends them. On your own {T.PRs}, always posted at once.</small></span>
       </label>
       <label class="set-row">
         <input type="radio" name="agentReviewPost" checked={mode === 'comment'} onChange={() => setMode('comment')} />
