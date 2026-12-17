@@ -1302,7 +1302,7 @@ function AccountMenu() {
     if (view === host && (view || !gh || gh.login === me.login)) return setOpen(false);
     if (view) localStorage.setItem('viewAs', view);
     else localStorage.removeItem('viewAs');
-    if (gh) gh.active ? localStorage.removeItem('ghAccount') : localStorage.setItem('ghAccount', gh.login); // gh's active one: follow gh
+    if (gh) localStorage.setItem('ghAccount', gh.login);
     location.hash = '';
     location.reload();
   };

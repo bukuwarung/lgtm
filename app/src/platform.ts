@@ -233,10 +233,11 @@ export const command = <T>(cmd: string, args?: Record<string, unknown>): Promise
     throw e instanceof Error ? e : new Error(String(e));
   });
 
-// The gh account lgtm uses (Settings → Accounts), when gh is signed in to more than one; '' is gh's active one.
+// The gh account lgtm uses (Settings → Accounts, the avatar's menu): the one picked, else the one it was on last, so
+// signing gh in to another account (which makes that one gh's active) doesn't switch LGTM; '' at first: gh's active.
 export const ghAccount = () => {
   try {
-    return localStorage.getItem('ghAccount') ?? '';
+    return localStorage.getItem('ghAccount') ?? localStorage.getItem('lastLogin') ?? '';
   } catch {
     return '';
   }
@@ -254,6 +255,7 @@ export async function fetchToken(): Promise<string> {
   } catch (e) {
     if (!user) throw e;
     localStorage.removeItem('ghAccount');
+    localStorage.removeItem('lastLogin'); // signed out of it in gh: its active one
     return fetchToken();
   }
 }

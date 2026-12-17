@@ -582,12 +582,10 @@ export function Settings() {
                 value={ghAccount()}
                 onChange={(e) => {
                   const v = e.currentTarget.value;
-                  if (v) localStorage.setItem('ghAccount', v);
-                  else localStorage.removeItem('ghAccount');
+                  localStorage.setItem('ghAccount', v);
                   location.reload(); // everything loaded so far was as the other account
                 }}
               >
-                <option value="">gh's active one ({accounts.find((a) => a.active)?.login ?? '?'})</option>
                 {accounts.map((a) => (
                   <option value={a.login}>{a.login}</option>
                 ))}
