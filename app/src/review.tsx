@@ -1592,12 +1592,13 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
         const seen = new Set([...threadsNow.current.flatMap((x) => x.comments.nodes.map((y) => y.url)), ...convNow.current.map((x) => x.id)]);
         // What each person did, the weightiest per person: approved, asked for changes, else commented.
         const did = new Map<string, number>();
-        const put = (who: string, w: number) => who !== me && did.set(who, Math.max(did.get(who) ?? 0, w));
-        for (const x of t) for (const y of x.comments.nodes) if (!seen.has(y.url)) put(y.author?.login ?? 'ghost', 0);
-        for (const x of c) if (!seen.has(x.id)) put(x.author, x.state === 'APPROVED' ? 2 : x.state === 'CHANGES_REQUESTED' ? 1 : 0);
+        let first = ''; // where Show goes: the first new one, the review's or comment's own place
+        const put = (who: string, w: number, at: string) => who !== me && (did.set(who, Math.max(did.get(who) ?? 0, w)), (first ||= at));
+        for (const x of c) if (!seen.has(x.id)) put(x.author, x.state === 'APPROVED' ? 2 : x.state === 'CHANGES_REQUESTED' ? 1 : 0, 'cv-' + x.id);
+        for (const x of t) for (const y of x.comments.nodes) if (!seen.has(y.url)) put(y.author?.login ?? 'ghost', 0, 'rc-' + y.databaseId);
         setThreads(t), setConversation(c);
         const said = [...did].map(([who, w]) => `${shownName(who, repo)} ${['commented', 'requested changes', 'approved'][w]}`).join(' · ');
-        if (tell && said) dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: said, ms: 4000 } }));
+        if (tell && said) dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: said, ms: 6000, action: ['Show', () => jumpTo(first)] } }));
       }, () => {});
     };
     addEventListener('lgtm:reload-talk', again);
