@@ -72,10 +72,13 @@ export function prFields(pr: { html_url: string; title: string; number?: number 
   };
 }
 
-// The agent's gh acts as LGTM's GitHub account, not gh's active one (another account signed in to gh, say).
+// The agent's gh, and its pushes (git signed in through gh), act as LGTM's GitHub account, not gh's active one (another
+// account signed in to gh, say).
 const asMe = (url: string) => {
   const a = !isMr(url) && ghAccount();
-  return a ? `Run each \`gh\` command as @${a}, the account LGTM uses: put \`GH_TOKEN=$(gh auth token --user ${a})\` in front of it.` : '';
+  if (!a) return '';
+  const t = `GH_TOKEN=$(gh auth token --user ${a})`;
+  return `Act on GitHub as @${a}, the account LGTM uses: put \`${t}\` in front of each \`gh\` command, and push with \`${t} git -c credential.helper= -c credential.helper='!gh auth git-credential' push\`.`;
 };
 
 type PrLike = { html_url: string; number: number; title: string; base: { ref: string }; head: { ref: string } };
