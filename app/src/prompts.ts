@@ -129,6 +129,15 @@ export function reviewDonePrompt(
   return text.length > 8000 ? text.slice(0, 7999) + '…' : text;
 }
 
+// New reviews on my PR, left for its session by itself (Settings → Coding agents): it reads them on GitHub and deals
+// with them unasked.
+export function newReviewsPrompt(pr: { html_url: string; title: string; number: number }, what: string[]): string {
+  return [
+    `New on ${pr.html_url} (${prFields(pr).ref} ${pr.title}): ${what.join('; ')}.`,
+    "Read the new reviews and review comments, then without waiting for me: fix what they ask on the branch and push; reply in each thread with what you changed, or why you didn't; resolve the threads you addressed. Ask me only where a comment needs my decision.",
+  ].join('\n\n');
+}
+
 // My PR held up (the list's To fix), handed back to the session that wrote it: what's in the way, each with its
 // details, to fix and push.
 export function unblockPrompt(pr: { html_url: string; title: string; number?: number }, blockers: string[]): string {

@@ -1787,6 +1787,11 @@ const ARCHIVED_TOAST = (on: boolean) => (
     <p class="notice">{on ? <>#412 Retry failed payments: its Codex conversation is archived. <u>Undo</u></> : <>#412 Retry failed payments has a Codex conversation. <u>Send it your review</u></>}</p>
   </div>
 );
+DEMOS.agentReviews = {
+  title: `Changes requested on your ${T.PR}`,
+  off: <div class="demo-panel"><p class="notice">Changes requested: #412 Retry failed payments</p></div>,
+  on: <div class="demo-panel"><p class="notice">New reviews sent to its Claude Code session: #412 Retry failed payments</p></div>,
+};
 DEMOS.archiveOnApprove = { title: 'After approving or merging', off: ARCHIVED_TOAST(false), on: ARCHIVED_TOAST(true) };
 const MARKS = (on: boolean) => (
   <div class="demo-footer">

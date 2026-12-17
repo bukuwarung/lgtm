@@ -20,10 +20,10 @@ import { AgentMark, Branch, CheckMark, DECISION, Octicon, Tg, Who, Time, exactTi
 import { setRainbow } from './highlight.ts';
 import { findStacks } from './stacks.ts';
 import { estimateLabel } from './files.ts';
-import { openAppLink, menuKeys, slackChannelsRead, setResign, claudeFolder, duration, moving, setPageName, setTitleCount, ask, closeOnBackdrop, reportError, offerUpdate, composing, readSaved, readTime, addNotice, dropNotices, useRecentPRs, type RecentPR, qaSeen, qaThreads, notices, type Notice, copyText, lastLogin, usePresence, ago, since, askNotifications, slackStatus, availableUpdate, getGhAccounts, own, setAccount, type GhAccount, claudeSessionState, agentSkill, fetchIntegrations, linkSession, linkedSession, newer, type Integrations, type SkillStatus, clipboardPR, copyDiagnostics, initDesktop, isDesktop, notify as notifyNative, notifySlack, openExternal, prCache, readBots, setBadge, setTray, slackEscape, useStoredFlag, useStoredValue, useDismiss, repoLabel, knowRepos, offerUndo, putBackNotices, useMedia, faceOf, glabAccounts, viewAs, personKey, type GlabAccount, term, teamLabel, shownName, shownAt, ticketsToReview, againInThread, slackAsks, knownRepos, peopleSeen, jiraPriority, loadJiraPriorities } from './platform.ts';
+import { openAppLink, menuKeys, slackChannelsRead, setResign, claudeFolder, duration, moving, setPageName, setTitleCount, ask, closeOnBackdrop, reportError, offerUpdate, composing, readSaved, readTime, addNotice, dropNotices, useRecentPRs, type RecentPR, qaSeen, qaThreads, notices, type Notice, copyText, lastLogin, usePresence, ago, since, askNotifications, slackStatus, availableUpdate, getGhAccounts, own, setAccount, type GhAccount, claudeSessionState, leaveForSession, agentSkill, fetchIntegrations, linkSession, linkedSession, newer, type Integrations, type SkillStatus, clipboardPR, copyDiagnostics, initDesktop, isDesktop, notify as notifyNative, notifySlack, openExternal, prCache, readBots, setBadge, setTray, slackEscape, useStoredFlag, useStoredValue, useDismiss, repoLabel, knowRepos, offerUndo, putBackNotices, useMedia, faceOf, glabAccounts, viewAs, personKey, type GlabAccount, term, teamLabel, shownName, shownAt, ticketsToReview, againInThread, slackAsks, knownRepos, peopleSeen, jiraPriority, loadJiraPriorities } from './platform.ts';
 import { backToSession, keepSkillCurrent, linkT3Thread, startSession } from './sessions.ts';
 import { openAgentSession, AGENTS, AGENT_IDS, agentIdOf, detectAgents, askAgent, place, useAgents, type AgentId } from './agents.ts';
-import { unblockPrompt } from './prompts.ts';
+import { newReviewsPrompt, unblockPrompt } from './prompts.ts';
 import { CommandBar } from './palette.tsx';
 import { jiraKeys, knowJiraKeys, linkJiraKeys } from './jira.ts';
 import { FindBar } from './find.tsx';
@@ -2127,6 +2127,7 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
   const [notifyQueue] = useStoredFlag('notifyQueue', true);
   const [notifyConflicts] = useStoredFlag('notifyConflicts', true);
   const [notifyReady] = useStoredFlag('notifyReady', true);
+  const [agentReviews] = useStoredFlag('agentReviews', false);
   const seen = useRef<Set<string> | null>(null);
   const before = useRef<Map<string, QueueItem>>(new Map()); // the list at the last refresh, to notice what changed
   // The Claude Code sessions linked to listed PRs, and what each is doing, every 15 seconds.
@@ -2196,6 +2197,17 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
         if (was) {
           const wanted = new Set(queueNews(was, i, mine));
           for (const n of queueNews(was, i, all)) tell(n, i, wanted.has(n));
+          // My PR with a session: new reviews left for it to deal with by itself (Settings → Coding agents).
+          const l = agentReviews && i.authored ? linkedSession(i.repo, i.number) : null;
+          const what = [
+            !flipped && was.thread && i.thread && i.thread.awaiting > was.thread.awaiting && 'review comments waiting on a reply',
+            i.reviewDecision === 'CHANGES_REQUESTED' && was.reviewDecision !== 'CHANGES_REQUESTED' && 'changes requested',
+          ].filter((x): x is string => !!x);
+          if (l && what.length)
+            void leaveForSession(l.id, newReviewsPrompt({ html_url: prWebUrl(i.repo, i.number), title: i.title, number: i.number }, what)).then(
+              () => addNotice(`New reviews sent to its ${place(l.agent ?? 'claude')}`, i.title, `${i.repo}#${i.number}`),
+              (e: Error) => reportError(`Couldn't send ${repoLabel(i.repo)}#${i.number}'s new reviews to its session: ${e.message}`),
+            );
         } else if (mentionNew(i)) tell('Mentioned you', i, notifyMentions);
         // QA's reply to my request: what it says, else that they replied.
         if (was?.qa && i.qa && i.qa.replies.length > was.qa.replies.length)
@@ -2205,7 +2217,7 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
     seen.current = new Set(waiting.filter((i) => !i.codeOwner && !i.slackAsk).map((i) => i.id));
     rulesWas.current = rules;
     before.current = new Map(items.map((i) => [i.id, i]));
-  }, [items, settled, claude, menuBar, badgeInbox, showDrafts]);
+  }, [items, settled, claude, menuBar, badgeInbox, showDrafts, agentReviews]);
   // Someone opening a revert of a PR of mine (github.ts revertsOfMine): on the bell, and a desktop notification. Asked
   // at most every 10 minutes; each told once.
   useEffect(() => {
