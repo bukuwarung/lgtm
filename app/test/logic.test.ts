@@ -1986,4 +1986,11 @@ test('CODEOWNERS: rules coloured as pattern, then owners; comments and GitLab se
   assert.match(h, /hljs-comment">#/);
   assert.match(h, /hljs-string">\/a\/\*\*\/\*\.kt<\/span> <span class="hljs-owner">@ana<\/span> <span class="hljs-owner">@org\/team<\/span> <span class="hljs-owner">b@c\.com/);
   assert.match(h, /hljs-section">\[Docs\]\[2\]/);
+  // With faces (the app's): a user's before their login, their name on hover; a team and an email get none.
+  const { setOwnerFace } = await import('../src/highlight.ts');
+  setOwnerFace((l) => ({ src: `f/${l}`, name: `Name ${l}` }));
+  const f = highlightCode('* @ana @org/team b@c.com', 'codeowners');
+  setOwnerFace(null);
+  assert.match(f, /<span class="hljs-owner" title="Name ana"><img class="owner-face" src="f\/ana" alt="" loading="lazy">@ana<\/span>/);
+  assert.equal(f.match(/owner-face/g)?.length, 1);
 });

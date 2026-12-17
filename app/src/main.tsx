@@ -17,7 +17,7 @@ import { NoticeText, Review, linkLater, swapReviewer } from './review.tsx';
 import { jumpTo, showReviewers } from './shortcuts.tsx';
 import { awayWhere, isAway, statusText } from './slackmsg.ts';
 import { AgentMark, Branch, CheckMark, DECISION, Octicon, Tg, Who, Time, exactTime, Lines, num, CopyCode, Fold, Retry, Empty, errorAction, AppIcon, Stats, Install, type Stat } from './tags.tsx';
-import { setRainbow } from './highlight.ts';
+import { setOwnerFace, setRainbow } from './highlight.ts';
 import { findStacks } from './stacks.ts';
 import { estimateLabel } from './files.ts';
 import { openAppLink, menuKeys, slackChannelsRead, setResign, claudeFolder, duration, moving, setPageName, setTitleCount, ask, closeOnBackdrop, reportError, offerUpdate, composing, readSaved, readTime, addNotice, dropNotices, useRecentPRs, type RecentPR, qaSeen, qaThreads, notices, type Notice, copyText, lastLogin, usePresence, ago, since, askNotifications, slackStatus, availableUpdate, getGhAccounts, own, setAccount, type GhAccount, claudeSessionState, leaveForSession, agentSkill, fetchIntegrations, linkSession, linkedSession, newer, type Integrations, type SkillStatus, clipboardPR, copyDiagnostics, initDesktop, isDesktop, notify as notifyNative, notifySlack, openExternal, prCache, readBots, setBadge, setTray, slackEscape, useStoredFlag, useStoredValue, useDismiss, repoLabel, knowRepos, offerUndo, putBackNotices, useMedia, faceOf, glabAccounts, viewAs, personKey, type GlabAccount, term, teamLabel, shownName, shownAt, ticketsToReview, againInThread, slackAsks, knownRepos, peopleSeen, jiraPriority, loadJiraPriorities } from './platform.ts';
@@ -655,6 +655,7 @@ function App() {
   }, [glass]);
   const [rainbowOn] = useStoredFlag('rainbowBrackets', true); // Settings → Diff
   setRainbow(rainbowOn); // before the page below highlights anything
+  setOwnerFace((login) => ({ src: faceOf(login, 32), name: shownName(login) }));
   const [tagStyle] = useStoredValue('tagStyle', 'icons'); // Settings → Appearance: tags as text, icons or both
   useEffect(() => {
     document.documentElement.classList.toggle('tags-text', tagStyle === 'text');

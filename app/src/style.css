@@ -2380,5 +2380,7 @@ p.note .agents-checked:hover { color: var(--fg); }
 .install { display: contents; }
 .cli-fix .install .error { flex-basis: 100%; }
 
-/* CODEOWNERS' owners (highlight.ts): bold as GitHub's mentions, never broken at a hyphen. */
-.hljs-owner { font-weight: 600; white-space: nowrap; }
+/* CODEOWNERS' owners (highlight.ts): a tag each, the face then the login, never broken at a hyphen. */
+.hljs-owner { white-space: nowrap; padding: 0 6px 0 2px; border-radius: 999px; background: color-mix(in srgb, currentColor 12%, transparent); }
+.hljs-owner:not(:has(.owner-face)) { padding-left: 6px; } /* a team or an email: no face */
+.owner-face { width: 1.15em; height: 1.15em; border-radius: 50%; vertical-align: -0.22em; margin-right: 4px; }

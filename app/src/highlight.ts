@@ -92,8 +92,18 @@ export function rainbow(html: string): string {
   });
 }
 
+// CODEOWNERS' owners (a user, not a team or an email) with their face before them and their name on hover, from
+// platform.ts (main.tsx sets it; none in tests).
+let ownerFace: ((login: string) => { src: string; name: string }) | null = null;
+export const setOwnerFace = (f: typeof ownerFace) => void (ownerFace = f);
+const attr = (s: string) => s.replace(/[&"<]/g, (c) => `&${{ '&': 'amp', '"': 'quot', '<': 'lt' }[c]};`);
 export const highlightCode = (code: string, language: string) => {
-  const html = hljs.highlight(code, { language, ignoreIllegals: true }).value;
+  let html = hljs.highlight(code, { language, ignoreIllegals: true }).value;
+  if (language === 'codeowners' && ownerFace)
+    html = html.replace(/<span class="hljs-owner">@([\w.-]+)<\/span>/g, (_, login: string) => {
+      const o = ownerFace!(login);
+      return `<span class="hljs-owner" title="${attr(o.name)}"><img class="owner-face" src="${attr(o.src)}" alt="" loading="lazy">@${login}</span>`;
+    });
   return rainbowOn ? rainbow(html) : html;
 };
 
