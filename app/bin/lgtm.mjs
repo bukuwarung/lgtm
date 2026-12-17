@@ -1595,6 +1595,11 @@ const CLI_INSTALL = {
   kiro: ['brew', 'install', '--cask', 'kiro-cli'],
   hermes: ['/bin/bash', '-c', 'curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash'],
   t3: ['npm', 'install', '-g', 't3'],
+  // The agents' lgtm-links (agents.ts AGENTS[a].mod: install, update; a test holds them equal).
+  'lgtm-links:claude': ['/bin/bash', '-c', 'claude plugin install lgtm-links --marketplace bukuwarung/lgtm'],
+  'lgtm-links:claude:update': ['/bin/bash', '-c', 'claude plugin update lgtm-links@lgtm'],
+  'lgtm-links:codex': ['/bin/bash', '-c', 'codex plugin marketplace add bukuwarung/lgtm && codex plugin add lgtm-links@lgtm'],
+  'lgtm-links:codex:update': ['/bin/bash', '-c', 'codex plugin marketplace upgrade lgtm && codex plugin add lgtm-links@lgtm'],
 };
 const AGENT_CLIS = {
   claude: {

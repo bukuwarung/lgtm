@@ -1970,4 +1970,11 @@ test("the lgtm-links versions lgtm knows are the ones in mods/", async () => {
   const v = (f: string) => JSON.parse(readFileSync(new URL(`../../mods/${f}`, import.meta.url), 'utf8')).version;
   assert.equal(AGENTS.claude.mod?.version, v('lgtm-links/.claude-plugin/plugin.json'));
   assert.equal(AGENTS.codex.mod?.version, v('lgtm-links-codex/.codex-plugin/plugin.json'));
+  // Their Install and Update buttons run these, from the app's and the server's fixed lists.
+  const rs = readFileSync(new URL('../../desktop/src-tauri/src/commands.rs', import.meta.url), 'utf8'), mjs = readFileSync(new URL('../bin/lgtm.mjs', import.meta.url), 'utf8');
+  for (const a of ['claude', 'codex'] as const)
+    for (const [k, c] of [[a, AGENTS[a].mod!.install], [`${a}:update`, AGENTS[a].mod!.update]]) {
+      assert.ok(rs.includes(`"lgtm-links:${k}" => &["/bin/bash", "-c", "${c}"]`), k);
+      assert.ok(mjs.includes(`'lgtm-links:${k}': ['/bin/bash', '-c', '${c}']`), k);
+    }
 });

@@ -221,14 +221,14 @@ export function DockIcon({ alt = '' }: { alt?: string }) {
 
 // Beside a CLI's install command (still shown, to run yourself): runs it here, then `done` (look for the tool again).
 // `login`: installed, so its sign-in instead (Slack's and Jira's, in the browser).
-export function Install({ tool, done, login }: { tool: string; done: () => unknown; login?: boolean }) {
+export function Install({ tool, done, login, update }: { tool: string; done: () => unknown; login?: boolean; update?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const go = () => (setBusy(true), setErr(''), (login ? loginCli : installCli)(tool).then(done, (e: Error) => setErr(e.message)).finally(() => setBusy(false)));
   return (
     <span class="install">
       <button type="button" disabled={busy} onClick={go} title={login ? 'Signs in, in your browser: it waits for you there' : 'Runs the command shown, here'}>
-        {busy ? (login ? 'Waiting for the browser…' : 'Installing…') : login ? 'Sign in' : 'Install'}
+        {busy ? (login ? 'Waiting for the browser…' : update ? 'Updating…' : 'Installing…') : login ? 'Sign in' : update ? 'Update' : 'Install'}
       </button>
       {err && <span class="error">{err}</span>}
     </span>

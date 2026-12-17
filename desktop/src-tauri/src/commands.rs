@@ -2515,6 +2515,11 @@ pub async fn cli_install(tool: String) -> Result<(), String> {
         "kiro" => &["brew", "install", "--cask", "kiro-cli"],
         "hermes" => &["/bin/bash", "-c", "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash"],
         "t3" => &["npm", "install", "-g", "t3"],
+        // The agents' lgtm-links (agents.ts AGENTS[a].mod: install, update; a test holds them equal).
+        "lgtm-links:claude" => &["/bin/bash", "-c", "claude plugin install lgtm-links --marketplace bukuwarung/lgtm"],
+        "lgtm-links:claude:update" => &["/bin/bash", "-c", "claude plugin update lgtm-links@lgtm"],
+        "lgtm-links:codex" => &["/bin/bash", "-c", "codex plugin marketplace add bukuwarung/lgtm && codex plugin add lgtm-links@lgtm"],
+        "lgtm-links:codex:update" => &["/bin/bash", "-c", "codex plugin marketplace upgrade lgtm && codex plugin add lgtm-links@lgtm"],
         _ => return Err("Bad request: no such tool".into()),
     };
     // Shown whenever they're not signed in (an installed CLI looks the same from here): say so rather than reinstall.
