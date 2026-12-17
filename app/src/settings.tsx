@@ -844,7 +844,9 @@ export function Settings() {
           hint={`After new commits, on ${T.PRs} you reviewed and on yours.`}
           demo
         />
-        <Flag k="agentReviews" initial={false} label={`Send new reviews on your ${T.PR} to its coding agent session`} hint="It fixes, replies and resolves on its own. Claude Code takes them up at once with the LGTM mod; other agents on your next message there." demo />
+        <Flag k="agentReviews" initial={false} label={`Send new reviews on your ${T.PR} to its coding agent session`} hint="It fixes, replies and resolves on its own. Claude Code takes them up at once with the LGTM mod; other agents on your next message there." demo>
+          <ModWarnings />
+        </Flag>
       </section>
 
       <section>
@@ -2112,6 +2114,40 @@ function AgentSkill({ agent }: { agent: AgentId }) {
 }
 
 // An agent's lgtm-links mod or plugin (AGENTS[a].mod): installed or not; lgtm only gives the line that installs it.
+// What an agent's lgtm-links needs: the line that installs it, or updates one older than this LGTM's (mods/ in its repo).
+const modFix = (agent: AgentId, m: { installed: boolean; version?: string } | null) => {
+  const mod = AGENTS[agent].mod;
+  const old = !!mod && !!m?.version && newer(mod.version, m.version);
+  return { old, run: !mod || !m ? '' : !m.installed ? mod.install : old ? mod.update : '' };
+};
+
+// Under "Send new reviews…": each agent on whose lgtm-links is missing or old, with the line that fixes it.
+function ModWarnings() {
+  const { on } = useAgents();
+  const [sending] = useStoredFlag('agentReviews', false);
+  const [mods, setMods] = useState<Partial<Record<AgentId, { installed: boolean; version?: string }>>>({});
+  const [copied, setCopied] = useState('');
+  const ids = on.filter((a) => AGENTS[a].mod);
+  useEffect(() => void ids.forEach((a) => agentMod(a).then((m) => setMods((x) => ({ ...x, [a]: m })), () => {})), [ids.join()]);
+  if (!sending) return null;
+  return (
+    <>
+      {ids.map((a) => {
+        const m = mods[a] ?? null, mod = AGENTS[a].mod!, { old, run } = modFix(a, m);
+        if (!run) return null;
+        return (
+          <p class="warn">
+            {old ? `Your lgtm-links ${mod.what} for ${AGENTS[a].name} is ${m!.version}, older than this LGTM's ${mod.version}.` : `Without the lgtm-links ${mod.what}, ${AGENTS[a].name} gets them only when you say “check lgtm” there.`} From a terminal:
+            <br />
+            <code>{run}</code>{' '}
+            <button onClick={() => copyText(run).then(() => setCopied(a))}>{copied === a ? 'Copied' : old ? 'Copy the update command' : 'Copy the install command'}</button>
+          </p>
+        );
+      })}
+    </>
+  );
+}
+
 // Its version too: one older than this LGTM's (mods/ in its repo) gets the line that updates it.
 function AgentMod({ agent }: { agent: AgentId }) {
   const [m, setM] = useState<{ installed: boolean; version?: string } | null>(null);
@@ -2119,8 +2155,7 @@ function AgentMod({ agent }: { agent: AgentId }) {
   const mod = AGENTS[agent].mod;
   useEffect(() => void (mod && agentMod(agent).then(setM, () => setM(null))), []);
   if (!mod) return null;
-  const old = !!m?.version && newer(mod.version, m.version);
-  const run = !m ? '' : !m.installed ? mod.install : old ? mod.update : '';
+  const { old, run } = modFix(agent, m);
   return (
     <div class="set-row">
       <span>
