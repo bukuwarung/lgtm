@@ -279,6 +279,10 @@ async function gh(path: string, init: RequestInit = {}, accept = 'application/vn
   return res;
 }
 
+// A site's refusal as said to me: its own words, without the HTTP status (kept on the error, `status`); a 404 keeps it
+// (the PR page reads it as "not there"), and a server error says it's theirs.
+export const siteError = (where: string, status: number, msg: string) =>
+  Object.assign(new Error(status === 404 ? `${where} 404: ${msg}` : status >= 500 ? `${where} is having trouble (${status}). Try again in a minute.` : `${where}: ${msg}`), { status });
 async function ok(res: Response) {
   if (res.ok) return res;
   // GitHub's reason, and for a 422 the particulars it lists ("Review cannot be requested from pull request author").
@@ -295,7 +299,7 @@ async function ok(res: Response) {
   // The answer that used a limit up says so as every later request will: which limit, and until when.
   const bucket = res.headers.get('x-ratelimit-resource') ?? bucketOf(path);
   if ((res.status === 403 || res.status === 429) && (limited.get(bucket)?.until ?? 0) > Date.now()) throw limitError(bucket);
-  throw new Error(`GitHub ${res.status}: ${msg ?? res.statusText}`);
+  throw siteError('GitHub', res.status, msg ?? res.statusText);
 }
 
 // Adds body_html: GitHub-rendered, sanitized comment HTML.
@@ -2057,7 +2061,7 @@ export const reply = async (repo: string, n: number, commentId: number, body: st
     // for again a moment later.
     const pending = () => getPendingReview(repo, n).catch(() => null);
     const again = /one pending review/.test((e as Error).message);
-    if (!threadId || !/422/.test((e as Error).message) || !((await pending()) || (again && (await new Promise((r) => setTimeout(r, 1500)), await pending())))) throw e;
+    if (!threadId || (e as { status?: number }).status !== 422 || !((await pending()) || (again && (await new Promise((r) => setTimeout(r, 1500)), await pending())))) throw e;
     await graphql(`mutation($t:ID!,$b:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$t,body:$b}){comment{id}}}`, { t: threadId, b: body });
     dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: 'Your reply went into your unsent review. Finish review sends it.', ms: 6000 } }));
     return true;

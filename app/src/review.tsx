@@ -1620,7 +1620,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
         if (d.files.length >= 300) {
           setSince(false);
           setLastReviewed(null); // no "since" toggle either: it would hit the same limit
-          setNotice({ ok: false, text: `Full diff: too much was rebased since your last review to show only what changed.` });
+          setNotice({ ok: false, text: `Showing the full diff: too much was rebased since your last review to show only what changed.` });
           return;
         }
         const inPR = new Set(data.files.map((f) => f.filename));
@@ -2037,7 +2037,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       void doneNotifications(repo, n);
       onSubmitted(event);
       if (next || focus) onReviewed(null, event);
-      else setNotice({ ok: true, text: 'Nothing new to send.' });
+      else setNotice({ ok: true, text: 'Nothing sent: you wrote no comments or summary.' });
       return true;
     }
     // Comments written on an older commit: new commits move them with their lines, and only ones whose lines changed
@@ -2434,7 +2434,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
         const [t, p] = await Promise.all([getThreads(repo, n), getPendingReview(repo, n)]);
         setThreads(t);
         setPending(p);
-        if (gone < ids.length) setNotice({ ok: false, text: `Dropped ${gone} of ${ids.length}.` });
+        if (gone < ids.length) setNotice({ ok: false, text: `Dropped ${gone} of ${ids.length} pending comments; the rest are still in your unsent review.` });
       }
     },
     restorePending: async (d) => {
@@ -2803,7 +2803,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
         if (!sess) return say(`No kept session for this ${pageTerm().PR}'s agent review (Settings → Coding agents → Keep agent review sessions)`);
         openAgentSession(sess, claudeFolder(repo)).catch((e: Error) => say(`Couldn't open the session: ${e.message}`));
       },
-      fixedAll: () => (allFixes.length > 1 ? dispatchEvent(new Event('lgtm:fixed-all')) : dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: allFixes.length ? 'One thread to answer: its own "Fixed in" button' : 'Nothing to mark fixed', ms: 3000 } }))),
+      fixedAll: () => (allFixes.length > 1 ? dispatchEvent(new Event('lgtm:fixed-all')) : dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: allFixes.length ? 'Only one thread to mark fixed: use the "Fixed in" button on it' : 'Nothing to mark fixed', ms: 3000 } }))),
       nextUnviewed: () => {
         const left = (s: HTMLElement) => !seen.has(s.id.slice(2));
         const to = sections.slice(cur + 1).find(left) ?? sections.find(left);
@@ -2870,7 +2870,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       revertCommit: () => void revertShown(),
       cherryPick: () => (canPick ? pickShown() : pickMerged()),
       archivePR: () => (rights?.archive ? void stateAct('archive') : setNotice({ ok: true, text: isLab(repo) ? 'GitLab has no archived merge requests.' : 'Archiving needs the triage role or more.' })),
-      deleteBranch: () => (rights?.deleteBranch ? void stateAct('deleteBranch') : setNotice({ ok: true, text: 'Only a merged or closed one whose branch is still there, and yours to delete.' })),
+      deleteBranch: () => (rights?.deleteBranch ? void stateAct('deleteBranch') : setNotice({ ok: true, text: `Delete branch is only for a merged or closed ${pageTerm().PR} whose branch is still there and that you may delete.` })),
       stopEnv: () => ((up) => (up.length === 1 ? void stopEnv(up[0]) : setNotice({ ok: true, text: up.length ? 'More than one is up: pick it from its pill.' : isLab(repo) ? 'No environment of it is up.' : 'GitLab only: GitHub has no Stop environment.' })))(deploys.filter((d) => d.stop)),
       browseCommit: () => (commitView && toSha ? void openExternal(treeWebUrl(headRepo, toSha)) : setNotice({ ok: true, text: 'Show a commit first (its files are browsed as they were then).' })),
       threadsIssue: () => (threadsIssue ? threadsIssue() : setNotice({ ok: true, text: isLab(repo) ? 'No unresolved threads.' : 'GitLab only: GitHub has no issue that resolves threads.' })),
@@ -6894,7 +6894,7 @@ function DraftForm({ ctx }: { ctx: Ctx }) {
     if (!body.trim() || posting === 'posting') return;
     const { editId, body: _b, atEnd: _e, at, ...was } = target;
     const rest = at ? { ...was, line: at.line, startLine: at.startLine } : was; // from a commit on its own: its line in all changes
-    if (at) dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `On line ${at.line} in all changes` } }));
+    if (at) dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Your comment goes on line ${at.line} of All changes, where this commit's line is now` } }));
     if (editId) ctx.updateDraft(editId, { ...rest, body });
     else if (post) {
       // The box closes at once (the comment shows, sending); if it doesn't go, the box comes back with it.

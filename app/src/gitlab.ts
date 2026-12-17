@@ -5,7 +5,7 @@
 // A GitLab repo is "host/group/…/project" (gitlab.com/gitlab-org/cli): GitHub owners have no dots, so a dot in the
 // first part says GitLab. An MR is that repo and its iid. GitLab's global IDs travel as "gl:host|gid://…", an MR's as
 // "gl:host|path!iid", so the calls that only get an ID (resolve a thread, mark ready, merge…) know where to go.
-import { cardText, collapseReviews, personText, setOffline, revertOf, STALE_PUSH } from './github.ts';
+import { cardText, collapseReviews, personText, setOffline, revertOf, STALE_PUSH, siteError } from './github.ts';
 import { kept, fetchGlabToken, glabAccounts, knowFace, own, readBots, readSavedReplies, recordError, agentsAsBots, writeSavedReplies, type GlabAccount } from './platform.ts';
 import type { Artifact, Deployment, MergedPR, Person, Check, Comment, ConversationItem, Draft, MergeMethod, MergeState, PR, PRFile, PushPoint, QueueItem, ReviewEvent, ReviewState, StackLayer, Thread, LayerStatus, TicketPR, LinkedIssue, StaleBranch, MyReview, Social, Pushed } from './github.ts';
 
@@ -104,7 +104,7 @@ async function ask(host: string, path: string, init: RequestInit, renewed = fals
     // Validation errors come keyed by field ({"title":["can't be blank"]}; "base" for the whole thing), read as GitLab's page says them.
     const msg = typeof raw === 'string' ? raw : raw && typeof raw === 'object' && !Array.isArray(raw) ? Object.entries(raw).map(([k, v]) => `${k === 'base' ? '' : `${k} `}${[v].flat().join(' ')}`).join('; ') : JSON.stringify(raw);
     recordError(`GitLab ${res.status} ${path.split('?')[0]}: ${msg}`);
-    throw new Error(`GitLab ${res.status}: ${msg}`);
+    throw siteError('GitLab', res.status, msg);
   }
   return res;
 }

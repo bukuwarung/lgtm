@@ -757,7 +757,7 @@ export async function markDoneOnSlack(pr: string, author?: string) {
   if (!flag('slackDone', false)) return;
   try {
     const d: { done?: string[] } = isDesktop ? await command('slack_done', { pr, author }) : await fetch('/slack-done', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pr, author }) }).then((r) => r.json());
-    if (d.done?.length) dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `✅ on the review request in ${d.done.join(', ')} on Slack.` } }));
+    if (d.done?.length) dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `Marked your review request in ${d.done.join(', ')} done on Slack (✅).` } }));
   } catch {
     // a missing ✅ isn't worth an error
   }
