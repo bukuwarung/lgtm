@@ -2006,5 +2006,5 @@ test('a site refusal reads as its own words; 404 keeps its number; server errors
   assert.equal(siteError('GitHub', 422, 'Validation Failed').message, 'GitHub: Validation Failed');
   assert.equal(siteError('GitHub', 422, 'x').status, 422);
   assert.match(siteError('GitHub', 404, 'Not Found').message, /^GitHub 404\b/);
-  assert.equal(siteError('GitLab', 502, 'Bad Gateway').message, 'GitLab is having trouble (502). Try again in a minute.');
+  assert.equal(siteError('GitLab', 502, 'Bad Gateway').message, 'GitLab error 502: try again soon');
 });

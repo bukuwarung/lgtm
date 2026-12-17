@@ -282,7 +282,7 @@ async function gh(path: string, init: RequestInit = {}, accept = 'application/vn
 // A site's refusal as said to me: its own words, without the HTTP status (kept on the error, `status`); a 404 keeps it
 // (the PR page reads it as "not there"), and a server error says it's theirs.
 export const siteError = (where: string, status: number, msg: string) =>
-  Object.assign(new Error(status === 404 ? `${where} 404: ${msg}` : status >= 500 ? `${where} is having trouble (${status}). Try again in a minute.` : `${where}: ${msg}`), { status });
+  Object.assign(new Error(status === 404 ? `${where} 404: ${msg}` : status >= 500 ? `${where} error ${status}: try again soon` : `${where}: ${msg}`), { status });
 async function ok(res: Response) {
   if (res.ok) return res;
   // GitHub's reason, and for a 422 the particulars it lists ("Review cannot be requested from pull request author").
