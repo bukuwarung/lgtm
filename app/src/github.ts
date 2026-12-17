@@ -1224,6 +1224,19 @@ async function fetchPeople(org: string, logins: string[]): Promise<Record<string
   );
 }
 
+// Who dismissed my latest dismissed review on a PR, and why, when someone did: GitHub asks a reason of a person, so one
+// without (a push, under "dismiss stale approvals") isn't theirs. GitHub only.
+export async function myDismissal(repo: string, n: number, me: string): Promise<{ by: string; why: string } | null> {
+  if (isLab(repo)) return null;
+  const [owner, name] = repo.split('/');
+  const d = await graphql(
+    `query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){timelineItems(last:10,itemTypes:[REVIEW_DISMISSED_EVENT]){nodes{... on ReviewDismissedEvent{actor{login} dismissalMessage review{author{login}}}}}}}}`,
+    { owner, name, n },
+  );
+  const e = (d.repository.pullRequest.timelineItems.nodes as any[]).findLast((x) => x.review?.author?.login === me);
+  return e?.dismissalMessage && e.actor?.login !== me ? { by: e.actor.login, why: e.dismissalMessage } : null;
+}
+
 // The PR-wide review verdict and merge state, which only GraphQL has.
 export async function getStatus(repo: string, n: number): Promise<{ reviewDecision: QueueItem['reviewDecision']; mergeStateStatus: QueueItem['mergeState'] }> {
   if (isLab(repo)) return lab.getLabStatus(repo, n);
@@ -1233,7 +1246,7 @@ export async function getStatus(repo: string, n: number): Promise<{ reviewDecisi
 
 // Points in a PR's history to show changes after: each of its commits, and each force-push (from what was there
 // before it), newest first.
-export type PushPoint = { sha: string; label: string; at: string; force?: boolean; ci?: Check['state']; run?: string }; // run: GitLab's pipeline of it // ci: its checks, rolled up, as GitHub's Commits tab marks each
+export type PushPoint = { sha: string; label: string; at: string; force?: boolean; ci?: Check['state']; run?: string; unverified?: string }; // unverified: why GitHub couldn't verify its signature (a signed commit only, as its Commits tab marks it) // run: GitLab's pipeline of it // ci: its checks, rolled up, as GitHub's Commits tab marks each
 // A PR's commits, oldest first (its push points but the force-pushes); a rebase gives them one time, so then in the
 // PR's own order.
 const ROLLUP: Record<string, Check['state']> = { SUCCESS: 'success', FAILURE: 'failure', ERROR: 'failure', PENDING: 'pending', EXPECTED: 'pending' };
@@ -1244,13 +1257,13 @@ export async function getPushPoints(repo: string, n: number): Promise<PushPoint[
   const d = await graphql(
     `query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){
       timelineItems(last:100,itemTypes:[PULL_REQUEST_COMMIT,HEAD_REF_FORCE_PUSHED_EVENT]){nodes{__typename
-        ... on PullRequestCommit{commit{oid messageHeadline committedDate statusCheckRollup{state}}}
+        ... on PullRequestCommit{commit{oid messageHeadline committedDate statusCheckRollup{state} signature{isValid state}}}
         ... on HeadRefForcePushedEvent{createdAt beforeCommit{oid}}}}}}}`,
     { owner, name, n },
   );
   return d.repository.pullRequest.timelineItems.nodes
     .map((x: any): PushPoint | null =>
-      x.commit ? { sha: x.commit.oid, label: x.commit.messageHeadline, at: x.commit.committedDate, ci: ROLLUP[x.commit.statusCheckRollup?.state] }
+      x.commit ? { sha: x.commit.oid, label: x.commit.messageHeadline, at: x.commit.committedDate, ci: ROLLUP[x.commit.statusCheckRollup?.state], ...(x.commit.signature && !x.commit.signature.isValid ? { unverified: x.commit.signature.state.toLowerCase().replace(/_/g, ' ') } : {}) }
       : x.beforeCommit ? { sha: x.beforeCommit.oid, label: 'Before the force-push', at: x.createdAt, force: true }
       : null,
     )

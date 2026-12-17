@@ -10,7 +10,7 @@ import { render } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { type AgentRun, agentBusy, agentReviewOn, agentReviewOwnOn, agentRunOf, offerConflictFix, usedText, retryAgent, reviewWithAgents } from './agentreview.ts';
 import { labMe, labStuckTimes, syncSavedReplies } from './gitlab.ts';
-import { labelRank, priorityRank, freshMedia, isOffline, offlineWhere, pingGitHub, closedPRs, forgetAllThreadStatus, getMentionStatus, getStaleBranches, deleteBranch, type StaleBranch, readyToMerge, stuck, neverRan, requiredChecks, getNeverRan, getOptionalFailing, failsOptional, getThreads, getConversation, jobLog, setPractice, disableAutoMerge, getChecks, slackRecipients, getMergeState, markReady, mergePR, requestReview, getEstimates, rerunFailedJobs, runOf, updateBranch, renderGfm, getReviewQueue, getOwnedDrafts, getTeamPRs, getAskedPRs, getTeams, getThreadStatus, getViewer, getGitHubViewer, site, isLab, loadPR, queueNews, withAnswered, type Answered, type ReviewEvent, loadToken, type LoadedPR, type QueueItem, prWebUrl, parsePrUrl, gistId, numRef, revertsOfMine, slackAskedPRs, searchRepos, getMyTeams, myActiveRepos, browseOrgs, orgMembers, takeReview, getPushedBranches, pushedNow, prTemplate, createPR, cardFor, type Pushed } from './github.ts';
+import { myDismissal, labelRank, priorityRank, freshMedia, isOffline, offlineWhere, pingGitHub, closedPRs, forgetAllThreadStatus, getMentionStatus, getStaleBranches, deleteBranch, type StaleBranch, readyToMerge, stuck, neverRan, requiredChecks, getNeverRan, getOptionalFailing, failsOptional, getThreads, getConversation, jobLog, setPractice, disableAutoMerge, getChecks, slackRecipients, getMergeState, markReady, mergePR, requestReview, getEstimates, rerunFailedJobs, runOf, updateBranch, renderGfm, getReviewQueue, getOwnedDrafts, getTeamPRs, getAskedPRs, getTeams, getThreadStatus, getViewer, getGitHubViewer, site, isLab, loadPR, queueNews, withAnswered, type Answered, type ReviewEvent, loadToken, type LoadedPR, type QueueItem, prWebUrl, parsePrUrl, gistId, numRef, revertsOfMine, slackAskedPRs, searchRepos, getMyTeams, myActiveRepos, browseOrgs, orgMembers, takeReview, getPushedBranches, pushedNow, prTemplate, createPR, cardFor, type Pushed } from './github.ts';
 import { Editor } from './editor.tsx';
 import { anchorTarget, badgeSessionLinks } from './markdown.ts';
 import { NoticeText, Review, linkLater, swapReviewer } from './review.tsx';
@@ -2209,6 +2209,9 @@ function PRList({ hidden, over, onReview, current, version, answeredTick, onItem
               () => addNotice(`New reviews sent to its ${place(l.agent ?? 'claude')}`, i.title, `${i.repo}#${i.number}`),
               (e: Error) => reportError(`Couldn't send ${repoLabel(i.repo)}#${i.number}'s new reviews to its session: ${e.message}`),
             );
+          // My review dismissed by someone (not by a push: the re-review pill has that): who, on the bell.
+          if (was.myState && was.myState !== 'DISMISSED' && i.myState === 'DISMISSED')
+            void myDismissal(i.repo, i.number, lastLogin() ?? '').then((x) => x && tell(`${shownName(x.by, i.repo)} dismissed your ${was.myState === 'APPROVED' ? 'approval' : 'review'}`, i, notifyVerdicts), () => {});
         } else if (mentionNew(i)) tell('Mentioned you', i, notifyMentions);
         // QA's reply to my request: what it says, else that they replied.
         if (was?.qa && i.qa && i.qa.replies.length > was.qa.replies.length)
