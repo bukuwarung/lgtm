@@ -1963,3 +1963,11 @@ test("every app command is listed in build.rs and allowed in the app's capabilit
   assert.ok(cmds.length > 50);
   assert.deepEqual(cmds.filter((c) => !built.includes(`"${c}"`) || !caps.includes(`"allow-${c.replaceAll('_', '-')}"`)), []); // else the app refuses it
 });
+
+test("the lgtm-links versions lgtm knows are the ones in mods/", async () => {
+  const { readFileSync } = await import('node:fs');
+  const { AGENTS } = await import('../src/agents.ts');
+  const v = (f: string) => JSON.parse(readFileSync(new URL(`../../mods/${f}`, import.meta.url), 'utf8')).version;
+  assert.equal(AGENTS.claude.mod?.version, v('lgtm-links/.claude-plugin/plugin.json'));
+  assert.equal(AGENTS.codex.mod?.version, v('lgtm-links-codex/.codex-plugin/plugin.json'));
+});

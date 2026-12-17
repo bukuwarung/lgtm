@@ -1602,7 +1602,8 @@ const AGENT_CLIS = {
     text: claudeText,
     skill: () => join(homedir(), '.claude', 'skills'),
     // Its record of installed plugins (~/.claude, or CLAUDE_CONFIG_DIR) names it as lgtm-links@<marketplace>.
-    mod: async () => Object.keys(JSON.parse(await readFile(join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'plugins', 'installed_plugins.json'), 'utf8').catch(() => '{}'))?.plugins ?? {}).some((k) => k.startsWith('lgtm-links@')),
+    // Its version ('' when it doesn't say), false when not installed.
+    mod: async () => ((e) => (e ? e[1]?.[0]?.version ?? '' : false))(Object.entries(JSON.parse(await readFile(join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'plugins', 'installed_plugins.json'), 'utf8').catch(() => '{}'))?.plugins ?? {}).find(([k]) => k.startsWith('lgtm-links@'))),
     latest: () => npmLatest('@anthropic-ai/claude-code'), // its newest release
     update: ['claude', 'update'],
     // Signed in, and its plan (`claude auth status`).
@@ -1622,7 +1623,11 @@ const AGENT_CLIS = {
     // Its config.toml has a [plugins."lgtm-links@…"] table that isn't switched off.
     mod: async () => {
       const table = (await readFile(join(CODEX_HOME(), 'config.toml'), 'utf8').catch(() => '')).match(/^\[plugins\."lgtm-links@[^\]]*\]([^[]*)/m);
-      return !!table && !/^\s*enabled\s*=\s*false/m.test(table[1]);
+      if (!table || /^\s*enabled\s*=\s*false/m.test(table[1])) return false;
+      // Its version: the newest one in its plugin cache.
+      const cache = join(CODEX_HOME(), 'plugins', 'cache');
+      const vs = (await Promise.all((await readdir(cache).catch(() => [])).map((m) => readdir(join(cache, m, 'lgtm-links')).catch(() => [])))).flat();
+      return vs.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1) ?? '';
     },
     resume: 'codex resume',
     latest: () => npmLatest('@openai/codex'),
@@ -1774,7 +1779,8 @@ async function claudeSession(id) {
 // Is the agent's lgtm-links mod (mods/ in this repo) installed? (AGENT_CLIS[agent].mod)
 async function agentMod(agent) {
   const cli = AGENT_CLIS[agent ?? 'claude'];
-  return { installed: cli?.mod ? await cli.mod() : false };
+  const v = cli?.mod ? await cli.mod() : false; // its version ('' unknown), false when not installed
+  return { installed: v !== false, version: v || '' };
 }
 
 async function agentSkill(install, agent = 'claude') {

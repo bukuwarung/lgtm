@@ -1430,8 +1430,9 @@ export async function agentSkill(install = false, agent: AgentId = 'claude'): Pr
   return d;
 }
 
-export async function agentMod(agent: AgentId = 'claude'): Promise<{ installed: boolean }> {
-  if (isDesktop) return command<{ installed: boolean }>('agent_mod', { agent });
+// `version`: the installed one's, '' when its agent doesn't say.
+export async function agentMod(agent: AgentId = 'claude'): Promise<{ installed: boolean; version?: string }> {
+  if (isDesktop) return command<{ installed: boolean; version?: string }>('agent_mod', { agent });
   const res = await fetch(`/agent-mod?agent=${agent}`);
   const d = await res.json().catch(() => ({ error: res.statusText }));
   if (!res.ok) throw new Error(d.error ?? 'Could not check for the mod');

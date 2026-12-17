@@ -2238,7 +2238,7 @@ pub struct Provider {
     models: Option<fn() -> Value>,
     skill: &'static str,
     skills: fn() -> std::path::PathBuf,
-    mod_on: Option<fn() -> bool>,
+    mod_on: Option<fn() -> Option<String>>, // its lgtm-links: its version ("" when it doesn't say), None when not installed
     app_resume: Option<fn(&str) -> Option<String>>,
     resume: &'static str,
     archive: Option<fn(&str, bool) -> Result<(), String>>,
@@ -2927,15 +2927,24 @@ static SESSION_FILES: std::sync::Mutex<Vec<(String, std::path::PathBuf)>> = std:
 /// Codex's (agent "codex"): its config.toml names lgtm-links@<marketplace> among its plugins, switched on.
 #[tauri::command]
 pub async fn agent_mod(agent: Option<String>) -> Value {
-    json!({ "installed": provider(agent.as_deref().unwrap_or("claude")).and_then(|p| p.mod_on).is_some_and(|f| f()) })
+    let v = provider(agent.as_deref().unwrap_or("claude")).and_then(|p| p.mod_on).and_then(|f| f());
+    json!({ "installed": v.is_some(), "version": v.unwrap_or_default() })
 }
-fn claude_mod_on() -> bool {
+fn claude_mod_on() -> Option<String> {
     let dir = std::env::var("CLAUDE_CONFIG_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| home().join(".claude"));
     let d: Value = std::fs::read_to_string(dir.join("plugins").join("installed_plugins.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
-    d["plugins"].as_object().is_some_and(|p| p.keys().any(|k| k.starts_with("lgtm-links@")))
+    let (_, e) = d["plugins"].as_object()?.iter().find(|(k, _)| k.starts_with("lgtm-links@"))?;
+    Some(e[0]["version"].as_str().unwrap_or_default().to_string())
 }
-fn codex_mod_on() -> bool {
-    codex_plugin_on(&std::fs::read_to_string(codex_home().join("config.toml")).unwrap_or_default())
+/// Its version: the newest one in Codex's plugin cache (plugins/cache/<marketplace>/lgtm-links/<version>).
+fn codex_mod_on() -> Option<String> {
+    if !codex_plugin_on(&std::fs::read_to_string(codex_home().join("config.toml")).unwrap_or_default()) {
+        return None;
+    }
+    let dirs = |p: std::path::PathBuf| std::fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>();
+    let num = |v: &str| v.split('.').map(|n| n.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+    let vs = dirs(codex_home().join("plugins").join("cache")).into_iter().flat_map(|m| dirs(m.join("lgtm-links"))).filter_map(|p| p.file_name()?.to_str().map(String::from));
+    Some(vs.max_by_key(|v| num(v)).unwrap_or_default())
 }
 
 /// Whether a Codex config.toml has a [plugins."lgtm-links@…"] table that isn't switched off.

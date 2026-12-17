@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { budgets, commitEmails, tokenScopes, getBudgets, getEmojis, getPeople, getRaw, getReviewQueue, getTeamMembers, getTeams, getGitHubViewer, githubReplies, listDir, spentThisHour } from './github.ts';
 import { AgentMark, CheckMark, Install, Octicon, Tg, Who, Lines, Retry } from './tags.tsx';
 import { agentUsage, usageText, usedUpUntil, type Usage, autoAgents, updateAgent, updateFor, detectedAt, t3Installed, AGENTS, AGENT_IDS, EFFORT_NAME, place, effortsOf, modelsOf, agentEffort, agentModel, agentOn, detectAgents, setAgentEffort, setAgentModel, setAgentOn, useAgents, type AgentId } from './agents.ts';
-import { slackPresence, type SlackPresence, own, ago, personKey, viewAs, ask, useJiraStatuses, notify as sendNotification, ghAccount, getGhAccounts, getSlackEmoji, type GhAccount, askNotifications, agentSkill, type SkillStatus, useSavedReplies, type SavedReply, availableUpdate, copyDiagnostics, forgetKept, diagnostics, selfUpdate, UPGRADE, fetchIntegrations, restoreBackup, saveBackup, findSlackPeople, isDesktop, peopleSeen, launchAtLogin, setLaunchAtLogin, getSlackPeople, saveSlackPeople, useBots, useStoredFlag, useStoredValue, agentMod, copyText, SLACK_CHANNEL, checkSlackChannel, type ChannelCheck, type Integrations, type SlackMatch, type SlackPeople, glabAccounts, type GlabAccount, term, teamLabel, loginEnding } from './platform.ts';
+import { slackPresence, type SlackPresence, newer, own, ago, personKey, viewAs, ask, useJiraStatuses, notify as sendNotification, ghAccount, getGhAccounts, getSlackEmoji, type GhAccount, askNotifications, agentSkill, type SkillStatus, useSavedReplies, type SavedReply, availableUpdate, copyDiagnostics, forgetKept, diagnostics, selfUpdate, UPGRADE, fetchIntegrations, restoreBackup, saveBackup, findSlackPeople, isDesktop, peopleSeen, launchAtLogin, setLaunchAtLogin, getSlackPeople, saveSlackPeople, useBots, useStoredFlag, useStoredValue, agentMod, copyText, SLACK_CHANNEL, checkSlackChannel, type ChannelCheck, type Integrations, type SlackMatch, type SlackPeople, glabAccounts, type GlabAccount, term, teamLabel, loginEnding } from './platform.ts';
 
 import { StatusSelect } from './merge.tsx';
 import { estimateLabel, STEPS, stepOrder, stepIcon, type StepKey } from './files.ts';
@@ -2112,22 +2112,25 @@ function AgentSkill({ agent }: { agent: AgentId }) {
 }
 
 // An agent's lgtm-links mod or plugin (AGENTS[a].mod): installed or not; lgtm only gives the line that installs it.
+// Its version too: one older than this LGTM's (mods/ in its repo) gets the line that updates it.
 function AgentMod({ agent }: { agent: AgentId }) {
-  const [installed, setInstalled] = useState<boolean | null>(null);
+  const [m, setM] = useState<{ installed: boolean; version?: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const mod = AGENTS[agent].mod;
-  useEffect(() => void (mod && agentMod(agent).then((m) => setInstalled(m.installed), () => setInstalled(null))), []);
+  useEffect(() => void (mod && agentMod(agent).then(setM, () => setM(null))), []);
   if (!mod) return null;
+  const old = !!m?.version && newer(mod.version, m.version);
+  const run = !m ? '' : !m.installed ? mod.install : old ? mod.update : '';
   return (
     <div class="set-row">
       <span>
-        lgtm-links {mod.what}
+        lgtm-links {mod.what}{m?.version && ` ${m.version}`}
         <small>
           {mod.does.replace(/\bPR\b/g, T.PR).split('/lgtm').flatMap((t, k) => (k ? [<code>/lgtm</code>, t] : [t]))}
-          {installed === false && <> From a terminal: <code>{mod.install}</code></>}
+          {run && <> {old ? `${mod.version} is out. To update, from` : 'From'} a terminal: <code>{run}</code></>}
         </small>
       </span>
-      {installed ? <CheckMark state="success" title="Installed" /> : installed === false && <button onClick={() => copyText(mod.install).then(() => setCopied(true))}>{copied ? 'Copied' : 'Copy the install command'}</button>}
+      {m && (run ? <button onClick={() => copyText(run).then(() => setCopied(true))}>{copied ? 'Copied' : old ? 'Copy the update command' : 'Copy the install command'}</button> : m.installed && <CheckMark state="success" title={`Installed${m.version ? `: ${m.version}, the latest` : ''}`} />)}
     </div>
   );
 }
