@@ -26,6 +26,17 @@ hljs.registerLanguage('proguard', (h) => ({
     h.QUOTE_STRING_MODE,
   ],
 }));
+// CODEOWNERS (GitHub's, and GitLab's [Section] headers): comments, the pattern opening a rule, its owners (@user,
+// @org/team, an email).
+hljs.registerLanguage('codeowners', (h) => ({
+  name: 'CODEOWNERS',
+  contains: [
+    h.HASH_COMMENT_MODE,
+    { className: 'section', begin: /^\^?\[[^\]\n]+\](\[\d+\])?/ }, // GitLab: [Section][2], ^[Optional]
+    { className: 'string', begin: /^\s*(\\#|[^\s#\[^])\S*/ }, // the pattern: the rule's first word
+    { className: 'owner', begin: /@[\w.-]+(\/[\w.-]+)?|[\w.+-]+@[\w-]+\.[\w.-]+/ }, // owners: bold and whole, as GitHub's mentions (style.css)
+  ],
+}));
 // Kotlin closer to IntelliJ: the stock grammar leaves property access, named arguments, `it` and constants plain.
 // These modes come after the stock ones, so keywords, strings and comments still win where they overlap.
 hljs.registerLanguage('kotlin', (h) => {

@@ -2379,3 +2379,6 @@ p.note .agents-checked:hover { color: var(--fg); }
 .cli-fix > pre { flex: 1; min-width: 0; }
 .install { display: contents; }
 .cli-fix .install .error { flex-basis: 100%; }
+
+/* CODEOWNERS' owners (highlight.ts): bold as GitHub's mentions, never broken at a hyphen. */
+.hljs-owner { font-weight: 600; white-space: nowrap; }

@@ -1978,3 +1978,12 @@ test("the lgtm-links versions lgtm knows are the ones in mods/", async () => {
       assert.ok(mjs.includes(`'lgtm-links:${k}': ['/bin/bash', '-c', '${c}']`), k);
     }
 });
+
+test('CODEOWNERS: rules coloured as pattern, then owners; comments and GitLab sections', async () => {
+  const { highlightCode, languageFor } = await import('../src/highlight.ts');
+  assert.equal(languageFor('.github/CODEOWNERS'), 'codeowners');
+  const h = highlightCode('# owners\n/a/**/*.kt @ana @org/team b@c.com\n[Docs][2] @d', 'codeowners');
+  assert.match(h, /hljs-comment">#/);
+  assert.match(h, /hljs-string">\/a\/\*\*\/\*\.kt<\/span> <span class="hljs-owner">@ana<\/span> <span class="hljs-owner">@org\/team<\/span> <span class="hljs-owner">b@c\.com/);
+  assert.match(h, /hljs-section">\[Docs\]\[2\]/);
+});

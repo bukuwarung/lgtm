@@ -1258,6 +1258,14 @@ export async function getPushPoints(repo: string, n: number): Promise<PushPoint[
 // the list short (a huge repo).
 const BUILD_FILE = /(^|\/)(build\.gradle(\.kts)?|package\.json|go\.mod|Cargo\.toml|pyproject\.toml)$/;
 const rootsSeen = new Map<string, Promise<BuildRoot[] | null>>();
+// GitHub's own check of the CODEOWNERS file at a commit (unknown owners, bad patterns: what its file view underlines),
+// each error an annotation on its line. GitLab has none to ask.
+export const codeownersErrors = (repo: string, sha: string): Promise<Annotation[]> =>
+  isLab(repo)
+    ? Promise.resolve([])
+    : json(`/repos/${repo}/codeowners/errors?ref=${sha}`).then((d: any) =>
+        (d.errors ?? []).map((e: any): Annotation => ({ path: e.path, line: e.line, end: e.line, level: 'failure', title: e.kind ?? 'Error', message: e.message ?? '', check: 'CODEOWNERS' })),
+      );
 export function getBuildRoots(repo: string, sha: string): Promise<BuildRoot[] | null> {
   const key = `${repo}@${sha}`;
   if (!rootsSeen.has(key))
