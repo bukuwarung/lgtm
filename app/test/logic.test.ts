@@ -1994,3 +1994,9 @@ test('CODEOWNERS: rules coloured as pattern, then owners; comments and GitLab se
   assert.match(f, /<span class="hljs-owner" title="Name ana"><img class="owner-face" src="f\/ana" alt="" loading="lazy">@ana<\/span>/);
   assert.equal(f.match(/owner-face/g)?.length, 1);
 });
+
+test('CODEOWNERS and OWNERS take the theme’s codeowners icon', async () => {
+  const { iconOf } = await import('../src/fileicons.ts');
+  assert.equal(iconOf('.github/CODEOWNERS'), 'codeowners');
+  assert.equal(iconOf('OWNERS'), 'codeowners');
+});

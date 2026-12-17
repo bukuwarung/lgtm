@@ -20,6 +20,10 @@ Object.assign(EXT, { 'gradle.kts': 'gradle' });
 Object.assign(FOLDERS, { main: 'folder-src', androidtest: 'folder-test', testfixtures: 'folder-test', integrationtest: 'folder-test' });
 Object.assign(NAMES, { 'proguard-rules.txt': 'android', 'proguard-android.txt': 'android', 'proguard.cfg': 'android' });
 
+// CODEOWNERS and OWNERS: the theme's own icon (a person with a check) and mapping.
+SVG.codeowners = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#afb42b" d="m20.35 12.25 1.4 1.41-6.53 6.59-3.47-3.5 1.4-1.41 2.07 2.08zm-11.1 4.5 3 3h-10v-2c0-2.21 3.58-4 8-4l1.89.11zm1-13a4 4 0 0 1 4 4 4 4 0 0 1-4 4 4 4 0 0 1-4-4 4 4 0 0 1 4-4"/></svg>';
+Object.assign(NAMES, { codeowners: 'codeowners', owners: 'codeowners' });
+
 // As VS Code picks: the whole file name first, then the longest extension (foo.test.ts → test.ts before ts).
 const uris = new Map<string, string>();
 export function iconOf(path: string): string {
