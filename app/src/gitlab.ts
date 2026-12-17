@@ -682,17 +682,22 @@ export async function getLabCompare(repo: string, base: string, head: string): P
 // force-push: a version whose head isn't among the commits now), newest first.
 const versions = (repo: string, n: number) => pages<any>(split(repo).host, `/projects/${pid(repo)}/merge_requests/${n}/versions?per_page=100`);
 export async function getLabPushPoints(repo: string, n: number): Promise<PushPoint[]> {
-  const [commits, vs, runs] = await Promise.all([
+  const { host, path } = split(repo);
+  const [commits, vs, runs, signed] = await Promise.all([
     pages<any>(split(repo).host, `/projects/${pid(repo)}/merge_requests/${n}/commits?per_page=100`),
     versions(repo, n),
     // Each commit's pipeline, as the MR's Commits tab marks it: the newest per commit (the list is newest first).
     pages<any>(split(repo).host, `/projects/${pid(repo)}/merge_requests/${n}/pipelines?per_page=100`).catch(() => []),
+    // Each signed commit's verification, as the Commits tab marks it (one request; the REST list hasn't it).
+    gql(host, `query($p:ID!,$n:String!){project(fullPath:$p){mergeRequest(iid:$n){commits(first:100){nodes{sha signature{verificationStatus}}}}}}`, { p: path, n: String(n) })
+      .then((d) => (d.project?.mergeRequest?.commits?.nodes ?? []) as { sha: string; signature: { verificationStatus: string } | null }[], () => []),
   ]);
+  const unverified = new Map(signed.filter((c) => c.signature && !/^VERIFIED/.test(c.signature.verificationStatus)).map((c) => [c.sha, c.signature!.verificationStatus.toLowerCase().replace(/_/g, ' ')]));
   const ci = new Map<string, { state: Check['state']; run: string }>();
   for (const p of runs) if (!ci.has(p.sha)) ci.set(p.sha, { state: JOB_STATE[String(p.status).toUpperCase()] ?? 'pending', run: String(p.id) }); // running, pending, created: as its jobs
   const ids = new Set(commits.map((c) => c.id));
   return [
-    ...commits.map((c): PushPoint => ({ sha: c.id, label: c.title, at: c.committed_date, ci: ci.get(c.id)?.state, run: ci.get(c.id)?.run })),
+    ...commits.map((c): PushPoint => ({ sha: c.id, label: c.title, at: c.committed_date, ci: ci.get(c.id)?.state, run: ci.get(c.id)?.run, unverified: unverified.get(c.id) })),
     ...vs.filter((v) => !ids.has(v.head_commit_sha)).map((v): PushPoint => ({ sha: v.head_commit_sha, label: 'Before the force-push', at: v.created_at, force: true })),
   ].sort((a, b) => b.at.localeCompare(a.at));
 }

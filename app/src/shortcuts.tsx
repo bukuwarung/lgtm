@@ -1428,7 +1428,7 @@ export function ShortcutIndex({ filter, commits = [], atCommit, fromCommit, read
               </button>
             )}
             <button class={`ix-item ix-commit${readCommits?.has(c.sha) ? ' read' : ''}${newFrom >= 0 && i >= newFrom ? ' new' : ''}`} aria-current={(i >= onShow[0] && i <= onShow[1]) || undefined} onClick={(e) => onCommit?.(c.sha, e.shiftKey)} title={`${c.sha}\n${c.label}${readCommits?.has(c.sha) ? '\nOpened' : ''}\nShift-click: from the commit on show to this one`}>
-              <span class="ix-label">{!c.ci && <Octicon name="git-commit" />} <code>{c.sha.slice(0, 7)}</code> {c.unverified && <><span class="unverified" title={`GitHub couldn't verify its signature: ${c.unverified}`}>Unverified</span> </>}{c.label} <span class="ix-meta"><Time at={c.at} /></span></span>
+              <span class="ix-label">{!c.ci && <Octicon name="git-commit" />} <code>{c.sha.slice(0, 7)}</code> {c.unverified && <><span class="unverified" title={`${site(repo)} couldn't verify its signature: ${c.unverified}`}>Unverified</span> </>}{c.label} <span class="ix-meta"><Time at={c.at} /></span></span>
             </button>
             </div>
             {checksOf === c.sha && <CommitChecks repo={repo} n={pr.number} p={c} base={pr.base.ref} />}

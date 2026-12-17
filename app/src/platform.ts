@@ -258,30 +258,33 @@ export async function fetchToken(): Promise<string> {
   }
 }
 
-// Faces of GitLab people met (their account pictures), by username, kept across launches (the latest 500): GitHub's
-// are found by login, GitLab has no such address. ponytail: one name on both GitHub and GitLab shows the GitLab face
-// once it's been seen.
+// Faces of people met (their account pictures), kept across launches (the latest 500): GitLab's by username (GitLab
+// has no address by name), as lab:<username>, apart from GitHub's (bots'), so one name on both sites keeps each its own.
 const faces = new Map<string, string>(((): [string, string][] => {
   try {
-    return JSON.parse(localStorage.getItem('glFaces') ?? '[]');
+    localStorage.removeItem('glFaces'); // the old store, GitLab's faces mixed with GitHub's names
+    return JSON.parse(localStorage.getItem('faces') ?? '[]');
   } catch {
     return [];
   }
 })());
 let facesSaving = 0;
-export const knowFace = (login: string, url: string) => {
-  if (faces.get(login) === url) return;
-  faces.delete(login);
-  faces.set(login, url);
+export const knowFace = (login: string, url: string, lab = true) => {
+  const k = lab ? `lab:${login}` : login;
+  if (faces.get(k) === url) return;
+  faces.delete(k);
+  faces.set(k, url);
   clearTimeout(facesSaving);
   facesSaving = setTimeout(() => {
     try {
-      localStorage.setItem('glFaces', JSON.stringify([...faces].slice(-500)));
+      localStorage.setItem('faces', JSON.stringify([...faces].slice(-500)));
     } catch {}
   }, 1000) as unknown as number;
 };
 // GitHub's by name from its avatars host (github.com/<login>.png redirects there, and can stall in the app's webview).
-export const faceOf = (login: string, size = 40) => faces.get(login) ?? slackFace(login) ?? `https://avatars.githubusercontent.com/${encodeURIComponent(login.replace(/\[bot\]$/, ''))}?s=${size}`;
+// GitLab's when a GitLab account or merge request is on show (its repo's host has a dot: gitlab.com/group/project).
+const seenFace = (login: string) => faces.get(viewAs() || /^#\/[^/]*\./.test(location.hash) ? `lab:${login}` : login);
+export const faceOf = (login: string, size = 40) => seenFace(login) ?? slackFace(login) ?? `https://avatars.githubusercontent.com/${encodeURIComponent(login.replace(/\[bot\]$/, ''))}?s=${size}`;
 
 // The words of a site, for what lgtm says: GitHub's pull requests (PRs) and teams, GitLab's merge requests (MRs) and
 // groups. For a repo, its site's; without one, the account on show's (the avatar's menu); or true for GitLab's.
@@ -393,7 +396,7 @@ export function realName(login: string, repo = ''): string | undefined {
 }
 // Their Slack picture, when their GitHub one is GitHub's generated one (Pictures from Slack, on; Slack set up).
 const slackFace = (login: string) => {
-  if (!flag('slackFaces', true) || faces.has(login)) return undefined;
+  if (!flag('slackFaces', true) || seenFace(login)) return undefined;
   const p = personOf(login);
   return p?.plain ? p.slackFace : undefined;
 };
