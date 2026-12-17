@@ -1,3 +1,4 @@
+import { ghAs } from './prompts.ts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { hint, readBindings } from './keys.ts';
 import { ask, askChoice, askText, composing, isDesktop, openExternal, reportError, useDismiss, useFoldBots, usePresence, useStoredFlag, faceOf, pageTerm, shortLogin } from './platform.ts';
@@ -794,7 +795,7 @@ function CheckEntry({ c, repo, onRefresh, base, drop = '', changed }: { c: Check
   // Why did it fail? Asked in the PR's session (the agent picked: review.tsx agentSession), told how to read the job's
   // log (a new session's prompt has no room for it) and how the check does on the base branch.
   const explain = (by: AgentId) => {
-    const read = isLab(repo) ? `glab ci trace ${c.jobId} -R https://${repo}` : `gh run view --job ${c.jobId} --log-failed --repo ${repo}`;
+    const read = isLab(repo) ? `glab ci trace ${c.jobId} -R https://${repo}` : `${ghAs()}gh run view --job ${c.jobId} --log-failed --repo ${repo}`;
     const base = c.onBase === 'failure' ? ' It fails on the base branch\'s latest commit too.' : c.onBase === 'success' ? ' It passes on the base branch\'s latest commit.' : '';
     const text = `Its check \`${c.name}\` failed.${base} Read the failed job's log with \`${read}\`. Why did it fail, and did this ${isLab(repo) ? 'MR' : 'PR'}'s change cause it?`;
     dispatchEvent(new CustomEvent('lgtm:agent-session', { detail: { text, agent: by } }));

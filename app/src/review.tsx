@@ -28,7 +28,7 @@ import { StaleActions, MergeBox, MergedActions, mergeOnceApproved } from './merg
 import { StackNav } from './stacknav.tsx';
 import { AgentMark, Branch, BotMark, CheckMark, DECISION, Empty, errorAction, Octicon, Tg, Who, Time, Lines, num, CopyCode, Retry, ThreadCode, CodeSnippet } from './tags.tsx';
 import { ACTIONS, FIXED, hint, keyLabel, keyOf, readBindings, useBindings, type Action } from './keys.ts';
-import { unblockPrompt, claudeContinueLink, claudeNewLink, fixPrompt, reindent, reviewDonePrompt, commentPrompt, prPrompt } from './prompts.ts';
+import { ghAs, unblockPrompt, claudeContinueLink, claudeNewLink, fixPrompt, reindent, reviewDonePrompt, commentPrompt, prPrompt } from './prompts.ts';
 import { vectorToSvg } from './vector.ts';
 import { mdStyleProps, useMdStyle } from './mdthemes.ts';
 import { fillSlack, firstParagraph, isAway, lateFor, prValues, QA_CHANNEL, slackTemplate, type SlackKind } from './slackmsg.ts';
@@ -464,7 +464,7 @@ function taskBoxes(root: HTMLElement, body: string | null | undefined, can: bool
 }
 
 // The PR's checkout command (the title's right-click menu, ⌘K, Y).
-const checkoutCmd = (repo: string, n: number) => (isLab(repo) ? `glab mr checkout ${n} -R ${repo}` : `gh pr checkout ${n} -R ${repo}`);
+const checkoutCmd = (repo: string, n: number) => (isLab(repo) ? `glab mr checkout ${n} -R ${repo}` : `${ghAs()}gh pr checkout ${n} -R ${repo}`); // as LGTM's account (prompts.ts ghAs)
 
 // New issue or ticket… (a comment's ⋯, GitHub's "Reference in new issue"): an issue on this repo, or a Jira Task in
 // one of the PR's tickets' projects (or another), with the comment quoted and linked.
