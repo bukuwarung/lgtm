@@ -818,14 +818,15 @@ async function ownerNames() {
   );
   return new Set([`@${me}`.toLowerCase(), ...teams]);
 }
-// Of these files, the ones CODEOWNERS gives me (by name, or a team I'm in). GitHub only.
+// Of these files, each one's code owners (as CODEOWNERS names them: @user, @org/team, an email), and the ones it gives
+// me (by name, or a team I'm in). GitHub only.
 // ponytail: the default branch's CODEOWNERS, as for drafts; GitHub reads the base branch's.
-export async function myOwnedFiles(repo: string, paths: string[]): Promise<string[]> {
-  if (isLab(repo)) return [];
-  const text = await repoCodeOwners(repo);
-  if (!text) return [];
-  const mine = await ownerNames();
-  return paths.filter((p) => codeOwners(text, p).some((o) => mine.has(o.toLowerCase())));
+export async function fileOwners(repo: string, paths: string[]): Promise<{ by: Map<string, string[]>; mine: string[] }> {
+  const text = isLab(repo) ? '' : await repoCodeOwners(repo);
+  if (!text) return { by: new Map(), mine: [] };
+  const me = await ownerNames();
+  const by = new Map(paths.map((p) => [p, codeOwners(text, p)] as const).filter(([, o]) => o.length));
+  return { by, mine: [...by].filter(([, o]) => o.some((x) => me.has(x.toLowerCase()))).map(([p]) => p) };
 }
 
 // Drafts in these repos changing files I own (CODEOWNERS, by name or through a team), for the review list while drafts

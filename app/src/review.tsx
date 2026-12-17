@@ -16,7 +16,7 @@ import {
   getChecks, onlyOptionalFail, readNotifications, doneNotifications, baseChecks, onBaseOf, getStatus, requiredChecks, neverRan, getCompare, requestReview, unrequestReview, ownersToAsk, siteBusy, signRelativeImages, signRepoImages, suggestReviewers, whoWrote, type ReviewerPick, unnamedGroup, getBlobInfo, getConversation, slackRecipients, getEmojis, getFiles, getMyLastReview, getPR, getRaw, listDir, getDownloadUrl, getStack, getThreads, getViewed, getViewer,
   isStalePush, awaitsMe, commitSuggestions, codeownersErrors, getBuildRoots, getHead, getActivity, editPosted, deletePosted, commentOnCommit, editCommitComment, deleteCommitComment, getPushPoints, prCommits, revertCommit, deleteFileOnBranch, editFileOnBranch, revokeApproval, runPipeline, loadPR, updatePR, type PushPoint, markReady, type LoadedPR, markBots, reply, resolveThread, setViewed, submitReview, getReviewNotes, suggestionOf, type Suggestion,
   discardReview, deleteReviewComment, editReviewComment, getPendingReview, type PendingReview, type Check, type Annotation, type PRFile, type StackLayer, type ConversationItem, type OnCommit, type Draft, type PR, type ReviewEvent, type Thread,
-  ticketPRs, linkedIssues, prDeployments, stopEnvironment, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, treeWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, getRendered, reopenPR, convertToDraft, setMaintainerEdits, archivePR, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, myOwnedFiles, type Fix, type Comment as GhComment } from './github.ts';
+  ticketPRs, linkedIssues, prDeployments, stopEnvironment, type Deployment, type LinkedIssue, createIssue, prProjects, addToProject, setProjectStatus, type ProjectInfo, suggestionHeadline, earlierVerdicts, agentSays, repeatedFindings, type Repeat, type TicketPR, blobWebUrl, treeWebUrl, parsePrUrl, prWebUrl, site, isLab, numRef, revertPR, revertOf, revertGaps, revertedBy, prRights, getRendered, reopenPR, convertToDraft, setMaintainerEdits, archivePR, commentOnPR, closeWithReason, restoreBranch, deleteBranch, type PrRights, postAgentFindings, updateBranchAndWait, searchBranches, changeBase, cherryPick, takeReview, fixedIn, fileOwners, type Fix, type Comment as GhComment } from './github.ts';
 import { highlightBlocks, highlightCode, highlightHunks, languageFor, majorityLanguage, splitLines } from './highlight.ts';
 import { loadLanguages } from './languages.ts';
 import { attrChanges, isMarkdown, md, onDocClick, renderChunks, richKind, tidyDoc, toggleTask, linkFromDescription } from './markdown.ts';
@@ -86,6 +86,8 @@ type Ctx = {
   moved: Map<string, Moved>; // code moved without changes, per file
   repeats: Map<string, Repeat>; // 🤖 findings posted again: thread → the first (github.ts repeatedFindings)
   untested: Set<string>; // code files whose tests the PR doesn't touch (Settings switch)
+  owners: Map<string, string[]>; // each file's code owners (github.ts fileOwners); owned: the ones that are mine
+  owned: Set<string>;
   modules?: Map<string, string>; // each file's Gradle module, when shown (Settings → Reviewing)
   sinceComment: Map<string, SinceComment>; // my open threads, against the code now
   batch: Suggestion[]; // suggestions picked to commit together
@@ -1013,6 +1015,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   const [showImportsOnly, setShowImportsOnly] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [owned, setOwned] = useState<Set<string>>(new Set()); // the PR's files CODEOWNERS gives me
+  const [ownersBy, setOwnersBy] = useState<Map<string, string[]>>(new Map()); // each file's code owners
   const [onlyOwned, setOnlyOwned] = useState(false);
   // The files filter (the index): names containing the words, extensions not unticked. Per PR, as on GitHub.
   const [fileQ, setFileQ] = useState('');
@@ -1587,9 +1590,14 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       if (threadsNow.current.some((t) => t.comments.nodes.some((c) => c.state === 'SENDING'))) return;
       void Promise.all([getThreads(repo, n), getConversation(repo, n)]).then(([t, c]) => {
         const seen = new Set([...threadsNow.current.flatMap((x) => x.comments.nodes.map((y) => y.url)), ...convNow.current.map((x) => x.id)]);
-        const fresh = [...t.flatMap((x) => x.comments.nodes.filter((y) => !seen.has(y.url)).map((y) => y.author?.login ?? 'ghost')), ...c.filter((x) => !seen.has(x.id)).map((x) => x.author)].filter((w) => w !== me);
+        // What each person did, the weightiest per person: approved, asked for changes, else commented.
+        const did = new Map<string, number>();
+        const put = (who: string, w: number) => who !== me && did.set(who, Math.max(did.get(who) ?? 0, w));
+        for (const x of t) for (const y of x.comments.nodes) if (!seen.has(y.url)) put(y.author?.login ?? 'ghost', 0);
+        for (const x of c) if (!seen.has(x.id)) put(x.author, x.state === 'APPROVED' ? 2 : x.state === 'CHANGES_REQUESTED' ? 1 : 0);
         setThreads(t), setConversation(c);
-        if (tell && fresh.length) dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: `New from ${[...new Set(fresh)].map((w) => '@' + w).join(', ')}`, ms: 4000 } }));
+        const said = [...did].map(([who, w]) => `${shownName(who, repo)} ${['commented', 'requested changes', 'approved'][w]}`).join(' · ');
+        if (tell && said) dispatchEvent(new CustomEvent('lgtm:toast', { detail: { text: said, ms: 4000 } }));
       }, () => {});
     };
     addEventListener('lgtm:reload-talk', again);
@@ -1907,7 +1915,7 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
   useEffect(() => {
     if (!data) return;
     let stop = false;
-    myOwnedFiles(repo, data.files.map((f) => f.filename)).then((l) => !stop && setOwned(new Set(l)), () => {});
+    fileOwners(repo, data.files.map((f) => f.filename)).then((o) => !stop && (setOwned(new Set(o.mine)), setOwnersBy(o.by)), () => {});
     return () => void (stop = true);
   }, [data?.files]);
   // Couldn't open it: said as every page says it, with the one way out. Not there (or not for this account): see it on
@@ -2313,6 +2321,8 @@ export function Review({ repo, n, toReview: listed, onOpened, onSubmitted, onRev
       return m;
     })(),
     untested: noTests,
+    owners: ownersBy,
+    owned,
     modules: undefined, // set below, once the shown files are known
     sinceComment,
     pr,
@@ -4099,6 +4109,13 @@ type SectionProps = {
   onQuiet: () => void;
 };
 
+// A file's code owners as its shield's hover says them: people by name, me as "you", teams and emails as written; a
+// team I'm in is said ("you're in it") when I own it only through one.
+const ownedBy = (owners: string[], mine: boolean, me: string, repo: string) => {
+  const byName = owners.some((o) => o.toLowerCase() === `@${me}`.toLowerCase());
+  const names = owners.map((o) => (o.toLowerCase() === `@${me}`.toLowerCase() ? 'you' : o.startsWith('@') && !o.includes('/') ? shownAt(o.slice(1), repo) : o));
+  return `Owned by ${names.join(', ')}${mine && !byName ? ' (you\u2019re in it)' : ''}`;
+};
 function FileSection({ file, ctx, threads: all, drafts, viewed, collapsed, onToggleViewed, onExpand, onFold, changed, quiet, onQuiet }: SectionProps) {
   const threads = quiet ? [] : all;
   // Right-click on the header (in the app): what its buttons do, in one menu.
@@ -4232,6 +4249,12 @@ function FileSection({ file, ctx, threads: all, drafts, viewed, collapsed, onTog
             )}
           </a>
         </span>
+        {ctx.owners.has(path) && (
+          // As GitHub's Files changed: a shield on a file CODEOWNERS covers, its owners on hover; blue when one is me.
+          <span class={`owner-shield${ctx.owned.has(path) ? ' mine' : ''}`} title={ownedBy(ctx.owners.get(path)!, ctx.owned.has(path), ctx.me, ctx.repo)}>
+            <Octicon name="shield-lock" />
+          </span>
+        )}
         <span class="counts">
           <b class="a">+{num(file.additions)}</b> <b class="d">−{num(file.deletions)}</b>
         </span>

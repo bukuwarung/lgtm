@@ -2121,12 +2121,16 @@ const modFix = (agent: AgentId, m: { installed: boolean; version?: string } | nu
   return { old, run: !mod || !m ? '' : !m.installed ? mod.install : old ? mod.update : '' };
 };
 
+// After Install or Update: an agent loads its plugins when a session starts, so the open ones run the old lgtm-links.
+const restartHint = (agent: AgentId) => `Restart open ${AGENTS[agent].name} sessions to load it.`;
+
 // Under "Send new reviews…": each agent on whose lgtm-links is missing or old, with the line that fixes it.
 function ModWarnings() {
   const { on } = useAgents();
   const [sending] = useStoredFlag('agentReviews', false);
   const [mods, setMods] = useState<Partial<Record<AgentId, { installed: boolean; version?: string }>>>({});
   const ids = on.filter((a) => AGENTS[a].mod);
+  const [just, setJust] = useState<AgentId[]>([]); // installed or updated here
   const look = (a: AgentId) => agentMod(a).then((m) => setMods((x) => ({ ...x, [a]: m })), () => {});
   useEffect(() => void ids.forEach(look), [ids.join()]);
   if (!sending) return null;
@@ -2134,12 +2138,12 @@ function ModWarnings() {
     <>
       {ids.map((a) => {
         const m = mods[a] ?? null, mod = AGENTS[a].mod!, { old, run } = modFix(a, m);
-        if (!run) return null;
+        if (!run) return just.includes(a) ? <p class="note">{restartHint(a)}</p> : null;
         return (
           <p class="warn">
             {old ? `Your lgtm-links ${mod.what} for ${AGENTS[a].name} is ${m!.version}, older than this LGTM's ${mod.version}.` : `Without the lgtm-links ${mod.what}, ${AGENTS[a].name} gets them only when you say “check lgtm” there.`}
             <br />
-            <code>{run}</code> <Install tool={`lgtm-links:${a}${old ? ':update' : ''}`} update={old} done={() => look(a)} />
+            <code>{run}</code> <Install tool={`lgtm-links:${a}${old ? ':update' : ''}`} update={old} done={() => (setJust((j) => [...j, a]), look(a))} />
           </p>
         );
       })}
@@ -2150,6 +2154,7 @@ function ModWarnings() {
 // Its version too: one older than this LGTM's (mods/ in its repo) gets the line that updates it.
 function AgentMod({ agent }: { agent: AgentId }) {
   const [m, setM] = useState<{ installed: boolean; version?: string } | null>(null);
+  const [just, setJust] = useState(false); // installed or updated here
   const mod = AGENTS[agent].mod;
   const look = () => agentMod(agent).then(setM, () => setM(null));
   useEffect(() => void (mod && look()), []);
@@ -2162,9 +2167,10 @@ function AgentMod({ agent }: { agent: AgentId }) {
         <small>
           {mod.does.replace(/\bPR\b/g, T.PR).split('/lgtm').flatMap((t, k) => (k ? [<code>/lgtm</code>, t] : [t]))}
           {run && <> {old ? `${mod.version} is out.` : ''} Or from a terminal: <code>{run}</code></>}
+          {just && !run && ` ${restartHint(agent)}`}
         </small>
       </span>
-      {m && (run ? <Install tool={`lgtm-links:${agent}${old ? ':update' : ''}`} update={old} done={look} /> : m.installed && <CheckMark state="success" title={`Installed${m.version ? `: ${m.version}, the latest` : ''}`} />)}
+      {m && (run ? <Install tool={`lgtm-links:${agent}${old ? ':update' : ''}`} update={old} done={() => (setJust(true), look())} /> : m.installed && <CheckMark state="success" title={`Installed${m.version ? `: ${m.version}, the latest` : ''}`} />)}
     </div>
   );
 }
