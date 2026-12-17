@@ -9,12 +9,12 @@
 // file instead. One run per PR and head commit, two at a time; the list shows the PRs being reviewed above "Needs your
 // review" (main.tsx), and each run is remembered per account (platform.ts own).
 import { getViewer, prWebUrl, postAgentFindings, changesSince, getRaw, getReviewGuides, guideDir, repoPath, loadPR, type Draft, type PRFile, type QueueItem } from './github.ts';
-import { claudeFolder, linkedSession, notifyAgentDone, own, term } from './platform.ts';
+import { addNotice, claudeFolder, leaveForSession, linkedSession, notifyAgentDone, own, reportError, term } from './platform.ts';
 import { backToSession, startSession } from './sessions.ts';
 import { type AgentSession, AGENTS, agentIdOf, agentUsage, autoAgent, autoAgents, detectAgents, place, runAgent, usedUpUntil, type AgentId } from './agents.ts';
 import { parsePatch } from './diff.ts';
 import { reviewGuide } from './reviewguide.ts';
-import { fillPrompt, prFields, promptTemplate, reindent, unblockPrompt } from './prompts.ts';
+import { fillPrompt, newReviewsPrompt, prFields, promptTemplate, reindent, unblockPrompt } from './prompts.ts';
 
 export type AgentRun = {
   version: string; // the PR's head commit when it ran: a new push runs it again
@@ -335,9 +335,18 @@ async function review(i: Target & { agent: AgentId; since?: string }, onText?: (
     return [{ id: `agent-${k}`, path: f.path, side: f.side === 'LEFT' ? 'LEFT' : 'RIGHT', ...(ok ? { line: f.line } : {}), ...range, body: `🤖 **${sev}${f.title}**${where}\n\n${f.body}${fix ? `\n\n${fix}` : ''}` }];
   });
   // On my own PR, posted at once: no one else is waiting on a pending review of mine there.
-  const mode = pr.user.login === (await getViewer(i.repo).catch(() => '')) ? 'comment' : postMode();
+  const mine = pr.user.login === (await getViewer(i.repo).catch(() => ''));
+  const mode = mine ? 'comment' : postMode();
   const summary = `🤖 ${since ? `Re-review of the changes since ${since.slice(0, 7)}` : 'Adversarial review'} by ${AGENTS[i.agent].name} (from lgtm): ${drafts.length ? `${drafts.length} finding${drafts.length > 1 ? 's' : ''}` : 'nothing found'}.${parsed.summary ? `\n\n${parsed.summary}` : ''}`;
   if (drafts.length) await postAgentFindings(i.repo, i.number, pr, drafts, summary, mode);
+  // On my PR, the findings go to its session when it deals with new reviews by itself (Settings → Coding agents):
+  // posted as me, they never wait on my reply, so main.tsx's new-reviews check doesn't see them.
+  const l = mine && drafts.length && localStorage.getItem(own('agentReviews')) === '1' ? linkedSession(i.repo, i.number) : null;
+  if (l)
+    void leaveForSession(l.id, newReviewsPrompt(pr, [`${drafts.length} finding${drafts.length > 1 ? 's' : ''} from ${AGENTS[i.agent].name}'s review (comments starting with 🤖)`])).then(
+      () => addNotice(`Agent findings sent to its ${place(l.agent ?? 'claude')}`, pr.title, `${i.repo}#${i.number}`),
+      (e: Error) => reportError(`Couldn't send ${i.repo}#${i.number}'s agent findings to its session: ${e.message}`),
+    );
   return { findings: drafts.length, posted: mode, read: opened, session, tokens };
 }
 
