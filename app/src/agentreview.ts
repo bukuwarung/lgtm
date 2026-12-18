@@ -134,7 +134,12 @@ export async function reviewWithAgents(waiting: QueueItem[]) {
     let since = r?.since;
     if (r && (r.state === 'done' || r.state === 'failed')) {
       // Runs from before `asked` was kept count as answering the request there is now.
-      const again = i.requested && !!i.waitingSince && (r.asked ?? i.waitingSince) !== i.waitingSince && r.version !== i.headSha;
+      const again =
+        r.version !== i.headSha &&
+        ((i.requested && !!i.waitingSince && (r.asked ?? i.waitingSince) !== i.waitingSince) ||
+          // My PR: after a run that found something (or a push that only rebased), its next push is checked, until a
+          // run finds nothing. Each round takes a push, and the daily limit still holds.
+          (!!i.authored && r.state === 'done' && (!!r.findings || !!r.rebased)));
       if (!again) {
         if (!r.asked && i.waitingSince) set(i.id, { ...r, asked: i.waitingSince });
         continue;
@@ -304,7 +309,7 @@ async function review(i: Target & { agent: AgentId; since?: string }, onText?: (
     'Answer with JSON only, no prose around it: {"summary": "one or two sentences", "findings": [{"path": "file path as in the diff", "line": 12, "side": "RIGHT", "severity": "high|medium|low", "title": "short", "body": "what is wrong and why, and what to do (Markdown)"}]}',
     'Line numbers: use the R numbers in the diff below (the new file); use side "LEFT" with an L number only for a removed line. Leave "line" out for a finding about a whole file.',
     'A simple fix: when a finding\'s fix is small and certain (a few lines, nothing to decide), add "fix": the replacement for its R lines, from "start_line" (add it when it is more than one line) to "line", whole lines with their indentation, no code fences. They must all be lines of the diff. Otherwise leave "fix" out.',
-    since ? `This is a re-review: you reviewed this ${T.PR} before, and its author asked again. The diff below is only what changed since then (from commit ${since.slice(0, 7)}${cmp?.rebased ? ', rebased since: what came in from the base branch is left out' : ''}): review those changes, including whether they break anything around them.` : '',
+    since ? `This is a re-review: you reviewed this ${T.PR} before, and its author changed it since (often to fix what you found). The diff below is only what changed since then (from commit ${since.slice(0, 7)}${cmp?.rebased ? ', rebased since: what came in from the base branch is left out' : ''}): review those changes, including whether they break anything around them.` : '',
     rules,
     guide ? `The reviewer you review for keeps this guide to how they review, learnt from their own reviews. Look for what they look for and let pass what they let pass; write your findings in your own clear words, and the answer format above still holds.\n\n${guide}` : '',
     said.length ? `Already said on this ${T.PR}, in open review threads (people, bots, and your own earlier findings; "unsent" ones wait in the reviewer's pending review):\n${said.join('\n')}\n\nDon't report any of these again, even in other words or on another line. Report only what none of them covers; if one of them is wrong, or misses something that matters, make that its own finding and say which one.` : '',
